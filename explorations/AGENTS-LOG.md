@@ -471,6 +471,13 @@
   field's own uniforms were never passed to the grass material. `grassLayer(preset, turf, 'near'|'far')`.
 - Bench (High, 2048x1536 pane, Oval / Main Quad): before 27.8 / 32.2 ms, 198 / 216 calls, 4.5 Mtris; after 26.2 / 28.0 ms,
   200 / 216 calls, 5.7 Mtris (denser near grass: 0.30 m tufts of 10). GL error 0, no console errors.
+
+## fun-mode 2026-10-28: fun mode, solid buildings, new student rig
+- `fun.js` (new): gear top-right opens Settings: Fun mode switch, per-ability switches, rebindable keys (any key or mouse button), saved in localStorage `triton.fun`.
+- `stanford.js` `solidIndex()`: every drawn building triangle (chunks + landmark roots) indexed in 4 m cells. Walls collide by height (step over < 0.55 m, walk under overhead), roofs/ledges are walkable, ceilings stop jumps, `world.raycast` hits real geometry. `addSeg` takes a `top`; trees block only at the trunk. Footprint segs from `addBuilding` removed (the index covers them). Fixed stale parent matrices in `walkOverlay` (the Dish left phantom bumps in the Inner Quad).
+- `kit.js`: swept movement (0.2 m substeps, bike too) so nothing tunnels; `stepFoot` state machine: web swing (rays fanned around your heading, auto-release at the top of the forward arc), wall run (side + vertical), double jump (flip), glider, ledge grab/shimmy/climb, charge jump (~17 m).
+- `player.js`: student rebuilt from the turnaround sheet (block-S-and-tree hoodie, real head size, faceted low-poly), +chest/neck/hand bones, paraglider bone; new poses for idle/walk/run/sprint, air, flip, superhero launch/landing, swing (IK up the rope), wall run, glide, hang, climb, charge.
+- Known gaps: landmark collision lines with no drawn wall nearby stay infinitely tall; bench 13.5 ms (hidden pane, High), not compared against a clean baseline.
 - Follow-up (same day): adopted the fluffy-tree / FluffyGrass techniques (github.com/leoawen/fluffytree-threejs,
   github.com/thebenezer/FluffyGrass; techniques only, no files copied). Trees: `leafTex: 'cluster'` cards (painted
   sprays of small pointed leaves), `shell` puts them on the surface of big lobes over a dark interior fill, `ramp`
@@ -481,3 +488,4 @@
   5.8 / 5.6 Mtris; this pane's timings swing a lot between runs, so read it as "no regression". GL error 0.
 - Presets (same day): oak, young oak and eucalyptus re-tuned by hand in treelab (lower, wider oak with drooping
   limbs; leaf cards only at twig tips, no inner fill). Trees are now ~2.3-3.2k tris each. Not re-benched.
+- fun-mode follow-up: roofs wound clockwise were indexed as ceilings (24% of roof samples fell through); all flat-ish triangles are floors now (56/56 random roof drops land). Shadow pass now restores noCast visibility instead of forcing it on (it was re-showing released webs). Webs: tree-top anchors (`world.treeTops`), web-zip straight at points too low to swing under, released webs fade over 0.6 s.

@@ -70,14 +70,19 @@ function avatarMat() {
   return MAT;
 }
 
-// "STANFORD" in white collegiate serif capitals, on a transparent strip (alpha-tested in the shader)
+// The block S with the redwood: a white collegiate S, the tree cut out of it (the cardinal shows through), on a
+// transparent square (alpha-tested in the shader)
 function letterTex() {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 128;
+  const c = document.createElement('canvas'); c.width = c.height = 256;
   const x = c.getContext('2d');
   x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle';
-  x.font = 'bold 104px Georgia, "Times New Roman", serif';
-  const w = x.measureText('STANFORD').width;
-  x.setTransform(470 / w, 0, 0, 1, 256, 70); x.fillText('STANFORD', 0, 0);
+  x.font = 'bold 250px Georgia, "Times New Roman", serif';
+  x.setTransform(1.12, 0, 0, 1, 128, 140); x.fillText('S', 0, 0); x.setTransform(1, 0, 0, 1, 0, 0);
+  x.globalCompositeOperation = 'destination-out';
+  x.beginPath(); // the tree: a trunk and four tiers, narrow at the top
+  x.rect(118, 150, 20, 66);
+  for (const [top, bot, w] of [[30, 92, 40], [62, 126, 58], [94, 160, 74], [126, 190, 88]]) { x.moveTo(128, top); x.lineTo(128 - w / 2, bot); x.lineTo(128 + w / 2, bot); x.closePath(); }
+  x.fill();
   const t = new THREE.CanvasTexture(c); t.anisotropy = 4;
   return t;
 }
@@ -93,8 +98,9 @@ const seg = (a, b, r1, r2, radial = 8) => { // cylinder from a (radius r1) to b 
 };
 const v = (x, y, z) => new V3(x, y, z);
 
+const shade = (hex, k) => '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();
 class Rig {
-  constructor() { this.parts = []; this.bones = []; this.at = []; }
+  constructor(flat = false) { this.parts = []; this.bones = []; this.at = []; this.flat = flat; } // flat: faceted low-poly normals
   bone(name, parent, x, y, z) { // bind pose has identity rotations, so local = world - parent world
     const b = new THREE.Bone(); b.name = name;
     const p = parent ? this.at[this.bones.indexOf(parent)] : v(0, 0, 0);
@@ -105,7 +111,8 @@ class Rig {
   add(g, bone, col, tex = 0) {
     if (typeof tex === 'function') { g = tex(g); tex = 0; }
     for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal' && k !== 'uv') g.deleteAttribute(k);
-    if (!g.index) g = g.toNonIndexed().setIndex([...Array(g.attributes.position.count).keys()]);
+    if (this.flat) { if (g.index) g = g.toNonIndexed(); g.computeVertexNormals(); }
+    if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
     const n = g.attributes.position.count, c = new THREE.Color(col), bi = this.bones.indexOf(bone);
     const C = new Float32Array(n * 3), S = new Float32Array(n * 4), W = new Float32Array(n * 4), X = new Float32Array(n);
     for (let i = 0; i < n; i++) { C[i * 3] = c.r; C[i * 3 + 1] = c.g; C[i * 3 + 2] = c.b; S[i * 4] = bi; W[i * 4] = 1; X[i] = tex; }
@@ -123,93 +130,106 @@ class Rig {
   }
 }
 
-// ---------------------------------------------------------------- the student (~1.73 m, Genshin-ish proportions)
-const HEAD_K = 1.1, HS = g => g.translate(0, -1.5, 0).scale(HEAD_K, HEAD_K, HEAD_K).translate(0, 1.48, 0); // Genshin-ish bigger head
-const POSE_BONES = ['hips', 'torso', 'head', 'uArmL', 'fArmL', 'uArmR', 'fArmR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR'];
+// ---------------------------------------------------------------- the student (~1.74 m, real proportions: head 1/7.5)
+// After the turnaround sheet: boxy cardinal hoodie with the white block-S-and-tree, hood down, kangaroo pocket,
+// straight blue jeans, chunky white sneakers, short dark hair. Low-poly on purpose: few sides, flat-shaded facets.
+const POSE_BONES = ['hips', 'torso', 'head', 'uArmL', 'fArmL', 'uArmR', 'fArmR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR', 'chest', 'neck', 'handL', 'handR'];
 const LEG = [0.41, 0.41], ARM = [0.28, 0.25];
+const HIPS_Y = 0.95, SPINE = 0.05, CHEST = 0.2, SHOULDER = [0.19, 0.21]; // bone offsets (IK walks this chain)
 
 function buildStudent(seed) {
-  const r = rng(seed), skin = SKINS[Math.floor(r() * SKINS.length)], hair = HAIRS[Math.floor(r() * HAIRS.length)];
-  const R = new Rig(), B = {};
+  const r = rng(seed), skin = seed === 11 ? '#dba67c' : SKINS[Math.floor(r() * SKINS.length)], hair = seed === 11 ? '#2a1f19' : HAIRS[Math.floor(r() * HAIRS.length)];
+  const R = new Rig(true), B = {};
   B.root = R.bone('root', null, 0, 0, 0);
-  B.hips = R.bone('hips', B.root, 0, 0.95, 0);
-  B.torso = R.bone('torso', B.hips, 0, 1.0, 0);
-  B.head = R.bone('head', B.torso, 0, 1.47, 0);
-  B.hoodUp = R.bone('hoodUp', B.head, 0, 1.47, 0);
-  B.hoodDown = R.bone('hoodDown', B.torso, 0, 1.44, -0.06);
+  B.hips = R.bone('hips', B.root, 0, HIPS_Y, 0);
+  B.torso = R.bone('torso', B.hips, 0, HIPS_Y + SPINE, 0);
+  B.chest = R.bone('chest', B.torso, 0, HIPS_Y + SPINE + CHEST, 0);
+  B.neck = R.bone('neck', B.chest, 0, 1.44, 0);
+  B.head = R.bone('head', B.neck, 0, 1.51, 0);
+  B.hoodUp = R.bone('hoodUp', B.head, 0, 1.51, 0);
+  B.hoodDown = R.bone('hoodDown', B.chest, 0, 1.43, -0.07);
+  B.glider = R.bone('glider', B.root, 0, 1.96, 0.04);
   for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
-    B['uArm' + k] = R.bone('uArm' + k, B.torso, 0.19 * s, 1.41, 0);
-    B['fArm' + k] = R.bone('fArm' + k, B['uArm' + k], 0.19 * s, 1.13, 0);
+    B['uArm' + k] = R.bone('uArm' + k, B.chest, SHOULDER[0] * s, 1.41, 0);
+    B['fArm' + k] = R.bone('fArm' + k, B['uArm' + k], SHOULDER[0] * s, 1.13, 0);
+    B['hand' + k] = R.bone('hand' + k, B['fArm' + k], SHOULDER[0] * s, 0.88, 0);
     B['thigh' + k] = R.bone('thigh' + k, B.hips, 0.095 * s, 0.9, 0);
     B['shin' + k] = R.bone('shin' + k, B['thigh' + k], 0.095 * s, 0.49, 0);
     B['foot' + k] = R.bone('foot' + k, B['shin' + k], 0.095 * s, 0.08, 0);
   }
   const C = THREE.CylinderGeometry, S = THREE.SphereGeometry, X = THREE.BoxGeometry;
-  const rT = y => 0.166 + 0.018 * (y - 0.93) / 0.5; // hoodie radius at height y (elliptical, depth x0.62)
+  const HOODIE = '#9a1a1f', HOODIE_DK = '#7a1418', HOODIE_LT = '#a82227', DENIM = '#33568a', DENIM_DK = '#284673', LIP = shade(skin, 0.82);
+  const ZK = 0.64; // hoodie depth / width
+  const rH = y => y < 1.2 ? 0.176 + 0.006 * (y - 0.92) / 0.28 : 0.182 + 0.012 * Math.min(1, (y - 1.2) / 0.16); // hoodie radius by height
 
-  // hips + jeans seat
-  R.add(T(new C(0.15, 0.14, 0.17, 10), 0, 0.905, 0, 1, 1, 0.72), B.hips, JEANS);
-  // hoodie body, rounded shoulders, ribbed hem, kangaroo pocket
-  R.add(T(new C(0.184, 0.166, 0.5, 12), 0, 1.18, 0, 1, 1, 0.62), B.torso, HOOD);
-  R.add(T(new S(0.184, 12, 5, 0, 2 * PI, 0, PI / 2), 0, 1.43, 0, 1, 0.42, 0.62), B.torso, HOOD);
-  R.add(T(new C(0.173, 0.171, 0.055, 12), 0, 0.945, 0, 1, 1, 0.64), B.torso, HOOD_DK);
-  R.add(T(new X(0.24, 0.115, 0.014), 0, 1.03, rT(1.03) * 0.62 + 0.001, 1, 1, 1, -0.02), B.torso, '#7c1212');
-  // STANFORD across the chest: a curved strip hugging the hoodie, alpha-tested lettering
-  { const y = 1.235, rr = rT(y) + 0.005;
-    R.add(T(new C(rr, rr, 0.06, 14, 1, true, -0.62, 1.24), 0, y, 0, 1, 1, 0.62), B.torso, WHITE, 1); }
-  // drawstrings + aglets
+  // jeans seat + waist (hips)
+  R.add(T(new C(0.158, 0.148, 0.16, 8), 0, 0.905, 0, 1, 1, 0.7), B.hips, DENIM);
+  R.add(T(new C(0.12, 0.09, 0.06, 8), 0, 0.82, 0.0, 1, 1, 0.75), B.hips, DENIM_DK); // crotch
+  // hoodie: lower body (spine), upper body + shoulder slope (chest), ribbed hem, kangaroo pocket
+  R.add(T(new C(rH(1.2), rH(0.95), 0.27, 8), 0, 1.075, 0, 1, 1, ZK), B.torso, HOODIE);
+  R.add(T(new C(rH(0.95) - 0.004, rH(0.95) - 0.006, 0.055, 8), 0, 0.925, 0, 1, 1, ZK + 0.01), B.torso, HOODIE_DK);
+  R.add(T(new X(0.24, 0.11, 0.012), 0, 1.03, rH(1.03) * ZK + 0.001, 1, 1, 1, -0.04), B.torso, HOODIE_DK);
+  R.add(T(new X(0.2, 0.012, 0.014), 0, 1.088, rH(1.09) * ZK + 0.003, 1, 1, 1, -0.04), B.torso, HOODIE_LT);
+  R.add(T(new C(rH(1.36), rH(1.2), 0.18, 8), 0, 1.28, 0, 1, 1, ZK), B.chest, HOODIE);
+  R.add(T(new C(0.09, rH(1.36), 0.09, 8), 0, 1.405, 0, 1, 1, ZK + 0.04), B.chest, HOODIE);
+  // the block S with the tree: a curved decal on the chest, alpha-tested
+  { const y = 1.265, rr = rH(y) + 0.006; R.add(T(new C(rr, rr, 0.2, 8, 1, true, -0.55, 1.1), 0, y, 0, 1, 1, ZK), B.chest, WHITE, 1); }
+  // hood, down: a thick collar roll and the flap lying on the upper back
+  R.add(T(new THREE.TorusGeometry(0.1, 0.05, 5, 8, PI * 1.2).rotateX(-PI / 2).rotateY(-0.1 * PI), 0, 1.44, 0.0, 1, 1.1, 0.95), B.hoodDown, HOODIE);
+  R.add(T(new S(0.13, 7, 5), 0, 1.36, -0.13, 1.05, 0.75, 0.42), B.hoodDown, HOODIE_DK);
+  R.add(T(new S(0.115, 7, 5), 0, 1.365, -0.125, 0.98, 0.7, 0.4), B.hoodDown, HOODIE);
+  // hood, up (only when toggled)
+  R.add(T(new S(0.13, 10, 8, PI / 2 + 0.95, 2 * PI - 1.9, 0, 0.72 * PI), 0, 1.63, -0.01, 1, 1.08, 1.05), B.hoodUp, HOODIE);
+  // neck, head (skull + jaw + nose + ears), face, hair
+  R.add(T(new C(0.046, 0.052, 0.11, 6), 0, 1.485, 0.0), B.neck, skin);
+  R.add(T(new S(0.098, 8, 6), 0, 1.625, 0.0, 0.9, 1.06, 1.0), B.head, skin);
+  R.add(T(new C(0.078, 0.046, 0.085, 6), 0, 1.55, 0.016, 1, 1, 1.05), B.head, skin);
+  R.add(T(new THREE.ConeGeometry(0.016, 0.04, 4).rotateX(PI / 2 + 0.35), 0, 1.6, 0.098), B.head, shade(skin, 0.95));
   for (const s of [1, -1]) {
-    R.add(seg(v(0.035 * s, 1.415, rT(1.415) * 0.62 + 0.004), v(0.042 * s, 1.33, rT(1.33) * 0.62 + 0.011), 0.0055, 0.0055, 5), B.torso, WHITE);
-    R.add(seg(v(0.042 * s, 1.335, rT(1.33) * 0.62 + 0.011), v(0.043 * s, 1.31, rT(1.31) * 0.62 + 0.012), 0.007, 0.007, 5), B.torso, '#c9c4b8');
+    R.add(T(new S(0.022, 5, 4), 0.088 * s, 1.61, -0.005, 0.5, 1, 0.8), B.head, shade(skin, 0.93));
+    R.add(T(new X(0.022, 0.012, 0.01), 0.034 * s, 1.622, 0.088), B.head, EYE);          // eyes
+    R.add(T(new X(0.032, 0.008, 0.012), 0.035 * s, 1.648, 0.09, 1, 1, 1, 0, 0, -0.1 * s), B.head, hair); // brows, a touch raised inside: friendly
+    R.add(T(new X(0.01, 0.035, 0.022), 0.085 * s, 1.625, 0.018), B.head, hair);        // sideburns
   }
-  // hood, down: a soft roll round the back of the neck + the flap lying on the upper back
-  R.add(T(new THREE.TorusGeometry(0.105, 0.045, 6, 12, PI).rotateX(-PI / 2), 0, 1.45, -0.005, 1, 1.15, 1), B.hoodDown, HOOD);
-  R.add(T(new S(0.12, 10, 6), 0, 1.385, -0.122, 1.05, 0.72, 0.36), B.hoodDown, HOOD);
-  // hood, up: a shell around the head, open at the face (hidden unless toggled)
-  R.add(T(new S(0.15, 14, 10, PI / 2 + 0.95, 2 * PI - 1.9, 0, 0.72 * PI), 0, 1.622, -0.008, 1, 1.06, 1.05), B.hoodUp, HOOD, HS);
-  R.add(T(new C(0.12, 0.15, 0.1, 12, 1, true, 0.95, 2 * PI - 1.9), 0, 1.5, -0.01, 1, 1, 0.9), B.hoodUp, HOOD, HS);
-  // backpack (short, sits below the hood flap) + straps
-  R.add(T(new X(0.27, 0.27, 0.12), 0, 1.16, -0.178), B.torso, PACK);
-  R.add(T(new C(0.06, 0.06, 0.27, 8).rotateZ(PI / 2), 0, 1.29, -0.178, 1, 1, 1), B.torso, PACK);
-  R.add(T(new X(0.2, 0.11, 0.03), 0, 1.08, -0.245), B.torso, PACK_DK);
-  for (const s of [1, -1]) {
-    R.add(seg(v(0.09 * s, 1.33, -0.13), v(0.11 * s, 1.445, -0.01), 0.016, 0.016, 5), B.torso, PACK_DK);
-    R.add(seg(v(0.11 * s, 1.445, -0.01), v(0.135 * s, 1.17, 0.078), 0.016, 0.016, 5), B.torso, PACK_DK);
-  }
-  // neck, head, hair, face
-  R.add(T(new C(0.047, 0.052, 0.1, 8), 0, 1.49, 0), B.head, skin, HS);
-  R.add(T(new S(0.112, 14, 10), 0, 1.615, 0.008, 0.98, 1.08, 1), B.head, skin, HS);
-  R.add(T(new S(0.124, 14, 8, 0, 2 * PI, 0, 0.58 * PI).rotateX(-0.5), 0, 1.63, -0.006, 1.02, 1.0, 1.05), B.head, hair, HS);
-  for (let i = 0; i < 7; i++) { const a = PI * (0.25 + i * 0.25), r0 = 0.118; // chunky locks round the back
-    R.add(T(new THREE.ConeGeometry(0.04, 0.1, 5), Math.sin(a) * r0 * 0.95, 1.6 - 0.025 * Math.abs(Math.cos(a)), Math.cos(a) * r0 * 0.95 - 0.01, 1, 1, 0.6, PI + Math.cos(a) * 0.35, a, 0), B.head, hair, HS); }
-  for (const [x, y, z, sx] of [[-0.055, 1.676, 0.082, 1.2], [0.0, 1.684, 0.094, 1.35], [0.058, 1.674, 0.08, 1.15]])
-    R.add(T(new S(0.042, 8, 5), x, y, z, sx, 0.62, 0.55, 0.25), B.head, hair, HS);
-  for (const s of [1, -1]) {
-    R.add(T(new S(0.016, 8, 6), 0.038 * s, 1.61, 0.112, 0.85, 1.3, 0.5), B.head, EYE, HS);
-    R.add(T(new S(0.024, 6, 5), 0.108 * s, 1.605, 0.0, 0.6, 1, 0.9), B.head, skin, HS);
-  }
-  // arms: sleeves, cuffs, hands
+  R.add(T(new X(0.03, 0.006, 0.01), 0, 1.565, 0.086), B.head, LIP);
+  R.add(T(new S(0.106, 8, 5, 0, 2 * PI, 0, 0.5 * PI).rotateX(-0.55), 0, 1.632, -0.012, 0.95, 1.05, 1.06), B.head, hair); // cap, hairline up off the brow
+  R.add(T(new S(0.1, 7, 5, PI * 0.9, PI * 1.2, PI * 0.3, PI * 0.42), 0, 1.62, -0.012, 0.95, 1.0, 1.06), B.head, hair); // back and sides
+  for (const [x, y, z, sx, sy, sz, ry] of [[-0.04, 1.712, 0.05, 0.07, 0.035, 0.07, 0.3], [0.03, 1.718, 0.045, 0.08, 0.04, 0.08, -0.2], [0.0, 1.725, 0.0, 0.1, 0.04, 0.1, 0.5], [0.06, 1.69, 0.07, 0.05, 0.03, 0.05, 0.2], [-0.065, 1.69, 0.068, 0.045, 0.03, 0.05, -0.3]])
+    R.add(T(new X(1, 1, 1), x, y, z, sx, sy, sz, 0.25, ry, 0), B.head, hair); // chunky tufts on top, swept forward
+  // arms: sleeves, elbows, cuffs, hands (palm, curled fingers, thumb)
   for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
-    const x = 0.19 * s, uA = B['uArm' + k], fA = B['fArm' + k];
-    R.add(T(new S(0.067, 10, 8), x, 1.395, 0), uA, HOOD);
-    R.add(seg(v(x, 1.4, 0), v(x, 1.135, 0), 0.067, 0.058, 10), uA, HOOD);
-    R.add(T(new S(0.058, 8, 6), x, 1.13, 0), fA, HOOD);
-    R.add(seg(v(x, 1.13, 0), v(x, 0.905, 0), 0.057, 0.05, 10), fA, HOOD);
-    R.add(T(new C(0.05, 0.05, 0.045, 10), x, 0.893, 0), fA, HOOD_DK);
-    R.add(T(new S(0.046, 8, 6), x, 0.828, 0.004, 0.75, 1.35, 1.05), fA, skin);
-    // legs: jeans, knee, hem, sneakers
+    const x = SHOULDER[0] * s, uA = B['uArm' + k], fA = B['fArm' + k], hd = B['hand' + k];
+    R.add(T(new S(0.066, 6, 4), x * 0.97, 1.385, 0), uA, HOODIE);
+    R.add(seg(v(x, 1.4, 0), v(x, 1.135, 0), 0.07, 0.06, 6), uA, HOODIE);
+    R.add(T(new S(0.06, 6, 4), x, 1.13, 0), fA, HOODIE);
+    R.add(seg(v(x, 1.13, 0), v(x, 0.925, 0), 0.06, 0.055, 6), fA, HOODIE);
+    R.add(seg(v(x, 0.93, 0), v(x, 0.885, 0), 0.054, 0.052, 6), fA, HOODIE_DK);
+    R.add(T(new X(0.03, 0.075, 0.072), x, 0.84, 0.004), hd, skin);
+    R.add(T(new X(0.028, 0.055, 0.066), x - 0.002 * s, 0.79, 0.012, 1, 1, 1, 0.35, 0, 0), hd, skin);
+    R.add(T(new X(0.022, 0.045, 0.022), x + 0.004 * s, 0.835, 0.045, 1, 1, 1, -0.4, 0, 0), hd, skin);
+    // legs: straight jeans, knee, hem over the sneaker; sneakers: chunky upper, toe cap, collar, light sole
     const lx = 0.095 * s, th = B['thigh' + k], sh = B['shin' + k], ft = B['foot' + k];
-    R.add(seg(v(lx, 0.94, 0), v(lx, 0.49, 0), 0.088, 0.066, 10), th, JEANS);
-    R.add(T(new S(0.065, 8, 6), lx, 0.49, 0), sh, JEANS);
-    R.add(seg(v(lx, 0.49, 0), v(lx, 0.12, 0), 0.062, 0.057, 10), sh, JEANS);
-    R.add(T(new C(0.06, 0.063, 0.035, 10), lx, 0.118, 0), sh, JEANS_DK);
-    R.add(T(new C(0.05, 0.054, 0.05, 8), lx, 0.095, -0.01), ft, SHOE);
-    R.add(T(new X(0.098, 0.07, 0.22), lx, 0.058, 0.035), ft, SHOE);
-    R.add(T(new S(0.05, 8, 6, 0, 2 * PI, 0, PI / 2), lx, 0.03, 0.14, 0.98, 1.1, 1.3), ft, SHOE);
-    R.add(T(new X(0.106, 0.026, 0.275), lx, 0.012, 0.05), ft, SOLE);
+    R.add(seg(v(lx, 0.95, 0), v(lx, 0.49, 0), 0.088, 0.07, 7), th, DENIM);
+    R.add(T(new S(0.068, 6, 4), lx, 0.49, 0), sh, DENIM);
+    R.add(seg(v(lx, 0.49, 0), v(lx, 0.12, 0), 0.068, 0.068, 7), sh, DENIM);
+    R.add(seg(v(lx, 0.14, 0), v(lx, 0.1, 0), 0.071, 0.072, 7), sh, DENIM_DK);
+    R.add(T(new X(0.108, 0.085, 0.2), lx, 0.065, 0.012), ft, SHOE);
+    R.add(T(new C(0.054, 0.054, 0.108, 6, 1).rotateZ(PI / 2), lx, 0.06, 0.12, 1, 0.75, 1), ft, SHOE);
+    R.add(T(new X(0.07, 0.03, 0.09), lx, 0.105, 0.045, 1, 1, 1, -0.25), ft, '#e4e2dc'); // tongue / laces
+    R.add(T(new X(0.118, 0.028, 0.29), lx, 0.014, 0.038), ft, SOLE);
+  }
+  // paraglider (fun mode): cardinal and white cells over a light frame, folded away unless gliding
+  { const gy = 1.96, Rr = 1.5, n = 9;
+    for (let i = 0; i < n; i++) {
+      const a = (i - (n - 1) / 2) * 0.17, x = Math.sin(a) * Rr, y = gy + 0.9 + Math.cos(a) * Rr - Rr;
+      R.add(T(new X(0.27, 0.05, 0.85), x, y, -0.05, 1, 1, 1, 0.08, 0, -a), B.glider, i % 2 ? WHITE : HOOD);
+    }
+    const ex = Math.sin(0.68) * Rr, ey = gy + 0.9 + Math.cos(0.68) * Rr - Rr;
+    for (const s of [1, -1]) for (const z of [0.25, -0.3]) R.add(seg(v(ex * s * 0.97, ey, z), v(0.24 * s, gy + 0.04, 0.06), 0.006, 0.006, 3), B.glider, '#e8e2d6');
+    R.add(seg(v(-0.3, gy + 0.03, 0.06), v(0.3, gy + 0.03, 0.06), 0.014, 0.014, 5), B.glider, '#3a3d44');
   }
   const mesh = R.build();
-  B.hoodUp.scale.setScalar(1e-4);
+  B.hoodUp.scale.setScalar(1e-4); B.glider.scale.setScalar(1e-4);
   return { mesh, B, skin, hair };
 }
 
@@ -362,8 +382,9 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
   const bike = { x: 0, z: 0, y: 0, hf: 0, hr: 0, hopY: 0, hopV: 0, yaw: 0, pitch: 0, roll: bk.parkRoll, steer: 0.3, wheel: 0, crank: 0, kick: 1, v: 0, pedal: 0, stand: 0, pop: 1 };
   const startOff = v(), riderPos = v(), riderQ = new Q(), qF = new Q(), qY = new Q(), tmp = v(), tmp2 = v();
   let startYaw = 0, phase = 0, hit = 0;
-  const loco = newPose(), stand = newPose(), ride = newPose(), out = newPose(), mid = newPose(), airP = newPose();
-  let airW = 0;
+  const loco = newPose(), stand = newPose(), ride = newPose(), out = newPose(), target = newPose();
+  const tiltQ = new Q(), localQ = new Q(), flipQ = new Q();
+  let modeWas = '', modeT = 0, gl = 0, glV = 0;
 
   // HUD hint ("E  ride" / "B  call bike")
   const hint = document.createElement('div');
@@ -565,11 +586,27 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
       K.kick.quaternion.identity().slerp(K.kickUp, 1 - bike.kick);
 
       // ----- rider
-      const vel = s.vel, sp = mode === 'foot' ? Math.hypot(vel.x, vel.z) : 0;
+      const vel = s.vel, sp = mode === 'foot' ? Math.hypot(vel.x, vel.z) : 0, F = s.fx ?? {}, fm = mode === 'foot' ? F.mode ?? (s.air ? 'air' : 'ground') : 'bike';
       const fx = Math.sin(s.facing), fz = Math.cos(s.facing), along = sp > 0.05 ? (vel.x * fx + vel.z * fz) / sp : 1;
-      const cad = sp < 0.05 ? 0 : Math.min(3.4, 1.0 + 0.32 * sp);
-      phase += dt * 2 * PI * cad * (along < -0.3 ? -1 : 1);
-      poseLoco(loco, phase, sp, t, s.sprint);
+      const cad = sp < 0.05 ? 0 : Math.min(fm === 'wall' ? 4.2 : 3.8, 1.0 + 0.3 * sp);
+      phase += dt * 2 * PI * cad * (along < -0.3 && fm === 'ground' ? -1 : 1);
+      if (fm !== modeWas) { modeWas = fm; modeT = 0; } modeT += dt;
+
+      // root: yaw + lean, then (on foot) a tilt toward the web, a roll off the wall, a flip, all about a pivot in the body
+      let pivotH = 1.0;
+      if (mode === 'foot') {
+        _tq.identity(); // world-space tilt: hang off the web (the body lines up with the rope)
+        if ((fm === 'swing' || fm === 'zip') && F.hook) { tmp.set(F.hook.x - pos.x, F.hook.y - pos.y - 1.45, F.hook.z - pos.z).normalize(); _tq.setFromUnitVectors(_y.set(0, 1, 0), tmp2.set(0, 1, 0).lerp(tmp, fm === 'zip' ? 0.95 : 0.7).normalize()); pivotH = fm === 'zip' ? 1.0 : 1.45; } // zip: laid out flat along the line, superman-style
+        tiltQ.slerp(_tq, 1 - Math.exp(-10 * dt));
+        // body-local: roll the feet onto the wall, pitch into the glide
+        const roll = fm === 'wall' && !F.vert ? (F.wallSide ?? 0) * 0.62 : 0, pitch = fm === 'glide' ? 0.14 : fm === 'wall' && F.vert ? -0.12 : 0;
+        localQ.slerp(_qa.setFromEuler(_E.set(pitch, 0, roll)), 1 - Math.exp(-12 * dt));
+        flipQ.setFromAxisAngle(_x.set(1, 0, 0), F.flip > 0 ? 2 * PI * smooth(0, 1, F.flip) : 0);
+        riderQ.setFromEuler(_E.set(0, s.facing, s.lean * 0.6, 'YXZ')).premultiply(tiltQ).multiply(localQ).multiply(flipQ);
+        riderPos.set(0, pivotH, 0).applyQuaternion(riderQ).negate().add(pos); riderPos.y += pivotH;
+        if (fm === 'hang' || fm === 'climb') riderPos.addScaledVector(_off.set(fx, 0, fz), 0.2 * (fm === 'hang' ? 1 : 1 - smooth(0.5, 1, F.climb))); // chest to the wall
+        _qh.copy(riderQ).invert();
+      }
 
       // bike points in rider-root space for the stand / ride poses
       const grip = (sx, o) => { // grip (steered) in bike-local
@@ -579,6 +616,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
         poseStand(stand, grip(1, _gA).sub(STAND).add(_off.set(-0.02, 0.02, -0.05)), _gB.set(0, G.S.y + 0.03, G.S.z - 0.02).sub(STAND));
       }
       if (mode !== 'foot') {
+        poseLoco(loco, phase, 0, t);
         const ca = Math.cos(bike.crank), sa = Math.sin(bike.crank), BBp = G.BB;
         // pedal axle (bike-local), then ankle = a little above and behind the ball of the foot
         _pL.set(0.12, BBp.y + 0.17 * ca, BBp.z + 0.17 * sa).add(_off.set(0, 0.07, -0.06)).sub(RIDE);
@@ -588,8 +626,13 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
 
       let bump = 0;
       if (mode === 'foot') {
+        // the pose for what the body is doing, then eased toward (fast, so cycles keep their snap; slower right after a change)
+        const ropeL = F.hook ? tmp.set(F.hook.x - pos.x, F.hook.y - pos.y - 1.45, F.hook.z - pos.z).applyQuaternion(_qh).normalize() : null;
+        poseFoot(target, { fm, F, ph: phase, sp, t, vy: s.vy ?? 0, rope: ropeL, ledge: (F.ledgeY ?? 0) - pos.y });
         standW = Math.max(0, standW - dt / 0.3);
-        if (standW > 0) blendPose(out, loco, stand, smooth(0, 1, standW)); else blendPose(out, loco, loco, 0);
+        if (standW > 0) blendPose(target, target, stand, smooth(0, 1, standW));
+        const rate = F.flip > 0 ? 30 : modeT < 0.25 ? 11 : 24;
+        blendPose(out, out, target, 1 - Math.exp(-rate * dt));
       } else if (m < 0.45) {
         blendPose(out, loco, stand, smooth(0, 1, m / 0.45));
       } else {
@@ -599,16 +642,14 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
         out.q[10].premultiply(qe(_qa, 1.15 * bump, 0, -0.45 * bump)); // right leg swings over the saddle
         out.q[11].multiply(qe(_qa, 0.9 * bump, 0, 0));
       }
-      airW = damp(airW, mode === 'foot' ? s.air ?? 0 : 0, 14, dt);
-      if (airW > 0.01) blendPose(out, out, poseAir(airP, s.vy ?? 0), airW);
       for (let i = 0; i < bones.length; i++) bones[i].quaternion.copy(out.q[i]);
       B.hips.position.copy(out.hp);
+      // glider: pops open with a little overshoot, folds away fast
+      gl = damp(gl, fm === 'glide' ? 1 : 0, fm === 'glide' ? 9 : 16, dt); glV = fm === 'glide' ? glV + dt : 0;
+      B.glider.scale.setScalar(Math.max(1e-4, gl * (1 + 0.12 * Math.sin(Math.min(glV, 0.6) * 10) * Math.exp(-glV * 5))));
 
       // rider root transform
-      if (mode === 'foot') {
-        riderPos.copy(pos);
-        riderQ.setFromEuler(_E.set(0, s.facing, s.lean * 0.6, 'YXZ'));
-      } else {
+      if (mode !== 'foot') {
         // frame = bike yaw, plus its pitch/roll once seated; offset from where you stood -> beside -> saddle
         qF.setFromEuler(_E.set(-bike.pitch * onBike, bike.yaw, bike.roll * onBike, 'YXZ'));
         let yawOff = 0;
@@ -616,8 +657,10 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
         else { const u = smooth(0, 1, (m - 0.45) / 0.55); tmp2.lerpVectors(STAND, RIDE, u); tmp2.y += 0.1 * bump; }
         riderPos.copy(tmp2).applyQuaternion(qF).add(_off.set(bike.x, bike.y, bike.z));
         riderQ.copy(qF).multiply(qY.setFromAxisAngle(_y.set(0, 1, 0), yawOff));
+        tiltQ.identity(); localQ.identity();
       }
       st.mesh.position.copy(riderPos); st.mesh.quaternion.copy(riderQ);
+      st.mesh.updateMatrixWorld(true);
 
       // hint
       const near = mode === 'foot' && dist() <= 2.0;
@@ -625,6 +668,8 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
     },
     // the character's chest, for the foliage camera fade
     chest(out) { return out.copy(B.hips.position).add(_off.set(0, 0.32, 0.04)).applyQuaternion(riderQ).add(riderPos); },
+    // the palm of a hand in world space (side > 0: right), for the web's end
+    hand(out, side = 1) { return (side > 0 ? B.handR : B.handL).localToWorld(out.set(0, -0.06, 0.01)); },
     get hit() { return hit; },
   };
   st.mesh.userData.avatar = api;
@@ -633,40 +678,190 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
 }
 const _gA = v(), _gB = v(), _pL = v(), _pR = v(), _off = v(), _qa = new Q(), _qh = new Q(), _qt = new Q(), _j = v(), _tq = new Q(), _wl = new Q(), _wf = new Q();
 const POLE_KNEE = v(0, 0, 1), POLE_EL_L = v(0.55, -0.35, -0.75).normalize(), POLE_EL_R = v(-0.55, -0.35, -0.75).normalize();
+const POLE_HANG_L = v(0.8, -0.2, -0.4).normalize(), POLE_HANG_R = v(-0.8, -0.2, -0.4).normalize(), _sh = v(), _tg = v(), _tg2 = v();
 
-// Walk / run cycle by speed (phase advances by cadence), idle breathing when still.
+// ---------------------------------------------------------------- on-foot poses
+// Indices into POSE_BONES. Bones hang along local -Y and face +Z; +X rotation swings a limb back (or bends a knee),
+// +Z raises the left arm outward (-Z the right one).
+const HIPS = 0, SPN = 1, HEAD = 2, UA = 3, FA = 4, TH = 7, SH = 8, FT = 9, CHS = 13, NECK = 14, HAND = 15;
+const ua = k => UA + k * 2, fa = k => FA + k * 2, th = k => TH + k * 3, sh = k => SH + k * 3, ft = k => FT + k * 3, hand = k => HAND + k;
+const HANG_Y = 1.9; // feet below the ledge while hanging (kit.js HANG)
+
+// Walk / jog / run / sprint by speed (phase advances by cadence); idle: breathing, weight on one leg, looking around.
 function poseLoco(P, ph, sp, t) {
-  const mv = Math.min(1, sp / 1.6), r = smooth(2.5, 7, sp) * mv, idle = 1 - mv;
-  const s = Math.sin(ph), c = Math.cos(ph), br = Math.sin(t * 1.8);
-  const A = mv * (0.42 + 0.36 * r), Aa = mv * (0.32 + 0.5 * r), lean = mv * 0.05 + 0.2 * r;
-  P.hp.set(0, 0.95 + mv * (0.016 + 0.03 * r) * Math.cos(2 * ph) - 0.035 * r + br * 0.003 * idle, 0);
-  qe(P.q[0], lean * 0.4, -s * 0.12 * mv, 0);
-  qe(P.q[1], lean * 0.6 + br * 0.014 * idle, s * 0.24 * mv, 0);
-  qe(P.q[2], -lean * 0.85 - br * 0.008 * idle, -s * 0.1 * mv + Math.sin(t * 0.37) * 0.12 * idle, 0);
+  const mv = Math.min(1, sp / 1.4), r = smooth(2.6, 6.5, sp) * mv, sx = smooth(8, 15, sp), idle = 1 - mv;
+  const s = Math.sin(ph), c = Math.cos(ph), br = Math.sin(t * 1.9), sw = Math.sin(t * 0.45);
+  const lean = mv * 0.04 + 0.15 * r + 0.18 * sx;
+  P.hp.set(idle * sw * 0.014, HIPS_Y + mv * (0.018 + 0.032 * r) * Math.cos(2 * ph) - 0.045 * r - 0.03 * sx + br * 0.003 * idle, 0);
+  qe(P.q[HIPS], lean * 0.35, -s * (0.15 - 0.06 * r) * mv, s * 0.05 * mv * (1 - r) + idle * (0.035 + sw * 0.02));
+  qe(P.q[SPN], lean * 0.4, s * 0.1 * mv, -s * 0.03 * mv - idle * 0.03);
+  qe(P.q[CHS], lean * 0.25 + br * 0.02 * idle, s * 0.17 * mv, 0); // chest counter-rotates the hips
+  qe(P.q[NECK], -lean * 0.4, -s * 0.07 * mv, 0);
+  const look = (Math.sin(t * 0.37) * 0.3 + Math.sin(t * 0.13 + 1) * 0.2) * idle;
+  qe(P.q[HEAD], -lean * 0.55 - br * 0.012 * idle + 0.04 * mv * Math.cos(2 * ph), -s * 0.05 * mv + look, idle * Math.sin(t * 0.21) * 0.05);
+  const Aa = mv * (0.3 + 0.55 * r + 0.3 * sx), A = mv * (0.36 + 0.34 * r + 0.22 * sx);
   for (let k = 0; k < 2; k++) {
     const sg = k ? -1 : 1, ps = k ? -s : s, pc = k ? -c : c;
-    qe(P.q[3 + k * 2], ps * Aa + 0.03 * r, 0, sg * (0.09 + 0.06 * r + br * 0.012 * idle));
-    qe(P.q[4 + k * 2], -(0.14 + 1.0 * r) - Math.max(0, -ps) * 0.35 * mv, 0, 0);
-    const th = -ps * A - 0.1 * r, kn = mv * (0.06 + 0.22 * r + (0.45 + 1.05 * r) * Math.max(0, pc));
-    qe(P.q[7 + k * 3], th - lean * 0.4, 0, sg * 0.025);
-    qe(P.q[8 + k * 3], kn, 0, 0);
-    qe(P.q[9 + k * 3], -(th + kn) * 0.8 + mv * 0.25 * Math.max(0, -pc) * (1 - Math.max(0, pc)), 0, 0);
+    // arms swing against the legs; elbows go from loose (walk) to ~90 degrees (run), fists at a run
+    qe(P.q[ua(k)], ps * Aa + 0.05 * r - 0.03 * idle, 0, sg * (0.1 + 0.06 * r + 0.015 * br * idle));
+    qe(P.q[fa(k)], -(0.15 + 1.2 * r + 0.15 * sx) - Math.max(0, -ps) * 0.35 * mv * (1 - 0.5 * r), 0, 0);
+    qe(P.q[hand(k)], 0.08 + 0.2 * r, 0, sg * 0.06);
+    // legs: thigh swing, knee flex through the swing phase (a high kick-back at a sprint), toes off at push-off
+    const rest = idle * (k ? 0.12 : 0), thA = -ps * A - 0.08 * r, kn = mv * (0.06 + 0.2 * r + (0.5 + 1.1 * r + 0.45 * sx) * Math.max(0, pc));
+    qe(P.q[th(k)], thA - lean * 0.35 - rest * 0.4, 0, sg * (0.03 + idle * 0.025));
+    qe(P.q[sh(k)], kn + rest, 0, 0);
+    qe(P.q[ft(k)], -(thA + kn) * 0.8 + mv * 0.3 * Math.max(0, -pc) * (1 - Math.max(0, pc)) + rest * 0.3 + lean * 0.3, 0, 0);
   }
   return P;
 }
 
-// In the air: knees tucked on the way up, legs reaching for the ground on the way down, arms out for balance.
-function poseAir(P, vy) {
-  const up = smooth(-2, 3, vy); // 1 rising, 0 falling
-  P.hp.set(0, 0.95, 0);
-  qe(P.q[0], 0.06, 0, 0); qe(P.q[1], 0.1 * up, 0, 0); qe(P.q[2], -0.08, 0, 0);
+// Crouch c (0..1): hips drop, knees out, chest over the knees; arms swung back like a standing long jump.
+function poseCrouch(P, c, t, armsBack = 1) {
+  const sh_ = smooth(0.85, 1, c) * 0.02 * Math.sin(t * 47); // full charge: trembling with stored power
+  P.hp.set(sh_, HIPS_Y - 0.36 * c, -0.05 * c);
+  qe(P.q[HIPS], 0.5 * c, 0, 0); qe(P.q[SPN], 0.25 * c, 0, 0); qe(P.q[CHS], 0.12 * c, 0, sh_ * 2); qe(P.q[NECK], -0.3 * c, 0, 0); qe(P.q[HEAD], -0.5 * c, 0, 0);
   for (let k = 0; k < 2; k++) {
-    const sg = k ? -1 : 1, lead = k ? 0.25 : -0.25;
-    qe(P.q[3 + k * 2], -0.35 + lead * 0.6, 0, sg * (0.45 + 0.2 * up));
-    qe(P.q[4 + k * 2], -0.5, 0, 0);
-    qe(P.q[7 + k * 3], -(0.55 + lead) * (0.4 + 0.6 * up) - 0.15, 0, sg * 0.05);
-    qe(P.q[8 + k * 3], 0.35 + 0.85 * up, 0, 0);
-    qe(P.q[9 + k * 3], -0.15 * up, 0, 0);
+    const sg = k ? -1 : 1;
+    qe(P.q[ua(k)], armsBack * (0.95 * c) - (1 - armsBack) * 0.7 * c, 0, sg * (0.18 * c));
+    qe(P.q[fa(k)], -0.25 - 0.3 * (1 - armsBack) * c, 0, 0);
+    qe(P.q[hand(k)], 0.3 * c, 0, 0);
+    qe(P.q[th(k)], -1.35 * c, 0, sg * 0.14 * c);
+    qe(P.q[sh(k)], 2.1 * c, 0, 0);
+    qe(P.q[ft(k)], -0.25 * c, 0, -sg * 0.1 * c);
+  }
+  return P;
+}
+
+// Airborne: a running-jump split on the way up, arms out reaching for balance at the top, legs reaching for the
+// ground on the way down, windmilling on a long drop.
+function poseAir(P, vy, t) {
+  const up = smooth(-1.5, 4, vy), fall = smooth(-5, -15, vy), fl = Math.sin(t * 9) * 0.35 * fall;
+  P.hp.set(0, HIPS_Y, 0);
+  qe(P.q[HIPS], 0.06 - 0.1 * fall, 0, 0); qe(P.q[SPN], 0.1 * up, 0, 0); qe(P.q[CHS], 0.06 * up - 0.08 * fall, 0, 0);
+  qe(P.q[NECK], -0.05, 0, 0); qe(P.q[HEAD], -0.12 * up + 0.25 * fall, 0, 0);
+  for (let k = 0; k < 2; k++) {
+    const sg = k ? -1 : 1;
+    qe(P.q[ua(k)], (k ? -1.35 : 0.55) * up + (1 - up) * (-0.4 + sg * fl), 0, sg * (0.25 + 0.75 * (1 - up) + 0.35 * fall));
+    qe(P.q[fa(k)], -0.45 - 0.5 * up * (k ? 1 : 0.4), 0, 0);
+    qe(P.q[hand(k)], 0.1, 0, 0);
+    qe(P.q[th(k)], up * (k ? 0.4 : -1.2) + (1 - up) * (k ? -0.15 : -0.5) - 0.1 * fall * sg * Math.sin(t * 7), 0, sg * 0.06);
+    qe(P.q[sh(k)], up * (k ? 0.7 : 1.5) + (1 - up) * (k ? 0.25 : 0.55), 0, 0);
+    qe(P.q[ft(k)], 0.15 + 0.2 * up, 0, 0);
+  }
+  return P;
+}
+
+// Double jump: tucked into a ball (the root does the somersault).
+function poseTuck(P) {
+  P.hp.set(0, HIPS_Y + 0.05, 0);
+  qe(P.q[HIPS], 0.45, 0, 0); qe(P.q[SPN], 0.35, 0, 0); qe(P.q[CHS], 0.25, 0, 0); qe(P.q[NECK], 0.15, 0, 0); qe(P.q[HEAD], 0.2, 0, 0);
+  for (let k = 0; k < 2; k++) {
+    const sg = k ? -1 : 1;
+    qe(P.q[ua(k)], -0.75, 0, sg * 0.3); qe(P.q[fa(k)], -1.7, 0, 0); qe(P.q[hand(k)], 0.4, 0, 0);
+    qe(P.q[th(k)], -2.0, 0, sg * 0.12); qe(P.q[sh(k)], 2.3, 0, 0); qe(P.q[ft(k)], 0.3, 0, 0);
+  }
+  return P;
+}
+
+// Charge-jump launch: the superhero take-off, right fist punched at the sky, left arm along the body, legs together.
+function poseSuper(P) {
+  P.hp.set(0, HIPS_Y, 0);
+  qe(P.q[HIPS], -0.05, 0, 0); qe(P.q[SPN], -0.08, 0, 0); qe(P.q[CHS], -0.1, 0.15, 0); qe(P.q[NECK], -0.15, 0, 0); qe(P.q[HEAD], -0.3, 0, 0);
+  qe(P.q[ua(1)], -3.0, 0, -0.15); qe(P.q[fa(1)], -0.05, 0, 0); qe(P.q[hand(1)], 0.5, 0, 0);
+  qe(P.q[ua(0)], 0.25, 0, 0.12); qe(P.q[fa(0)], -0.2, 0, 0); qe(P.q[hand(0)], 0.3, 0, 0);
+  for (let k = 0; k < 2; k++) { const sg = k ? -1 : 1; qe(P.q[th(k)], 0.12 + (k ? 0.08 : 0), 0, -sg * 0.02); qe(P.q[sh(k)], 0.12 + (k ? 0.35 : 0), 0, 0); qe(P.q[ft(k)], 0.55, 0, 0); }
+  return P;
+}
+
+// Swinging: the web hand reaches straight up the rope (IK), the other arm out behind for balance; legs trail on
+// the drop, tuck up through the bottom of the arc and as you climb out of it.
+function poseSwing(P, rope, k, vy, t) {
+  const u = clamp(vy / 9, -1, 1), climb = Math.max(0, u), drop = Math.max(0, -u);
+  P.hp.set(0, HIPS_Y, 0);
+  qe(P.q[HIPS], -0.15 + 0.45 * climb, 0, 0); qe(P.q[SPN], -0.05 + 0.15 * climb, 0, 0); qe(P.q[CHS], -0.12, k ? 0.2 : -0.2, 0);
+  qe(P.q[NECK], -0.1, 0, 0); qe(P.q[HEAD], -0.25 - 0.15 * drop, 0, 0);
+  const o = 1 - k, so = o ? -1 : 1; // the free arm
+  qe(P.q[ua(o)], 0.7 + 0.2 * Math.sin(t * 3), 0, -so * 1.15); qe(P.q[fa(o)], -0.6, 0, 0); qe(P.q[hand(o)], 0.2, 0, 0);
+  for (let j = 0; j < 2; j++) {
+    const sg = j ? -1 : 1, lead = j === k ? 1 : 0;
+    qe(P.q[th(j)], 0.25 * drop - (0.55 + 0.35 * lead) * climb - 0.25, 0, sg * (0.08 + 0.1 * drop));
+    qe(P.q[sh(j)], 0.35 + (1.1 + 0.4 * lead) * climb + 0.25 * drop, 0, 0);
+    qe(P.q[ft(j)], 0.45, 0, 0);
+  }
+  shoulderOf(P, k, _sh); armIK(P, k, _tg.copy(_sh).addScaledVector(rope, 0.6), k ? POLE_EL_R : POLE_EL_L);
+  qe(P.q[hand(k)], -0.2, 0, 0);
+  return P;
+}
+
+// Gliding: both hands on the bar overhead, legs together and swaying under you.
+function poseGlide(P, t) {
+  const sw = Math.sin(t * 2.2) * 0.12;
+  P.hp.set(0, HIPS_Y, 0);
+  qe(P.q[HIPS], 0.05, 0, sw * 0.2); qe(P.q[SPN], 0.02, 0, 0); qe(P.q[CHS], -0.06, 0, 0); qe(P.q[NECK], 0, 0, 0); qe(P.q[HEAD], 0.05, 0, 0);
+  for (let k = 0; k < 2; k++) { const sg = k ? -1 : 1; qe(P.q[th(k)], -0.3 + sw * sg, 0, -sg * 0.02); qe(P.q[sh(k)], 0.4 - sw * sg * 0.5, 0, 0); qe(P.q[ft(k)], 0.45, 0, 0); qe(P.q[hand(k)], 0.0, 0, 0); }
+  armIK(P, 0, _tg.set(0.24, 1.96, 0.1), POLE_EL_L); armIK(P, 1, _tg2.set(-0.24, 1.96, 0.1), POLE_EL_R);
+  return P;
+}
+
+// Hanging off a ledge (both hands on the edge, looking up, legs dangling), shimmying, or climbing up over it.
+function poseHang(P, t, ledge, shimmy, climb) {
+  const sw = Math.sin(t * 1.7) * 0.08, step = Math.sin(shimmy * 7);
+  const lift = climb > 0 ? Math.sin(PI * clamp((climb - 0.15) / 0.75, 0, 1)) : 0, fw = smooth(0.4, 1, climb), done = smooth(0.75, 1, climb);
+  P.hp.set(0, HIPS_Y, 0);
+  qe(P.q[HIPS], -0.05 + 0.6 * lift, 0, step * 0.05); qe(P.q[SPN], 0.05 + 0.3 * lift, 0, 0); qe(P.q[CHS], -0.08 + 0.2 * lift, 0, 0);
+  qe(P.q[NECK], -0.15 * (1 - lift), 0, 0); qe(P.q[HEAD], -0.35 * (1 - lift) + 0.1 * lift, 0, 0);
+  for (let k = 0; k < 2; k++) {
+    const sg = k ? -1 : 1;
+    // climbing: right knee comes up onto the edge, the left leg pushes off the wall
+    qe(P.q[th(k)], -0.12 + sw + step * sg * 0.25 + lift * (k ? -1.6 : 0.25), 0, sg * 0.05);
+    qe(P.q[sh(k)], 0.3 + Math.max(0, step * sg) * 0.4 + lift * (k ? 2.1 : 0.5), 0, 0);
+    qe(P.q[ft(k)], 0.35, 0, 0);
+    qe(P.q[hand(k)], 0.6, 0, 0);
+  }
+  // hands stay on the edge as the body rises past it (they push down at the end), then let go
+  const hy = ledge - 0.04, hz = 0.44 - 0.2 * (1 - smooth(0.5, 1, climb)) - 0.8 * fw; // the edge, seen from the (moving) root
+  armIK(P, 0, _tg.set(0.22 + step * 0.05, hy, hz), POLE_HANG_L); armIK(P, 1, _tg2.set(-0.22 + step * 0.05, hy, hz), POLE_HANG_R);
+  if (done > 0) blendPose(P, P, poseLoco(_rest, 0, 0, t), done);
+  return P;
+}
+const _rest = newPose(), _tuck = newPose(), _super = newPose(), _crouch = newPose();
+
+// Everything on foot: picks and mixes the poses above for the mover's state (kit.js fx).
+function poseFoot(P, { fm, F, ph, sp, t, vy, rope, ledge }) {
+  if (fm === 'swing' && rope) return poseSwing(P, rope, F.hand > 0 ? 1 : 0, vy, t);
+  if (fm === 'zip' && rope) return poseSwing(P, rope, F.hand > 0 ? 1 : 0, -9, t); // legs trailing straight behind
+  if (fm === 'glide') return poseGlide(P, t);
+  if (fm === 'hang') return poseHang(P, t, HANG_Y, F.shimmy ?? 0, 0);
+  if (fm === 'climb') return poseHang(P, t, ledge, 0, F.climb ?? 0);
+  if (fm === 'wall') {
+    if (F.vert) { // running up a wall: knees high, hands clawing upward
+      poseLoco(P, ph * 1.15, 9, t);
+      for (let k = 0; k < 2; k++) { const s = Math.sin(ph + (k ? PI : 0)); qe(P.q[ua(k)], -2.5 + 0.6 * s, 0, (k ? -1 : 1) * 0.25); qe(P.q[fa(k)], -0.5 - 0.4 * Math.max(0, s), 0, 0);
+        P.q[th(k)].premultiply(qe(_qa, -0.45, 0, 0)); }
+      qe(P.q[HEAD], -0.45, 0, 0); qe(P.q[NECK], -0.15, 0, 0);
+      return P;
+    }
+    // along a wall: a sprint with the wall-side hand trailing along it
+    poseLoco(P, ph, Math.max(sp, 10), t);
+    const n = (F.wallSide ?? 1) > 0 ? 0 : 1, sg = n ? -1 : 1;
+    qe(P.q[ua(n)], -0.2, 0, sg * 1.35); qe(P.q[fa(n)], -0.25, 0, 0); qe(P.q[hand(n)], -0.4, 0, sg * 0.6);
+    qe(P.q[HEAD], -0.15, (F.wallSide ?? 1) * -0.25, 0);
+    return P;
+  }
+  if (fm === 'air') {
+    poseAir(P, vy, t);
+    if (F.super > 0.25 && vy > -2) blendPose(P, P, poseSuper(_super), smooth(0.25, 0.6, F.super) * smooth(-2, 3, vy));
+    if (F.flip > 0) blendPose(P, P, poseTuck(_tuck), Math.sin(PI * clamp(F.flip * 1.25, 0, 1)));
+    return P;
+  }
+  // ground: locomotion, the charge crouch, and a squash on landing (a heavy one after a big fall)
+  poseLoco(P, ph, sp, t);
+  if (F.charge > 0) blendPose(P, P, poseCrouch(_crouch, F.charge, t, 1), smooth(0, 0.25, F.charge));
+  if (F.land > 0.02) {
+    const L = F.land, hero = L > 0.55;
+    poseCrouch(_crouch, Math.min(1, L * (hero ? 1.1 : 0.7)), t, 0);
+    if (hero) { qe(_crouch.q[ua(1)], -0.25, 0, -0.35); qe(_crouch.q[fa(1)], -0.1, 0, 0); qe(_crouch.q[th(1)], -0.2, 0, -0.1); qe(_crouch.q[sh(1)], 2.4, 0, 0); qe(_crouch.q[ua(0)], 0.6, 0, 0.7); } // superhero landing: knee and fist down
+    blendPose(P, P, _crouch, smooth(0, 0.35, L) * (1 - smooth(0.6, 1, sp / 6)));
   }
   return P;
 }
@@ -679,14 +874,19 @@ function poseStand(P, gripL, saddle) {
   armsIK(P, gripL, saddle, POLE_EL_L, POLE_EL_R);
   return P;
 }
-function armsIK(P, tL, tR, poleL, poleR) {
-  _qt.copy(P.q[0]).multiply(P.q[1]);
-  const pivot = _j.set(0, 0.05, 0).applyQuaternion(P.q[0]).add(P.hp);
-  for (let k = 0; k < 2; k++) {
-    const sh = _off.set(k ? -0.2 : 0.2, 0.41, 0).applyQuaternion(_qt).add(pivot);
-    ik2(sh, k ? tR : tL, k ? poleR : poleL, ARM[0], ARM[1], _qt, P.q[3 + k * 2], P.q[4 + k * 2], -1);
-  }
+// Shoulder k (0 left, 1 right) in rider-root space, walking hips -> spine -> chest; leaves the upper arm's parent
+// rotation in _qt for ik2.
+function shoulderOf(P, k, out) {
+  _qt.copy(P.q[HIPS]).multiply(P.q[SPN]);
+  out.set(0, SPINE, 0).applyQuaternion(P.q[HIPS]).add(P.hp).add(_j.set(0, CHEST, 0).applyQuaternion(_qt));
+  _qt.multiply(P.q[CHS]);
+  return out.add(_j.set(k ? -SHOULDER[0] : SHOULDER[0], SHOULDER[1], 0).applyQuaternion(_qt));
 }
+function armIK(P, k, target, pole) {
+  shoulderOf(P, k, _sh);
+  ik2(_sh, target, pole, ARM[0], ARM[1], _qt, P.q[ua(k)], P.q[fa(k)], -1);
+}
+function armsIK(P, tL, tR, poleL, poleR) { armIK(P, 0, tL, poleL); armIK(P, 1, tR, poleR); }
 
 // Seated, hands on the bars, feet on the pedals (IK), standing on the pedals when sprinting.
 function poseRide(P, gL, gR, pL, pR, bike) {

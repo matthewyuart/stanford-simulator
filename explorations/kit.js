@@ -13,6 +13,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createSky, timeOfDay } from './sky.js';
 import { createAvatar } from './player.js';
+import { funSettings } from './fun.js';
 
 const V3 = THREE.Vector3;
 
@@ -805,7 +806,8 @@ export function createApp(cfg) {
     ground: (x, z, y) => Math.max(heightAt(x, z, y), groundAt(world.platforms, x, z)) }) : null;
   const player = avatar ? avatar.body : figure(cfg.robe ?? ['#d8342c', '#f6ece6'], { hat: true });
   if (!avatar) scene.add(player);
-  const keys = {};
+  const fun = avatar ? funSettings() : null; // fun.js: the gear (top right) turns on web swing, wall run, glider...
+  const keys = {}, taps = new Set(); // taps: codes pressed this frame (edge-triggered abilities)
   let yaw = cfg.start?.yaw ?? 0, pitch = 0.18, zoom = cfg.zoom ?? 1, side = 1, aiming = false;
   let firstPerson = false, jumpQueued = false; // V toggles first person; Space jumps (on the bike: a bunny hop)
   let hookHeld = false; // left mouse (pointer locked) or R held: web-swing
@@ -831,10 +833,11 @@ export function createApp(cfg) {
   let drag = null; // fallback when pointer lock is unavailable
   canvas.addEventListener('mousedown', e => {
     if (e.button === 2) { aiming = true; return; }
+    if (locked()) { keys['Mouse' + e.button] = true; taps.add('Mouse' + e.button); }
     if (e.button === 0 && locked()) { hookHeld = true; return; }
     if (!locked()) { requestLock(); drag = [e.clientX, e.clientY]; }
   });
-  addEventListener('mouseup', e => { if (e.button === 2) aiming = false; if (e.button === 0) hookHeld = false; drag = null; });
+  addEventListener('mouseup', e => { keys['Mouse' + e.button] = false; if (e.button === 2) aiming = false; if (e.button === 0) hookHeld = false; drag = null; });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('mousemove', e => {
     if (locked()) look(e.movementX, e.movementY);
@@ -842,12 +845,13 @@ export function createApp(cfg) {
   });
   canvas.addEventListener('wheel', e => { zoom = Math.min(4, Math.max(0.55, zoom * (1 + e.deltaY * 0.001))); }, { passive: true });
   addEventListener('keydown', e => {
-    keys[e.code] = true;
+    keys[e.code] = true; if (!e.repeat) taps.add(e.code);
     if (e.code === 'KeyF') { rig = (rig + 1) % RIGS.length; updateRigLabel(); }
     if (e.code === 'KeyQ') side = -side;
     if (avatar && !e.repeat && e.code === 'KeyE') avatar.toggle(); // mount / dismount (within 2 m)
     if (avatar && !e.repeat && e.code === 'KeyB') avatar.whistle(); // call the bike to your side
-    if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) jumpQueued = true; }
+    if (e.code === 'Space') e.preventDefault();
+    if (e.code === (fun?.on ? fun.code('jump') : 'Space') && !e.repeat) jumpQueued = true;
     if (!e.repeat && e.code === 'KeyV') firstPerson = !firstPerson;
     if (!e.repeat && e.code === 'KeyP') { // bug reports: copy where you stand (x, feet y, z, ground there) to the clipboard
       const s = `pos ${pos.x.toFixed(1)}, ${pos.y.toFixed(2)}, ${pos.z.toFixed(1)}  ground ${heightAt(pos.x, pos.z).toFixed(2)}  yaw ${yaw.toFixed(2)}`;
@@ -978,12 +982,12 @@ export function createApp(cfg) {
     const c = new V3(Math.round(center.x / step) * step, 0, Math.round(center.z / step) * step);
     cam.position.copy(c).addScaledVector(U.uLightDir.value, 600); cam.lookAt(c); cam.updateMatrixWorld();
     U.uShadowMatrix.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
-    const hidden = [sky, mirror, ...world.noCast].filter(Boolean);
+    const hidden = [sky, mirror, ...world.noCast].filter(Boolean), was = hidden.map(o => o.visible); // put back as they were (a hidden web stays hidden)
     for (const o of hidden) o.visible = false;
     scene.overrideMaterial = depthMat;
     renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
     scene.overrideMaterial = null;
-    for (const o of hidden) o.visible = true;
+    hidden.forEach((o, i) => { o.visible = was[i]; });
   };
 
   // ---- character + camera rig state
@@ -992,51 +996,258 @@ export function createApp(cfg) {
   let facing = avatar ? yaw + Math.PI : Math.PI, walkT = 0, lean = 0, vy = 0, air = false;
   const JUMP_V = 6.8, GRAVITY = 22; // ~1.05 m apex, ~0.62 s in the air: a snappy, game-feel hop
   const eye = new V3();
-  // ---- web-swing (after Insomniac's Spider-Man): hold to shoot a web to the best anchor ahead of you and above
-  // (a roof edge or a tall tree: world.anchors), swing on a rope that only ever pulls, keep your momentum on release.
-  // The rope is shortened so the bottom of the arc clears the ground; Shift reels in; Space lets go with a jump.
-  const SWING = { range: 58, minElev: 0.17, zip: 22, gravity: 22, maxSpeed: 36, reel: 1.2, reelFast: 9, clear: 1.4, kick: 3.5, releaseUp: 3.5, jumpUp: 6.5 };
-  let hook = null, ropeL = 0, ropeMax = 0, fling = false, ropeShow = 0;
-  const hookAt = new V3(), hand = new V3(), rd = new V3(), _up = new V3(0, 1, 0), camF = new V3();
-  const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 5, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: '#f4f0e6', fog: false }));
-  rope.visible = false; rope.frustumCulled = false; scene.add(rope); world.noCast?.push(rope);
+  // ---- web-swing (after Insomniac's Spider-Man; fun mode): hold to shoot a web ahead of you. Webs stick only to real
+  // things: rays against the drawn buildings (world.raycast) fanned around the way you're heading, or the top of a tree
+  // in that cone (world.treeTops) with a clear line to it. A high point swings you (the rope only pulls, a push carries
+  // you along your heading, and at the top of the forward arc you let go; hold on to chain the next web). A point
+  // that isn't high enough to swing under zips you straight at it instead. Shift reels in; Jump lets go with a jump.
+  // A released web stays where it was and fades out.
+  const SWING = { range: 62, maxSpeed: 38, reel: 1.2, reelFast: 9, clear: 1.4, kick: 4, push: 10, releaseUp: 3.5, jumpUp: 7, zip: 30 };
+  let hook = null, ropeL = 0, ropeMax = 0, fling = false, ropeShow = 0, ghostFade = 0;
+  const hookAt = new V3(), hand = new V3(), rd = new V3(), _up = new V3(0, 1, 0), camF = new V3(), aim = new V3(), wishDir = new V3();
+  const rayO = new V3(), rayD = new V3();
+  const ropeMesh = () => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 5, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: '#f4f0e6', fog: false, transparent: true, depthWrite: false }));
+    m.visible = false; m.frustumCulled = false; scene.add(m); world.noCast?.push(m); return m;
+  };
+  const rope = ropeMesh(), ghost = ropeMesh(); // ghost: the web you just let go of, fading where it hung
+  // movement state for fun mode: ground | air | swing | zip | wall | glide | hang | climb
+  const mv = { mode: 'ground', t: 0, jumps: 0, charge: 0, flip: 0, super: 0, land: 0, vert: false, webCD: 0, wallCD: 0, ledgeCD: 0, hand: 1,
+    contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
+  const setMode = m => { if (mv.mode !== m) { mv.mode = m; mv.t = 0; } };
   const findAnchor = () => {
-    const list = world.anchors?.(pos.x, pos.z, SWING.range); if (!list?.length) { window.triton.lastWeb = 'no anchors in range'; return false; }
+    if (!world.raycast) return false;
     camera.getWorldDirection(camF); camF.y = 0; camF.normalize();
-    const hx = pos.x, hy = pos.y + 1.6, hz = pos.z, hs = Math.hypot(vel.x, vel.z);
-    const mx = hs > 4 ? vel.x / hs : camF.x, mz = hs > 4 ? vel.z / hs : camF.z; // already flying: favour where you're going
-    let best = -1e9, A = null;
-    for (const a of list) {
-      const dx = a[0] - hx, dy = a[1] - hy, dz = a[2] - hz, d = Math.hypot(dx, dy, dz), dh = Math.hypot(dx, dz);
-      if (d < 7 || d > SWING.range || dh < 3) continue;
-      const elev = Math.atan2(dy, dh); if (elev < SWING.minElev || elev > 1.35) continue;
-      const look = (dx * camF.x + dz * camF.z) / dh, move = (dx * mx + dz * mz) / dh; if (look < 0.25) continue;
-      if (a[1] - heightAt(a[0], a[2]) - SWING.clear - 1.6 < 6) continue; // too low to swing under
-      const s = look * 1.6 + move * 0.8 + elev * 0.7 - Math.abs(d - 26) / 40 + a[1] * 0.004; // ahead, high, ~26 m away
-      if (s > best) { best = s; A = a; }
+    if (wishDir.lengthSq() > 0.5) aim.copy(wishDir); // steering: the way you're heading; standing still: where you look
+    else if (mv.mode !== 'ground' && Math.hypot(vel.x, vel.z) > 4) aim.set(vel.x, 0, vel.z).normalize();
+    else aim.copy(camF);
+    const hx = pos.x, hy = pos.y + 1.6, hz = pos.z, base = Math.atan2(aim.x, aim.z);
+    let best = -1e9, bx = 0, by = 0, bz = 0, bZip = false;
+    const consider = (x, y, z, d, dyaw, tree) => {
+      const dh = Math.hypot(x - hx, z - hz), el = Math.atan2(y - hy, dh);
+      if (d < 6 || dh < 3) return;
+      const swing = el > 0.22 && y - heightAt(x, z) - SWING.clear - 1.6 >= 5; // high enough to swing under; else zip to it
+      const sc = -Math.abs(dyaw) * 2.2 - Math.abs(d - 26) / 28 + Math.min(y - hy, 40) * 0.012 + (tree ? 0.05 : 0)
+        + (swing ? -Math.abs(el - 0.8) * 1.1 : -0.7 - Math.abs(el - 0.15) * 0.6 - Math.max(0, d - 35) / 20);
+      if (sc > best) { best = sc; bx = x; by = y; bz = z; bZip = !swing; }
+    };
+    for (const dyaw of [0, 0.17, -0.17, 0.34, -0.34]) for (const el of [0.8, 0.62, 1.0, 0.45, 1.2, 0.28, 0.12, -0.05]) {
+      const a = base + dyaw, ce = Math.cos(el);
+      rayD.set(Math.sin(a) * ce, Math.sin(el), Math.cos(a) * ce); rayO.set(hx, hy, hz);
+      const h = world.raycast(rayO, rayD, SWING.range); if (h) consider(h.x, h.y, h.z, h.d, dyaw, false);
     }
-    if (!A) { window.triton.lastWeb = 'no anchor'; return false; }
-    hookAt.set(A[0], A[1], A[2]);
+    for (const [x, y, z] of world.treeTops?.(hx, hz, SWING.range) ?? []) {
+      const dx = x - hx, dy = y - hy, dz = z - hz, d = Math.hypot(dx, dy, dz); if (d > SWING.range) continue;
+      const dyaw = Math.atan2(Math.sin(Math.atan2(dx, dz) - base), Math.cos(Math.atan2(dx, dz) - base)); if (Math.abs(dyaw) > 0.5) continue;
+      rayO.set(hx, hy, hz); rayD.set(dx / d, dy / d, dz / d); const h = world.raycast(rayO, rayD, d); if (h && h.d < d - 1) continue; // a building in the way
+      consider(x, y, z, d, dyaw, true);
+    }
+    if (best === -1e9) { window.triton.lastWeb = 'nothing ahead to stick to'; return false; }
+    hookAt.set(bx, by, bz); ropeL = hookAt.distanceTo(rd.set(hx, hy, hz));
+    hook = hookAt; ropeShow = 0; fling = false; mv.hand = -mv.hand; mv.rising = false; ghostFade = Math.min(ghostFade, 0.6);
+    if (bZip) { setMode('zip'); window.triton.lastWeb = 'zip'; return true; }
     const floor = heightAt(hookAt.x, hookAt.z) + SWING.clear + 1.6; // lowest the hand may swing to
-    ropeL = hookAt.distanceTo(rd.set(hx, hy, hz)); ropeMax = Math.min(ropeL, hookAt.y - floor); // longer than that: zipped in fast
-    if (ropeMax < 4) { window.triton.lastWeb = `rope too short ${ropeMax.toFixed(1)}`; return false; }
-    window.triton.lastWeb = 'ok';
-    hook = hookAt; fling = false; ropeShow = 0;
-    if (!air) { air = true; vy = Math.max(vy, 5); }
-    vel.x += camF.x * SWING.kick; vel.z += camF.z * SWING.kick; // throw yourself into the swing
+    ropeMax = Math.min(ropeL, hookAt.y - floor); // longer than that: zipped in fast
+    window.triton.lastWeb = 'ok'; setMode('swing');
+    if (vy < 5 && pos.y - heightAt(pos.x, pos.z, pos.y) < 0.3) vy = 5;
+    vel.x += aim.x * SWING.kick; vel.z += aim.z * SWING.kick; // throw yourself into the swing
     return true;
+  };
+  const dropWeb = () => { // the web stays where it hung and fades
+    ghost.position.copy(rope.position); ghost.quaternion.copy(rope.quaternion); ghost.scale.copy(rope.scale); ghostFade = 1;
+    hook = null; mv.webCD = 0.22;
   };
   const releaseHook = (jump = false) => {
     if (!hook) return;
-    hook = null; fling = true;
+    const zip = mv.mode === 'zip'; dropWeb(); fling = true; setMode('air');
+    if (zip) { vy = Math.max(vy * 0.4, jump ? 9 : 6); vel.x *= 0.55; vel.z *= 0.55; return; } // pop up at the end of a zip: over the edge you were pulled to
     if (jump) vy = Math.max(vy, 0) + SWING.jumpUp; else if (vy > -2) vy += SWING.releaseUp; // let go on the upswing: launch
     vel.x *= 1.06; vel.z *= 1.06;
   };
-  const prePos = new V3();
+  // the top of a ledge in front of a wall (n points out of it), if it's within reach of your hands and has headroom
+  const ledgeTop = (x, z, n, y) => {
+    const qx = x - n.x * 0.75, qz = z - n.z * 0.75, h = heightAt(qx, qz, y + 2.0);
+    if (!(h > y + 1.15 && h < y + 2.5)) return null;
+    if (world.ceiling?.(qx, qz, h + 0.05, h + 1.8) != null) return null;
+    return h;
+  };
+  const HANG = 1.9; // (player.js HANG_Y) feet below the ledge while hanging (hands on the edge)
+  const p0 = new V3(), cN = new V3();
+  // Move from `from` to the integrated pos in steps shorter than the body's radius, so nothing is tunnelled through.
+  const sweep = from => {
+    const dx = pos.x - from.x, dy = pos.y - from.y, dz = pos.z - from.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2));
+    pos.copy(from); cN.set(0, 0, 0); let hit = false;
+    for (let i = 0; i < n; i++) {
+      pos.x += dx / n; pos.y += dy / n; pos.z += dz / n;
+      const p = world.collide?.(pos, 0.45); if (p?.n) { cN.x += p.x; cN.z += p.z; hit = true; }
+      resolve(world.colliders, pos, 0.45);
+    }
+    return hit;
+  };
+  const smooth01 = x => x * x * (3 - 2 * x);
+  // one frame on foot: abilities, integration, collision, ground. Returns nothing; updates pos, vel, vy, air, mv.
+  const stepFoot = (dt, moving) => {
+    const has = a => !!fun?.has(a), tapped = a => !!fun && taps.has(fun.code(a));
+    const jumpTap = jumpQueued; jumpQueued = false;
+    if (!fun?.on && (mv.mode === 'hang' || mv.mode === 'wall' || mv.mode === 'glide')) setMode('air');
+    p0.copy(pos);
+    // -- scripted: climbing up over a ledge (no collision: you're going over the wall's top)
+    if (mv.mode === 'climb') {
+      mv.climb = Math.min(1, mv.climb + dt / 0.55);
+      const u = mv.climb, up = smooth01(Math.min(1, u / 0.65)), fw = smooth01(Math.max(0, (u - 0.4) / 0.6));
+      pos.set(mv.from.x + (mv.to.x - mv.from.x) * fw, mv.from.y + (mv.to.y - mv.from.y) * up, mv.from.z + (mv.to.z - mv.from.z) * fw);
+      vel.set(0, 0, 0); vy = 0; air = true;
+      if (u >= 1) { setMode('ground'); air = false; mv.jumps = 0; }
+      return;
+    }
+    // -- hanging from a ledge: Jump climbs, Let go (or pulling away) drops, left/right shimmies along it
+    if (mv.mode === 'hang') {
+      vel.set(0, 0, 0); vy = 0; air = true;
+      const n = mv.wallN;
+      if (jumpTap) { mv.from.copy(pos); mv.to.set(pos.x - n.x * 0.8, mv.ledgeY, pos.z - n.z * 0.8); mv.climb = 0; setMode('climb'); return; }
+      if (tapped('drop') || (moving && (wish.x * n.x + wish.z * n.z) > 0.7 * Math.hypot(wish.x, wish.z))) { setMode('air'); mv.ledgeCD = 0.5; return; }
+      const tx = -n.z, tz = n.x, sd = wish.x * tx + wish.z * tz;
+      if (Math.abs(sd) > 0.5) {
+        const st = Math.sign(sd) * 1.5 * dt, nx = pos.x + tx * st, nz = pos.z + tz * st, top = ledgeTop(nx, nz, n, pos.y);
+        if (top !== null && Math.abs(top - mv.ledgeY) < 0.45) { pos.x = nx; pos.z = nz; mv.ledgeY = top; pos.y = top - HANG; mv.shimmy += st; }
+      }
+      return;
+    }
+    // -- charge jump: crouch while held, launch on release (or on Jump)
+    if (has('charge') && mv.mode === 'ground') {
+      const launch = () => {
+        vy = 9 + 19 * mv.charge; mv.super = mv.charge; setMode('air'); air = true;
+        if (moving) { vel.x += wishDir.x * 6 * mv.charge; vel.z += wishDir.z * 6 * mv.charge; }
+        mv.charge = 0;
+      };
+      if (fun.down('charge', keys) && !jumpTap) mv.charge = Math.min(1, mv.charge + dt / 1.1);
+      else if (mv.charge > 0.12) launch();
+      else mv.charge = 0;
+    } else mv.charge = 0;
+    // -- jump: off the ground, off a web, off a wall, or again in the air
+    if (jumpTap) {
+      if (hook) releaseHook(true);
+      else if (mv.mode === 'wall') {
+        const n = mv.wallN, k = mv.vert ? 7.5 : 8;
+        vel.x = (mv.vert ? 0 : vel.x * 0.75) + n.x * k; vel.z = (mv.vert ? 0 : vel.z * 0.75) + n.z * k; vy = 9;
+        setMode('air'); fling = true; mv.jumps = 0; mv.wallCD = 0.3; mv.flip = mv.vert ? 0.001 : 0;
+      } else if (mv.mode === 'ground') { vy = JUMP_V; setMode('air'); air = true; }
+      else if (has('doublejump') && mv.jumps < 1 && mv.mode !== 'glide') {
+        vy = JUMP_V * 1.18; mv.jumps++; mv.flip = 0.001; setMode('air');
+        if (moving) { const hs = Math.max(Math.hypot(vel.x, vel.z), 5); vel.x = wishDir.x * hs; vel.z = wishDir.z * hs; } // a mid-air change of heading
+      }
+    }
+    // -- glider: open / stow in the air
+    if (tapped('glide') && has('glide')) {
+      if (mv.mode === 'glide') setMode('air');
+      else if (mv.mode === 'air' && !hook) { setMode('glide'); fling = false; }
+    }
+    if (mv.mode === 'glide' && !has('glide')) setMode('air');
+    // -- web
+    const webWant = has('web') && (hookHeld || fun.down('web', keys));
+    if (webWant && !hook && mv.webCD <= 0) { if (!findAnchor()) mv.webCD = 0.1; }
+    else if (!webWant && hook) releaseHook();
+    if (!has('web') && hook) releaseHook();
+
+    // -- horizontal velocity
+    const md = mv.mode, ground = md === 'ground';
+    if (md === 'swing' || (md === 'air' && fling)) { // momentum carries, the keys only nudge
+      const wl = Math.hypot(wish.x, wish.z);
+      if (wl > 0) { vel.x += wish.x / wl * (hook ? 9 : 5) * dt; vel.z += wish.z / wl * (hook ? 9 : 5) * dt; }
+      if (hook) { // carry on along your heading: a push forward, sideways drift bled off
+        const along = vel.x * aim.x + vel.z * aim.z, side = vel.x * -aim.z + vel.z * aim.x, k = 1 - Math.exp(-1.6 * dt);
+        if (along < 30) { vel.x += aim.x * SWING.push * dt; vel.z += aim.z * SWING.push * dt; }
+        vel.x -= -aim.z * side * k; vel.z -= aim.x * side * k;
+      }
+      const hs = Math.hypot(vel.x, vel.z); if (hs > SWING.maxSpeed) { vel.x *= SWING.maxSpeed / hs; vel.z *= SWING.maxSpeed / hs; }
+    } else if (md === 'zip') { // pulled straight at the point, fast, no gravity
+      rd.set(hook.x - pos.x, hook.y - pos.y - 1.0, hook.z - pos.z); const d = rd.length(); rd.divideScalar(d || 1);
+      const sp = Math.min(SWING.zip, 8 + mv.t * 60);
+      vel.x = rd.x * sp; vel.z = rd.z * sp; vy = rd.y * sp;
+      if (d < 1.3 || mv.t > 3) releaseHook(); // arrived (or something's in the way): pop up over the edge
+    } else if (md === 'glide') { // ~12 m/s along your heading, steered by the movement keys
+      const hs = Math.hypot(vel.x, vel.z); let a = hs > 0.5 ? Math.atan2(vel.x, vel.z) : facing;
+      if (moving) a = dampAngle(a, Math.atan2(wishDir.x, wishDir.z), 2.4, dt);
+      const sp = damp(hs, 12, 1.2, dt); vel.x = Math.sin(a) * sp; vel.z = Math.cos(a) * sp;
+    } else if (md === 'wall') {
+      const n = mv.wallN;
+      if (mv.vert) { vel.x = -n.x * 2; vel.z = -n.z * 2; }
+      else { // along the wall, pressed into it so the collision keeps reporting it
+        const vn = vel.x * n.x + vel.z * n.z; let tx = vel.x - n.x * vn, tz = vel.z - n.z * vn; const tl = Math.hypot(tx, tz) || 1, sp = Math.max(tl, 9);
+        tx /= tl; tz /= tl; vel.x = tx * sp - n.x * 2; vel.z = tz * sp - n.z * 2;
+      }
+    } else {
+      const rate = moving ? 9 : !ground && fun?.on ? 1.2 : 12; // fun: let go of the keys mid-air and you keep your momentum
+      vel.x = damp(vel.x, wish.x, rate, dt); vel.z = damp(vel.z, wish.z, rate, dt);
+    }
+    // -- vertical
+    if (!ground) {
+      let g = GRAVITY;
+      if (md === 'glide') { vy = damp(vy, -2.2, 3, dt); g = 0; }
+      else if (md === 'zip') g = 0;
+      else if (md === 'wall') { if (mv.vert) { vy = Math.max(0, 8 - mv.t * 6); g = 0; } else g = GRAVITY * (mv.t < 0.6 ? 0.1 : 0.45); }
+      vy -= g * dt;
+    }
+    pos.x += vel.x * dt; pos.z += vel.z * dt; if (!ground) pos.y += vy * dt;
+    if (hook && mv.mode === 'swing') { // the rope only pulls: past its length, put the hand back on the sphere and drop the outward speed
+      ropeMax = Math.max(4, ropeMax - (keys.ShiftLeft || keys.ShiftRight ? SWING.reelFast : SWING.reel) * dt);
+      ropeL = Math.max(ropeMax, ropeL - 22 * dt); // a far anchor pulls you in (web-zip), never snaps
+      rd.set(pos.x - hook.x, pos.y + 1.6 - hook.y, pos.z - hook.z); const len = rd.length();
+      if (len > ropeL) {
+        rd.divideScalar(len); pos.addScaledVector(rd, ropeL - len);
+        const out = vel.x * rd.x + vy * rd.y + vel.z * rd.z;
+        if (out > 0) { vel.x -= rd.x * out; vy -= rd.y * out; vel.z -= rd.z * out; }
+      }
+      // at the top of the forward arc (under or past the anchor) let go, so a swing never carries you back
+      if (vy > 1) mv.rising = true;
+      const ahead = (pos.x - hook.x) * aim.x + (pos.z - hook.z) * aim.z;
+      if (mv.rising && vy <= 0.3 && mv.t > 0.35 && ahead > -0.35 * ropeL) releaseHook();
+    }
+    // -- collision: swept, so no speed goes through a wall; hitting one drops the speed into it
+    if (sweep(p0)) {
+      const l = Math.hypot(cN.x, cN.z);
+      if (l > 1e-5) {
+        mv.contactN.set(cN.x / l, 0, cN.z / l); mv.contactT = 0;
+        const vn = vel.x * mv.contactN.x + vel.z * mv.contactN.z; if (vn < 0) { vel.x -= mv.contactN.x * vn; vel.z -= mv.contactN.z * vn; }
+        if (mv.mode === 'zip' && mv.t > 0.1) releaseHook(); // zipped into a wall: let go there (a ledge grab or wall run can take over)
+      }
+    }
+    if (!ground && vy > 0) { // heads hit ceilings and roofs from below
+      const c = world.ceiling?.(pos.x, pos.z, p0.y + 1.75, pos.y + 1.8);
+      if (c != null) { pos.y = Math.min(pos.y, c - 1.8); vy = 0; }
+    }
+    // -- ground
+    const gy = Math.max(heightAt(pos.x, pos.z, Math.max(p0.y, pos.y - 0.3)), groundAt(world.platforms, pos.x, pos.z));
+    if (!ground) {
+      if (vy <= 0 && pos.y <= gy) {
+        pos.y = gy;
+        if (hook && mv.mode === 'zip') dropWeb(); // zipped down onto something: you're there
+        if (!hook) { mv.land = Math.max(mv.land, Math.min(1, -vy / 16)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
+        else vy = 0; // on a web: skim it
+      }
+    } else if (pos.y - gy > 0.6) { setMode('air'); vy = 0; } // stepped off a ledge: fall, don't glide down
+    else pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); // feet never lag into a slope
+    air = mv.mode !== 'ground';
+    // -- wall run: in the air, holding the key, against a wall (head-on: run up it)
+    if (has('wallrun') && mv.mode === 'air' && !hook && mv.contactT < 0.1 && fun.down('wallrun', keys) && mv.wallCD <= 0 && vy > -10) {
+      const n = mv.contactN, ix = moving ? wishDir.x : Math.sin(facing), iz = moving ? wishDir.z : Math.cos(facing), into = -(ix * n.x + iz * n.z);
+      mv.wallN.copy(n); mv.vert = into > 0.8; setMode('wall'); fling = false; mv.jumps = 0;
+      if (mv.vert) vy = Math.max(vy, 8);
+      else { const s0 = Math.max(Math.hypot(vel.x, vel.z), 9), tx = ix + n.x * into, tz = iz + n.z * into, tl = Math.hypot(tx, tz) || 1; vel.x = tx / tl * s0; vel.z = tz / tl * s0; vy = Math.max(vy, 3.5); }
+    }
+    if (mv.mode === 'wall' && (!fun.down('wallrun', keys) || mv.contactT > 0.18 || mv.t > (mv.vert ? 0.9 : 1.9) || !has('wallrun'))) { setMode('air'); mv.wallCD = 0.25; }
+    // -- ledge grab: falling (or running up) against a wall whose top is within reach
+    if (has('ledge') && (mv.mode === 'air' || (mv.mode === 'wall' && mv.vert)) && mv.contactT < 0.08 && vy < 3 && mv.ledgeCD <= 0) {
+      const top = ledgeTop(pos.x, pos.z, mv.contactN, pos.y);
+      if (top !== null) { mv.ledgeY = top; pos.y = top - HANG; vel.set(0, 0, 0); vy = 0; mv.wallN.copy(mv.contactN); setMode('hang'); fling = false; }
+    }
+  };
+  const prePos = new V3(), fxState = {};
   if (avatar) { // start on foot, the bike parked beside you, kickstand down
     avatar.attach(pos, facing); avatar.whistle(true);
     window.triton.player = { mount: avatar.mount, dismount: avatar.dismount, whistle: avatar.whistle, hood: avatar.hood, avatar,
       jump: () => { jumpQueued = true; }, set web(v) { hookHeld = !!v; }, get swinging() { return !!hook; }, get rope() { return hook ? ropeL : 0; }, set firstPerson(v) { firstPerson = !!v; }, get firstPerson() { return firstPerson; }, get air() { return air; },
+      fun, mv, keys, rope, ghost, get hook() { return hook; }, get vel() { return vel; }, get pos() { return pos; }, get vy() { return vy; }, set vy(v) { vy = v; }, get facing() { return facing; },
       get riding() { return avatar.riding; }, get bike() { return avatar.bike; } };
   }
   const pivot = pos.clone().add(new V3(0, 1.55, 0));
@@ -1058,52 +1269,28 @@ export function createApp(cfg) {
     wish.copy(fwd).multiplyScalar(f).addScaledVector(right, s);
     const riding = !!avatar?.busy; // on the bike (or getting on/off): W/S/A/D drive the bike instead
     const moving = !riding && wish.lengthSq() > 0;
-    let sprint = moving && !aiming && (keys.ShiftLeft || keys.ShiftRight);
-    if (moving) wish.normalize().multiplyScalar(aiming ? 2.6 : sprint ? cfg.sprintSpeed ?? 9.5 : 4.8);
-    if (riding) { vel.set(0, 0, 0); sprint = avatar.ride(dt, keys).sprint; } // moves pos with the bike
-    else if (hook || fling) { // swinging or flying from a release: momentum carries, the keys only nudge
-      const wl = Math.hypot(wish.x, wish.z);
-      if (wl > 0) { vel.x += wish.x / wl * (hook ? 9 : 5) * dt; vel.z += wish.z / wl * (hook ? 9 : 5) * dt; }
-      const hs = Math.hypot(vel.x, vel.z); if (hs > SWING.maxSpeed) { vel.x *= SWING.maxSpeed / hs; vel.z *= SWING.maxSpeed / hs; }
-      pos.addScaledVector(vel, dt);
-    } else {
-      vel.x = damp(vel.x, wish.x, moving ? 9 : 12, dt); vel.z = damp(vel.z, wish.z, moving ? 9 : 12, dt);
-      pos.addScaledVector(vel, dt);
-    }
-    prePos.copy(pos);
-    resolve(world.colliders, pos, 0.45);
-    if (!riding) avatar?.pushOut(pos);
+    if (moving) wishDir.copy(wish).normalize(); else wishDir.set(0, 0, 0);
+    let sprint = moving && !aiming && (keys.ShiftLeft || keys.ShiftRight) && mv.charge === 0 && mv.mode !== 'wall';
+    if (moving) wish.normalize().multiplyScalar(aiming ? 2.6 : mv.charge > 0 ? 1.4 : sprint ? cfg.sprintSpeed ?? 9.5 : 4.8);
+    mv.t += dt; mv.contactT += dt; mv.webCD -= dt; mv.wallCD -= dt; mv.ledgeCD -= dt;
+    mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
+    if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either
+      vel.set(0, 0, 0); p0.copy(pos); sprint = avatar.ride(dt, keys).sprint; prePos.copy(pos); sweep(p0);
+      air = false; vy = 0; hook = null; fling = false; setMode('ground'); mv.charge = 0;
+    } else { stepFoot(dt, moving); prePos.copy(pos); avatar?.pushOut(pos); }
+    taps.clear();
     const B = cfg.bounds ?? 140, rr = Math.hypot(pos.x, pos.z); if (rr > B) { pos.x *= B / rr; pos.z *= B / rr; }
-    if (jumpQueued) { if (riding) avatar?.hop?.(); else if (hook) releaseHook(true); else if (!air) { vy = JUMP_V; air = true; } jumpQueued = false; }
-    const wantHook = (hookHeld || keys.KeyR) && !riding;
-    if (wantHook && !hook) findAnchor(); // keeps trying while held, so a web fires as soon as something is in reach
-    else if (!wantHook && hook) releaseHook();
-    if (!riding) {
-      const gy = Math.max(heightAt(pos.x, pos.z, pos.y), groundAt(world.platforms, pos.x, pos.z));
-      if (air) {
-        vy -= GRAVITY * dt; pos.y += vy * dt;
-        if (hook) { // the rope only pulls: past its length, put the hand back on the sphere and drop the outward speed
-          ropeMax = Math.max(4, ropeMax - (keys.ShiftLeft || keys.ShiftRight ? SWING.reelFast : SWING.reel) * dt);
-          ropeL = Math.max(ropeMax, ropeL - SWING.zip * dt); // a far anchor pulls you in (web-zip), never snaps
-          rd.set(pos.x - hook.x, pos.y + 1.6 - hook.y, pos.z - hook.z); const len = rd.length();
-          if (len > ropeL) {
-            rd.divideScalar(len); pos.addScaledVector(rd, ropeL - len);
-            const out = vel.x * rd.x + vy * rd.y + vel.z * rd.z;
-            if (out > 0) { vel.x -= rd.x * out; vy -= rd.y * out; vel.z -= rd.z * out; }
-          }
-        }
-        if (vy <= 0 && pos.y <= gy) { pos.y = gy; vy = 0; if (!hook) { air = false; fling = false; } } // lands on whatever is below (on a web: skims it)
-      }
-      else if (pos.y - gy > 0.6) { air = true; vy = 0; } // stepped off a ledge: fall, don't glide down
-      else pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); // feet never lag into a slope
-    } else { air = false; vy = 0; hook = null; fling = false; }
 
     // free-roam: body turns toward travel; aiming: body locks to camera heading and strafes
     const speed = riding ? avatar.speed : Math.hypot(vel.x, vel.z);
-    const prevFacing = facing;
+    const prevFacing = facing, md = mv.mode;
     if (riding) facing = avatar.yaw;
+    else if (md === 'hang' || md === 'climb' || (md === 'wall' && mv.vert)) facing = dampAngle(facing, Math.atan2(-mv.wallN.x, -mv.wallN.z), 18, dt);
+    else if (md === 'swing') facing = dampAngle(facing, speed > 2 ? Math.atan2(vel.x, vel.z) : Math.atan2(aim.x, aim.z), 8, dt);
+    else if (md === 'wall' || md === 'glide') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), md === 'wall' ? 20 : 6, dt);
     else if (aiming || firstPerson) facing = dampAngle(facing, yaw + Math.PI, firstPerson ? 30 : 18, dt); // first person: the body faces where you look
     else if (speed > 0.3) facing = dampAngle(facing, Math.atan2(vel.x, vel.z), sprint ? 7 : 11, dt);
+    else if (mv.charge > 0 && moving) facing = dampAngle(facing, Math.atan2(wishDir.x, wishDir.z), 11, dt);
     const turnRate = Math.atan2(Math.sin(facing - prevFacing), Math.cos(facing - prevFacing)) / Math.max(dt, 1e-4);
     lean = damp(lean, Math.max(-0.25, Math.min(0.25, -turnRate * speed * 0.012)), 8, dt);
     walkT += dt * speed * 1.7;
@@ -1113,9 +1300,14 @@ export function createApp(cfg) {
     }
     world.shadows[world.shadows.length - 1]?.set(pos.x, 0.6, pos.z);
     U.uTime.value = t;
-    world.update?.(dt, t, { pos, facing, speed });
+    world.update?.(dt, t, { pos, facing, speed, swept: !!avatar }); // swept: already collided along the way (and climbing passes over walls)
     // after the world's own collision (walls, trunks): the bike follows pos, bounces off hard hits; pose both
-    avatar?.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy });
+    if (avatar) { // what the body should be doing (player.js poses it)
+      const fx = fxState; fx.mode = mv.mode; fx.t = mv.t; fx.charge = mv.charge; fx.flip = mv.flip; fx.super = mv.super; fx.land = mv.land;
+      fx.vert = mv.vert; fx.hook = hook; fx.hand = mv.hand; fx.ledgeY = mv.ledgeY; fx.climb = mv.climb; fx.shimmy = mv.shimmy;
+      fx.wallSide = mv.mode === 'wall' && !mv.vert ? -Math.sign(mv.wallN.x * Math.cos(facing) - mv.wallN.z * Math.sin(facing)) || 1 : 0;
+      avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx });
+    }
     const rideK = avatar ? avatar.rideAmount : 0, rideV = avatar?.riding ? avatar.speed / 11 : 0;
     if (riding) sprint = false; // the riding camera has its own speed response
 
@@ -1141,10 +1333,12 @@ export function createApp(cfg) {
     rope.visible = !!hook;
     if (hook) {
       ropeShow = Math.min(1, ropeShow + dt / 0.08);
-      if (avatar) avatar.chest(hand).add(rd.set(0, 0.55, 0)); else hand.set(pos.x, pos.y + 1.9, pos.z);
+      if (avatar) avatar.hand(hand, mv.hand); else hand.set(pos.x, pos.y + 1.9, pos.z);
       rd.subVectors(hook, hand); const L = rd.length();
       rope.position.copy(hand); rope.quaternion.setFromUnitVectors(_up, rd.divideScalar(L)); rope.scale.set(1, L * ropeShow, 1);
     }
+    ghostFade = Math.max(0, ghostFade - dt / 0.6); // a let-go web hangs there, fading to nothing
+    ghost.visible = ghostFade > 0; ghost.material.opacity = ghostFade * ghostFade;
     // first person: the eye sits just in front of the head (the body is hidden so it never fills the lens); on the
     // bike the view drifts back to the handlebars' heading while you ride, so steering stays natural
     if (avatar) avatar.body.visible = !firstPerson || !!window.triton.freeCam;
@@ -1157,7 +1351,7 @@ export function createApp(cfg) {
     }
     if (window.triton.freeCam) { const f = window.triton.freeCam; camera.position.set(...f.pos); camera.lookAt(...f.at); } // debug aerial
 
-    const flySpeed = hook || fling ? Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.z, vy) - 8) / 22)) : 0; // swinging fast: wider lens
+    const flySpeed = hook || fling || mv.mode === 'glide' || mv.mode === 'wall' ? Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.z, vy) - 8) / 22)) : 0; // swinging fast: wider lens
     fov = damp(fov, flySpeed * 14 + (firstPerson ? 72 + (sprint ? 6 : 0) + 8 * rideV : R.fov * (aiming ? 0.8 : 1) + (sprint ? R.fov * 0.12 : 0) + R.fov * rideK * (0.02 + 0.13 * rideV)), 6, dt);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     reticle?.classList.toggle('on', aiming || firstPerson);
