@@ -30,17 +30,18 @@ export default {
       "leaf": ["#33503e", "#6c9566", "#c9ddaa"], "bark": ["#8a8070", "#ddd5c4"]
     },
     "palm": {
-      "label": "Canary date palm", "kind": "palm", "seeds": [1],
-      "height": 14.5, "trunkR": 0.62, "fronds": 40, "frondLen": 5.8, "frondW": 0.95, "rise": 0.75, "droop": 2.9,
-      "knob": 1.15, "scars": 9, "sway": 0.8,
-      "frond": ["#456b2a", "#a9c459"], "bark": ["#7a6550", "#b49b78"]
+      "label": "Canary date palm", "kind": "palm", "seeds": [1, 6],
+      "height": 13, "trunkR": 0.5, "flare": 0.3, "lean": 0.03, "relief": 0.6, "knob": 1.55, "knobH": 1.7,
+      "fronds": 90, "frondLen": 5.2, "frondW": 0.95, "rise": 1.25, "spread": 0.35, "droop": 1.0,
+      "fold": 0.55, "planes": 1, "spines": 0.18, "leaflets": 60, "fruit": 6, "sway": 0.8,
+      "frond": ["#4a6428", "#a3bf55"], "bark": ["#6e5d4a", "#b39672"], "fruitCol": ["#a8501c", "#f09a3a"]
     },
     "shrub": {
       "label": "Toyon shrub", "kind": "branch", "seeds": [4],
-      "height": 2.2, "trunkH": 0, "trunkR": 0.07, "flare": 0, "lean": 0.1, "leader": 0.4,
-      "limbs": 6, "limbAngle": 48, "limbLen": 0.6, "crownTaper": 0.3, "rise": 0.3, "droop": 0.15, "gnarl": 0.4,
-      "levels": 1, "twigs": 2, "twigAngle": 40, "twigLen": 0.5, "childRad": 0.7, "tipRad": 0.4,
-      "clumpsPerM": 0.9, "clumpR": 0.75, "leafSize": 0.3, "density": 2.4, "flatten": 0.3, "stretch": 0.2, "cardAspect": 1.1, "cardSpin": 1, "leafTex": "cluster", "ramp": 1, "shell": 1, "fill": 0.78, "softness": 0.7,
+      "height": 1.5, "trunkH": 0, "trunkR": 0.07, "flare": 0, "lean": 0.1, "leader": 0.4,
+      "limbs": 8, "limbAngle": 34, "limbLen": 0.6, "crownTaper": 0.3, "rise": 0.3, "droop": 0.15, "gnarl": 0.4,
+      "levels": 2, "twigs": 2, "twigAngle": 40, "twigLen": 0.5, "childRad": 0.7, "tipRad": 0.4,
+      "clumpsPerM": 1.94, "clumpR": 0.5, "leafSize": 0.27, "density": 2.93, "flatten": 0.44, "stretch": 0.2, "cardAspect": 1.45, "cardSpin": 1, "leafTex": "cluster", "ramp": 1, "shell": 1, "fill": 0, "softness": 1,
       "radial": 4, "sway": 0.6,
       "leaf": ["#1a3a30", "#467a2e", "#a8cc58"], "bark": ["#3d342a", "#6d604c"]
     },
@@ -49,7 +50,7 @@ export default {
       "height": 1.7, "trunkH": 0, "trunkR": 0.06, "flare": 0, "lean": 0.1, "leader": 0.3,
       "limbs": 5, "limbAngle": 52, "limbLen": 0.6, "crownTaper": 0.3, "rise": 0.3, "droop": 0.15, "gnarl": 0.45,
       "levels": 1, "twigs": 2, "twigAngle": 40, "twigLen": 0.5, "childRad": 0.7, "tipRad": 0.4,
-      "clumpsPerM": 0.9, "clumpR": 0.65, "leafSize": 0.28, "density": 2.4, "flatten": 0.3, "stretch": 0.2, "cardAspect": 1.1, "cardSpin": 1, "leafTex": "cluster", "ramp": 1, "shell": 1, "fill": 0.78, "softness": 0.7,
+      "clumpsPerM": 0.9, "clumpR": 0.65, "leafSize": 0.28, "density": 2.4, "flatten": 0.3, "stretch": 0.2, "cardAspect": 1.1, "cardSpin": 1, "leafTex": "cluster", "ramp": 1, "shell": 1, "fill": 0, "softness": 0.7,
       "radial": 4, "sway": 0.6,
       "leaf": ["#2a3a2a", "#66763a", "#bcc46c"], "bark": ["#3d342a", "#6d604c"]
     }
