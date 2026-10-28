@@ -751,26 +751,177 @@ function addBuilding(rings, h, S, { id = null, idx = null, base = null, ground =
     for (const r of eh) walls(ch, r, -1, y1 - 0.35, y1 + 0.5, g, rc);
     cap(ch, [eo, ...eh.map(r => r.slice().reverse())], y1 + 0.5, rc);
   }
-  for (const r of [outer, ...holes]) for (let i = 0; i < r.length; i++) addSeg(...r[i], ...r[(i + 1) % r.length]);
+  // (walls and roofs collide through the solid index, built from the drawn triangles once the world is up)
   return y1;
 }
 
 // ---------------------------------------------------------------- collisions (spatial hash of wall edges + trunks)
-const CELL = 16, grid = new Map(), cellKey = (i, j) => (i + 4096) * 8192 + (j + 4096);
-function addSeg(ax, az, bx, bz, r = 0) {
+// Hand-placed lines and posts (landmark outlines, trunks, props). `top`: the height they stop blocking at, so you
+// can stand on a roof or swing over a tree; landmark lines without one get it from the drawn walls beside them.
+const CELL = 16, grid = new Map(), cellKey = (i, j) => (i + 4096) * 8192 + (j + 4096), segs = [];
+function addSeg(ax, az, bx, bz, r = 0, top = Infinity) {
+  const s = [ax, az, bx, bz, r, top]; segs.push(s);
   const i0 = Math.floor((Math.min(ax, bx) - r - 1) / CELL), i1 = Math.floor((Math.max(ax, bx) + r + 1) / CELL);
   const j0 = Math.floor((Math.min(az, bz) - r - 1) / CELL), j1 = Math.floor((Math.max(az, bz) + r + 1) / CELL);
   for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-    const k = cellKey(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([ax, az, bx, bz, r]);
+    const k = cellKey(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push(s);
   }
 }
+const STEP_UP = 0.55, BODY_H = 1.75, push = { x: 0, z: 0, n: 0 };
+// Pushes pos (feet; y used when it has one) out of lines, posts and the drawn walls. Returns the total push
+// (push.x, push.z; push.n = how many contacts), which the mover turns into wall normals.
 function collide(pos, rad = 0.45) {
-  for (let pass = 0; pass < 2; pass++) for (const [ax, az, bx, bz, r] of grid.get(cellKey(Math.floor(pos.x / CELL), Math.floor(pos.z / CELL))) ?? []) {
-    const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez;
-    const t = L2 > 0 ? Math.min(1, Math.max(0, ((pos.x - ax) * ex + (pos.z - az) * ez) / L2)) : 0;
-    const dx = pos.x - (ax + ex * t), dz = pos.z - (az + ez * t), d = Math.hypot(dx, dz), m = rad + r;
-    if (d < m && d > 1e-5) { pos.x += dx / d * (m - d); pos.z += dz / d * (m - d); }
+  push.x = push.z = 0; push.n = 0;
+  const y = Number.isFinite(pos.y) ? pos.y : -1e9;
+  for (let pass = 0; pass < 2; pass++) {
+    for (const [ax, az, bx, bz, r, top] of grid.get(cellKey(Math.floor(pos.x / CELL), Math.floor(pos.z / CELL))) ?? []) {
+      if (top < y + STEP_UP) continue;
+      const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez;
+      const t = L2 > 0 ? Math.min(1, Math.max(0, ((pos.x - ax) * ex + (pos.z - az) * ez) / L2)) : 0;
+      const dx = pos.x - (ax + ex * t), dz = pos.z - (az + ez * t), d = Math.hypot(dx, dz), m = rad + r;
+      if (d < m && d > 1e-5) { const k = (m - d) / d; pos.x += dx * k; pos.z += dz * k; push.x += dx * k; push.z += dz * k; push.n++; }
+    }
+    SOLID?.collideWalls(pos, rad, y);
   }
+  return push;
+}
+
+// ---------------------------------------------------------------- solid index (every drawn building triangle)
+// Steep triangles are walls: height-aware collision (you step over anything under STEP_UP, walk under anything
+// above your head, and a wall only blocks the part of it that's really there). Flat-ish ones are roofs, ledges and
+// stairs you can stand on (and hit your head on). Both answer rays, so a web always lands on real geometry.
+let SOLID = null;
+function solidIndex(meshes) {
+  const C = 4, K = (i, j) => (i + 8192) * 16384 + (j + 8192);
+  const TV = [], kind = [], walls = [], wallCells = new Map(), surfCells = new Map(), SRC = [];
+  const add = (m, k, id) => { const l = m.get(k); if (l) l.push(id); else m.set(k, [id]); };
+  const a = new V3(), b = new V3(), c = new V3(), e1 = new V3(), e2 = new V3(), n = new V3();
+  for (const root of meshes) root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || !o.geometry?.attributes?.position) return;
+    o.updateWorldMatrix(true, false); // parents too: a group placed but not yet rendered (the Dish)
+    const P = o.geometry.attributes.position, I = o.geometry.index, cnt = I ? I.count : P.count, M = o.matrixWorld;
+    for (let t = 0; t + 2 < cnt; t += 3) {
+      a.fromBufferAttribute(P, I ? I.getX(t) : t).applyMatrix4(M); b.fromBufferAttribute(P, I ? I.getX(t + 1) : t + 1).applyMatrix4(M);
+      c.fromBufferAttribute(P, I ? I.getX(t + 2) : t + 2).applyMatrix4(M);
+      n.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a)); const L = n.length();
+      if (L < 1e-6) continue;
+      const ny = n.y / L, id = kind.length, wall = Math.abs(ny) < 0.35;
+      TV.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); kind.push(wall ? 1 : 2); SRC.push(o); // flat-ish faces are floors whichever way they're wound (many roofs come out clockwise)
+      const pad = wall ? 0.7 : 0;
+      const i0 = Math.floor((Math.min(a.x, b.x, c.x) - pad) / C), i1 = Math.floor((Math.max(a.x, b.x, c.x) + pad) / C);
+      const j0 = Math.floor((Math.min(a.z, b.z, c.z) - pad) / C), j1 = Math.floor((Math.max(a.z, b.z, c.z) + pad) / C);
+      if ((i1 - i0 + 1) * (j1 - j0 + 1) > 4000) continue; // degenerate sliver spanning the map
+      if (wall) { // as a vertical segment AB (its two xz-farthest corners) + the triangle in (t along AB, y)
+        const p = [a, b, c], d01 = Math.hypot(a.x - b.x, a.z - b.z), d02 = Math.hypot(a.x - c.x, a.z - c.z), d12 = Math.hypot(b.x - c.x, b.z - c.z);
+        const [A, B] = d01 >= d02 && d01 >= d12 ? [a, b] : d02 >= d12 ? [a, c] : [b, c], ex = B.x - A.x, ez = B.z - A.z, L2 = ex * ex + ez * ez;
+        if (L2 < 1e-4) { kind[id] = 0; } // a sliver seen edge-on: nothing to collide with
+        else {
+          walls[id] = [A.x, A.z, B.x, B.z, ...p.flatMap(q => [((q.x - A.x) * ex + (q.z - A.z) * ez) / L2, q.y])];
+        }
+      }
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) add(wall ? wallCells : surfCells, K(i, j), id);
+    }
+  });
+  const V = new Float32Array(TV), KIND = new Int8Array(kind);
+  const stamp = new Uint32Array(KIND.length); let mark = 0;
+  // vertical extent of wall w at parameter t along its AB
+  const span = (w, t, out) => {
+    let lo = Infinity, hi = -Infinity;
+    for (let e = 0; e < 3; e++) {
+      const t0 = w[4 + e * 2], y0 = w[5 + e * 2], t1 = w[4 + ((e + 1) % 3) * 2], y1 = w[5 + ((e + 1) % 3) * 2];
+      if ((t < Math.min(t0, t1) - 1e-3) || (t > Math.max(t0, t1) + 1e-3)) continue;
+      const y = Math.abs(t1 - t0) < 1e-6 ? null : y0 + (y1 - y0) * (t - t0) / (t1 - t0);
+      if (y === null) { lo = Math.min(lo, y0, y1); hi = Math.max(hi, y0, y1); } else { lo = Math.min(lo, y); hi = Math.max(hi, y); }
+    }
+    out[0] = lo; out[1] = hi; return out;
+  };
+  const sp = [0, 0];
+  const surf = (id, x, z) => { // height of triangle id over (x, z), or NaN
+    const o = id * 9, ax = V[o], az = V[o + 2], bx = V[o + 3] - ax, bz = V[o + 5] - az, cx = V[o + 6] - ax, cz = V[o + 8] - az;
+    const det = bx * cz - cx * bz; if (Math.abs(det) < 1e-9) return NaN;
+    const px = x - ax, pz = z - az, u = (px * cz - cx * pz) / det, v = (bx * pz - px * bz) / det;
+    if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) return NaN;
+    return V[o + 1] + (V[o + 4] - V[o + 1]) * u + (V[o + 7] - V[o + 1]) * v;
+  };
+  const cellOf = (x, z) => K(Math.floor(x / C), Math.floor(z / C));
+  const S = {
+    tris: KIND.length, tri: id => [...V.subarray(id * 9, id * 9 + 9)], src: id => SRC[id],
+    collideWalls(pos, rad, y) {
+      for (const id of wallCells.get(cellOf(pos.x, pos.z)) ?? []) {
+        const w = walls[id]; if (!w || KIND[id] !== 1) continue;
+        const ax = w[0], az = w[1], ex = w[2] - ax, ez = w[3] - az, L2 = ex * ex + ez * ez;
+        const t = Math.min(1, Math.max(0, ((pos.x - ax) * ex + (pos.z - az) * ez) / L2));
+        const dx = pos.x - (ax + ex * t), dz = pos.z - (az + ez * t), d = Math.hypot(dx, dz);
+        if (d >= rad || d < 1e-5) continue;
+        span(w, t, sp); if (sp[1] < y + STEP_UP || sp[0] > y + BODY_H) continue; // under your step, or over your head
+        const k = (rad - d) / d; pos.x += dx * k; pos.z += dz * k; push.x += dx * k; push.z += dz * k; push.n++;
+      }
+    },
+    // highest roof/ledge/stair at (x, z) no more than a step above y
+    surfaceAt(x, z, y) {
+      let best = -Infinity;
+      for (const id of surfCells.get(cellOf(x, z)) ?? []) {
+        if (KIND[id] !== 2) continue;
+        const h = surf(id, x, z); if (h <= y + STEP_UP && h > best) best = h;
+      }
+      return best;
+    },
+    // lowest surface strictly between y0 and y1 (a roof or ceiling above your head), or null
+    ceilingAt(x, z, y0, y1) {
+      let best = null;
+      for (const id of surfCells.get(cellOf(x, z)) ?? []) {
+        const h = surf(id, x, z); if (h > y0 && h <= y1 && (best === null || h < best)) best = h;
+      }
+      return best;
+    },
+    // tallest wall top within r of (x, z) (for landmark collision lines without a height)
+    wallTop(x, z, r) {
+      let top = -Infinity;
+      for (const id of wallCells.get(cellOf(x, z)) ?? []) {
+        const w = walls[id]; if (!w || KIND[id] !== 1) continue;
+        const ax = w[0], az = w[1], ex = w[2] - ax, ez = w[3] - az, L2 = ex * ex + ez * ez;
+        const t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / L2));
+        if (Math.hypot(x - ax - ex * t, z - az - ez * t) < r) top = Math.max(top, span(w, t, sp)[1]);
+      }
+      return top;
+    },
+    // first triangle hit along a ray (2D DDA over the cells): { x, y, z, nx, ny, nz, d } or null
+    raycast(o, dir, far) {
+      const hx = Math.hypot(dir.x, dir.z);
+      let i = Math.floor(o.x / C), j = Math.floor(o.z / C);
+      const si = dir.x > 0 ? 1 : -1, sj = dir.z > 0 ? 1 : -1;
+      const tdx = Math.abs(dir.x) > 1e-9 ? C / Math.abs(dir.x) : Infinity, tdz = Math.abs(dir.z) > 1e-9 ? C / Math.abs(dir.z) : Infinity;
+      let tx = Math.abs(dir.x) > 1e-9 ? ((dir.x > 0 ? (i + 1) * C - o.x : o.x - i * C) / Math.abs(dir.x)) : Infinity;
+      let tz = Math.abs(dir.z) > 1e-9 ? ((dir.z > 0 ? (j + 1) * C - o.z : o.z - j * C) / Math.abs(dir.z)) : Infinity;
+      let best = far, hit = -1, t0 = 0; mark++;
+      for (let guard = 0; guard < 400; guard++) {
+        const k = K(i, j);
+        for (const m of [wallCells, surfCells]) for (const id of m.get(k) ?? []) {
+          if (stamp[id] === mark || KIND[id] === 0) continue; stamp[id] = mark;
+          const q = id * 9; // Möller-Trumbore, both sides
+          const e1x = V[q + 3] - V[q], e1y = V[q + 4] - V[q + 1], e1z = V[q + 5] - V[q + 2], e2x = V[q + 6] - V[q], e2y = V[q + 7] - V[q + 1], e2z = V[q + 8] - V[q + 2];
+          const px = dir.y * e2z - dir.z * e2y, py = dir.z * e2x - dir.x * e2z, pz = dir.x * e2y - dir.y * e2x, det = e1x * px + e1y * py + e1z * pz;
+          if (Math.abs(det) < 1e-9) continue;
+          const inv = 1 / det, sx = o.x - V[q], sy = o.y - V[q + 1], sz = o.z - V[q + 2], u = (sx * px + sy * py + sz * pz) * inv;
+          if (u < 0 || u > 1) continue;
+          const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = (dir.x * qx + dir.y * qy + dir.z * qz) * inv;
+          if (v < 0 || u + v > 1) continue;
+          const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+          if (t > 0.05 && t < best) { best = t; hit = id; }
+        }
+        const tNext = Math.min(tx, tz);
+        if (hit >= 0 && best <= tNext) break;
+        if (tNext > far || (hx < 1e-9 && guard > 0)) break;
+        t0 = tNext;
+        if (tx < tz) { tx += tdx; i += si; } else { tz += tdz; j += sj; }
+      }
+      if (hit < 0) return null;
+      const q = hit * 9; e1.set(V[q + 3] - V[q], V[q + 4] - V[q + 1], V[q + 5] - V[q + 2]); e2.set(V[q + 6] - V[q], V[q + 7] - V[q + 1], V[q + 8] - V[q + 2]);
+      n.crossVectors(e1, e2).normalize(); if (n.x * dir.x + n.y * dir.y + n.z * dir.z > 0) n.negate();
+      return { x: o.x + dir.x * best, y: o.y + dir.y * best, z: o.z + dir.z * best, nx: n.x, ny: n.y, nz: n.z, d: best, wall: KIND[hit] === 1, id: hit };
+    },
+  };
+  return S;
 }
 
 // ---------------------------------------------------------------- landmarks
@@ -1258,7 +1409,7 @@ function walkOverlay(roots) {
   const a = new V3(), b = new V3(), c = new V3(), e1 = new V3(), e2 = new V3(), nm = new V3();
   for (const root of roots) root.traverse(o => {
     if (!o.isMesh || o.isInstancedMesh || !o.geometry?.attributes?.position) return;
-    o.updateMatrixWorld(true);
+    o.updateWorldMatrix(true, false);
     const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count, M = o.matrixWorld;
     for (let t = 0; t + 2 < n; t += 3) {
       a.fromBufferAttribute(P, I ? I.getX(t) : t).applyMatrix4(M); b.fromBufferAttribute(P, I ? I.getX(t + 1) : t + 1).applyMatrix4(M);
@@ -1412,13 +1563,13 @@ createApp({
       let found = false;
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const i of byCell.get(cellOf(px + dx * 10, pz + dz * 10)) ?? [])
         if (Math.hypot(lidarTrees[i][0] - px, lidarTrees[i][1] - pz) < 7) { palmAt.add(i); found = true; }
-      if (!found && !OSM_TREES.some(o => Math.hypot(o[0] - px, o[1] - pz) < 7)) { trees.plant(3, px, pz, 1, 1, r() * 6.28, 17, 5); addSeg(px, pz, px, pz, 0.6); } // the map's own palm wins
+      if (!found && !OSM_TREES.some(o => Math.hypot(o[0] - px, o[1] - pz) < 7)) { trees.plant(3, px, pz, 1, 1, r() * 6.28, 17, 5); addSeg(px, pz, px, pz, 0.6, heightAt(px, pz) + 10); } // the map's own palm wins
     }
     lidarTrees.forEach(([x, z, h, crown], i) => {
       const v = hashOf(i + 0.5) < 0.5, k = palmAt.has(i) || PINNED.get(lidarTrees[i]) === 2 ? 3 : h > 22 && crown / h < 0.3 ? 2 : crown > 5 ? (v ? 0 : 4) : (v ? 1 : 5), [ph, pc] = protos[k].size;
       const sxz = Math.min(3, Math.max(0.4, k === 3 ? 1 : crown / pc)), sy = Math.min(3, Math.max(0.4, h / ph));
       trees.plant(k, x, z, sxz, sy, hashOf(i) * 6.28, h, Math.max(crown, 1.5));
-      addSeg(x, z, x, z, Math.min(1.2, 0.3 + crown * 0.06));
+      addSeg(x, z, x, z, Math.min(1.2, 0.3 + crown * 0.06), heightAt(x, z) + h * 0.45); // trunk only: swing through the crown
       // undergrowth: none on mown lawns, 0-2 at the canopy edge elsewhere (no continuous shrub layer under trees)
       if (k === 3 || crown < 2.5) return;
       const lawn = gp.lushAt(x, z) > 0.5, u = hashOf(i + 0.3), n = lawn ? 0 : u < 0.35 ? 0 : u < 0.8 ? 1 : 2;
@@ -1433,7 +1584,7 @@ createApp({
     // mapped trees the scan missed (often palms, whose narrow crowns the crown finder skips): typical sizes per kind
     OSM_ONLY.forEach(([x, z, kind], i) => {
       const [k, h, crown] = kind === 2 ? [3, 13, 4] : kind === 1 ? [2, 14, 3.2] : [hashOf(i + 0.7) < 0.5 ? 1 : 5, 8, 3.6], [ph, pc] = protos[k].size;
-      trees.plant(k, x, z, k === 3 ? 1 : crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown); addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5);
+      trees.plant(k, x, z, k === 3 ? 1 : crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown); addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5, heightAt(x, z) + h * 0.45);
     });
 
     // grass everywhere the map says is open ground: green on irrigated lawns, gold on the hills
@@ -1464,33 +1615,34 @@ createApp({
     const odFrom = scene.children.length; outdoorLandmarks(scene);
     const walk = walkOverlay([...lmRoots, ...scene.children.slice(odFrom)]);
     // feet and wheels pass their current height (y): they stand on landmark surfaces within a step of it
-    world.height = (x, z, y) => { const g = drawnHeightAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y)); };
+    // every drawn building triangle: walls collide by height, roofs/ledges/stairs are walkable, rays find real geometry
+    SOLID = solidIndex([...world.solids.filter(m => m.material === mat), ...lmRoots]);
+    for (const s of segs) if (s[5] === Infinity && s[4] < 0.3) { // landmark lines: as tall as the walls they trace
+      const top = Math.max(SOLID.wallTop(s[0], s[1], 0.8), SOLID.wallTop(s[2], s[3], 0.8), SOLID.wallTop((s[0] + s[2]) / 2, (s[1] + s[3]) / 2, 0.8));
+      if (top > -Infinity) s[5] = top;
+    }
+    world.height = (x, z, y) => { const g = drawnHeightAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y), SOLID.surfaceAt(x, z, y)); };
+    world.ceiling = (x, z, y0, y1) => SOLID.ceilingAt(x, z, y0, y1);
+    world.raycast = (o, d, far) => SOLID.raycast(o, d, far);
+    // web anchors on trees: one point at the very top of each real tree (not shrubs), in a 20 m hash
+    const TOPS = new Map(), TK = (i, j) => i * 100003 + j;
+    for (const st of trees.sets) if (!st.bush) for (const it of st.items) {
+      const top = it.bm[13] + it.bm[5], k = TK(Math.floor(it.x / 20), Math.floor(it.z / 20));
+      if (top - heightAt(it.x, it.z) < 6) continue;
+      (TOPS.get(k) ?? TOPS.set(k, []).get(k)).push([it.x, top, it.z]);
+    }
+    world.treeTops = (x, z, r) => {
+      const out = [], n = Math.ceil(r / 20), ci = Math.floor(x / 20), cj = Math.floor(z / 20);
+      for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) for (const t of TOPS.get(TK(i, j)) ?? []) out.push(t);
+      return out;
+    };
     scene.add(birds({ count: 40, center: [courtC[0], courtC[1]], spread: 500, y: [30, 75], radius: [20, 70] }));
 
     world.collide = collide; // player.js: checks the called bike's parking spot against walls and trunks
-    // Web-swing anchors (kit.js grapple): every roof edge at eave height, every ~6 m, and the upper canopy of each
-    // big tree, in a 20 m hash. Buildings use the LiDAR height where it has one (Hoover Tower's comes out ~60 m).
-    const ANCH = new Map(), AK = (i, j) => i * 100003 + j;
-    const anchorAt = (x, y, z) => { const k = AK(Math.floor(x / 20), Math.floor(z / 20)); ANCH.has(k) ? ANCH.get(k).push([x, y, z]) : ANCH.set(k, [[x, y, z]]); };
-    for (const b of B) {
-      const L = LIDAR?.[b.id], h = b.k === 4 ? 12.5 : L && L.n_pts > 15 ? Math.max(L.h_median, b.h * 0.6) : b.h;
-      if (h < 6 || SKIP.has(b.id)) continue;
-      const r = b.rings[0], top = b.g + h;
-      for (let i = 0; i < r.length; i++) {
-        const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length], n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 6));
-        for (let k = 0; k < n; k++) anchorAt(ax + (bx - ax) * k / n, top, az + (bz - az) * k / n);
-      }
-    }
-    for (const s of trees.sets) if (!s.bush) for (const it of s.items) if (it.bm && it.bm[5] > 2.5) anchorAt(it.x, it.bm[13] + it.bm[5] * 0.4, it.z);
-    world.anchors = (x, z, r) => {
-      const out = [], n = Math.ceil(r / 20), ci = Math.floor(x / 20), cj = Math.floor(z / 20);
-      for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) for (const a of ANCH.get(AK(i, j)) ?? []) out.push(a);
-      return out;
-    };
     const look = new V3(), nearAhead = new V3(), farAhead = new V3(), nearC = new V3();
     world.update = (dt, t, st) => {
       stanfordDebug.pos = st.pos;
-      collide(st.pos);
+      if (!st.swept) collide(st.pos);
       camera.getWorldDirection(look); look.y = 0; look.normalize();
       nearAhead.copy(look).multiplyScalar(6); farAhead.copy(look).multiplyScalar(30); nearC.copy(st.pos).add(nearAhead);
       blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC);
@@ -1505,7 +1657,7 @@ createApp({
       if (stanfordDebug.pos) trees.refresh(stanfordDebug.pos, true);
     };
     world.relight = () => { for (let i = 0; i < trees.atlas.rows; i++) setTimeout(() => trees.atlas.rebake(i), i * 20); }; // time of day: impostors re-baked a row at a time when the sun moves
-    const stanfordDebug = window.stanford = { layers: stanfordDebugLayers, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, proj, pos: null, courtC, churchM, DISH, ovalC,
+    const stanfordDebug = window.stanford = { solid: SOLID, layers: stanfordDebugLayers, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, proj, pos: null, courtC, churchM, DISH, ovalC,
       go(lat, lon) { const [x, z] = proj(lat, lon); this.pos.set(x, heightAt(x, z), z); } };
     return world;
   },
