@@ -1,0 +1,7200 @@
+[
+ {
+  "id": "w205182889",
+  "name": "Bing Concert Hall",
+  "height_m": 7,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#efede6",
+   "pitch_deg": 0,
+   "overhang_m": 3.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d6b98e",
+   "color_top": "#e0c7a0",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#f1efe8"
+  },
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.5,
+   "height_m": 5.8,
+   "spacing_m": 1.5,
+   "sill_m": 0.0,
+   "color": "#5f7a8f",
+   "frame": "#e6e3dc",
+   "ground_floor": "glass"
+  },
+  "arcade": {
+   "span_m": 6.0,
+   "pier_m": 0.35,
+   "spring_m": 6.5,
+   "depth_m": 4.0,
+   "where": "all"
+  },
+  "accents": [
+   "ochre stucco elliptical drum (54 x 40 m, rim ~19.5 m) rising out of a ring of glass",
+   "19 ft (5.8 m) glass+aluminium lobby curtain wall",
+   "thin white roof plane and slender colonnade around the lobby",
+   "no straight front: entries on several sides"
+  ],
+  "landmark": true,
+  "landmark_notes": "Bespoke model: see data/styles/north_west-landmarks.md.",
+  "parts": [
+   {
+    "kind": "elliptical_drum",
+    "center_xz": [
+     362,
+     -516
+    ],
+    "major_m": 54,
+    "minor_m": 40,
+    "axis_bearing_deg": 92,
+    "rim_height_m": 19.5,
+    "roof_height_m": 16.5,
+    "color": "#d6b98e",
+    "top": "rim 18-20.5 m (highest at the west end), roof inside the rim a shallow dish at 15-18 m",
+    "conf": "medium (LiDAR)"
+   },
+   {
+    "kind": "lobby_ring",
+    "height_m": 7.0,
+    "extent_m": [
+     96,
+     80
+    ],
+    "color_glass": "#5f7a8f",
+    "roof_color": "#efede6",
+    "note": "19 ft glass curtain wall wraps the drum; thin white roof plane on slender columns covers the whole footprint"
+   },
+   {
+    "kind": "box",
+    "name": "back-of-house shoulder",
+    "where": "north flank of drum",
+    "height_m": 10.5,
+    "conf": "low"
+   },
+   {
+    "kind": "box",
+    "name": "Bing Studio",
+    "where": "north-west corner, approx centre (339,-559)",
+    "length_m": 15,
+    "width_m": 12,
+    "height_m": 9,
+    "color": "#d6b98e",
+    "conf": "low"
+   }
+  ],
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Bing_Concert_Hall",
+   "https://www.ennead.com/work/bing",
+   "https://enr.com/articles/10635-curvaceous-concert-venue-ups-ante-on-acoustics",
+   "https://www.archpaper.com/2013/04/greeks-and-geeks/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 7.28,
+   "h_max": 20.78,
+   "h_eave": 3.65,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r12236339",
+  "name": "Cantor Arts Center",
+  "height_m": 13.5,
+  "floors": 2,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#cfc6b3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e0d2b4",
+   "color_top": "#e9dec7",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 1.6,
+   "color": "#cbbb98"
+  },
+  "cornice": {
+   "height_m": 1.8,
+   "color": "#ece3cf"
+  },
+  "windows": {
+   "type": "none",
+   "width_m": 0,
+   "height_m": 0,
+   "spacing_m": 0,
+   "sill_m": 0.9,
+   "color": "#4e5a66",
+   "frame": "#6b4f3a",
+   "ground_floor": "none"
+  },
+  "arcade": null,
+  "accents": [
+   "1894 neoclassical (Greek Revival) front modelled on the National Archaeological Museum, Athens",
+   "Ionic-column entrance portico at centre of a long blind facade",
+   "13 Salviati mosaic panels: 4 flanking the entrance, 3 over the doors, 2 in end gables",
+   "warm buff scored concrete (early Ransome reinforced concrete)",
+   "1999 Polshek/Ennead wing at the back: plain buff stucco box + glass lobby"
+  ],
+  "landmark": true,
+  "landmark_notes": "Bespoke model: see data/styles/north_west-landmarks.md.",
+  "parts": [
+   {
+    "kind": "box",
+    "name": "1894 historic front block",
+    "where": "east side, long axis ~N-S (bearing 16 deg), facade faces east",
+    "length_m": 85,
+    "width_m": 36,
+    "height_m": 16,
+    "color": "#e0d2b4"
+   },
+   {
+    "kind": "box",
+    "name": "central entrance pavilion",
+    "where": "middle of east facade, approx (-40,-619)",
+    "length_m": 26,
+    "width_m": 23,
+    "height_m": 19,
+    "color": "#e6dabf"
+   },
+   {
+    "kind": "courtyard",
+    "where": "inner ring, approx (-60,-597)",
+    "length_m": 29,
+    "width_m": 23
+   },
+   {
+    "kind": "box",
+    "name": "1999 wing + rear galleries",
+    "where": "west part",
+    "height_m": 13,
+    "color": "#d9c9a8"
+   }
+  ],
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Cantor_Arts_Center",
+   "https://quake06.stanford.edu/1-opportunity-and-rebirth",
+   "https://salviatimosaics.blogspot.com/2014/06/leland-stanford-jr-museum.html",
+   "https://architecturalrecord.com/articles/7526-anderson-collection-at-stanford-university",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 13.53,
+   "h_max": 20.62,
+   "h_eave": 4.62,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w493811440",
+  "name": "Anderson Collection at Stanford University",
+  "height_m": 11.9,
+  "floors": 2,
+  "roof": {
+   "shape": "flat",
+   "color": "#f2f1ec",
+   "pitch_deg": 0,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#cdb894",
+   "color_top": "#d6c3a2",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#56697a"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 6.0,
+   "height_m": 2.1,
+   "spacing_m": 6.6,
+   "sill_m": 0.0,
+   "color": "#4c5f70",
+   "frame": "#7d8287",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "three stacked horizontal bars",
+   "tan GFRC panels laid like horizontal shingles",
+   "box cantilevers over a fully glazed ground floor",
+   "zinc-framed recessed window bands",
+   "7 ft clerestory strip on top, flat white roof",
+   "subtle bow-tie plan"
+  ],
+  "landmark": true,
+  "landmark_notes": "Bespoke model: see data/styles/north_west-landmarks.md.",
+  "confidence": "high",
+  "sources": [
+   "https://architecturalrecord.com/articles/7526-anderson-collection-at-stanford-university",
+   "https://anderson.stanford.edu/in-the-news/anderson-collection-at-stanford-to-open-september-21/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 11.93,
+   "h_max": 12.9,
+   "h_eave": 6.97,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r8530450",
+  "name": "McMurtry Building (Art & Art History)",
+  "height_m": 17.7,
+  "floors": 4,
+  "roof": {
+   "shape": "flat",
+   "color": "#dcd8cf",
+   "pitch_deg": 0,
+   "overhang_m": 0.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ece4d4",
+   "color_top": "#f2ece0",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 2.4,
+   "height_m": 3.2,
+   "spacing_m": 2.4,
+   "sill_m": 1.0,
+   "color": "#556b7d",
+   "frame": "#d9d4ca",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "Diller Scofidio + Renfro (2015)",
+   "two bars that cross and twist over each other",
+   "cream stucco with zinc trim",
+   "large glazed studio walls toward the courtyard",
+   "roof of one bar ramps down as an outdoor terrace"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/McMurtry_Building",
+   "https://wallpaper.com/architecture/diller-scofidio-renfros-new-art-and-art-history-building-at-stanford-is-a-marvel-in-its-own-right",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 17.73,
+   "h_max": 21.4,
+   "h_eave": 9.17,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715721",
+  "name": "Stanford Mausoleum",
+  "height_m": 6.6,
+  "floors": 1,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#a9a9a3",
+   "pitch_deg": 0,
+   "overhang_m": 0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#b9b8b2",
+   "color_top": "#c4c3bd",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 0.8,
+   "color": "#9e9d97"
+  },
+  "cornice": {
+   "height_m": 0.9,
+   "color": "#c8c7c1"
+  },
+  "windows": {
+   "type": "none",
+   "width_m": 1.1,
+   "height_m": 1.8,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4e5a66",
+   "frame": "#6b4f3a",
+   "ground_floor": "none"
+  },
+  "arcade": null,
+  "accents": [
+   "grey granite",
+   "Egyptian cavetto cornice",
+   "battered walls",
+   "sphinx pairs",
+   "oak/redwood grove setting"
+  ],
+  "landmark": true,
+  "landmark_notes": "1889 Egyptian-revival granite tomb of the Stanford family in the Arboretum: ~14 x 8 m footprint, ~6.5 m to cornice, battered (inward-leaning) walls, cavetto cornice, bronze doors guarded by two pairs of sphinxes (one pair on the front steps, a second pair added nearby).",
+  "confidence": "high",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Stanford_Mausoleum",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 6.63,
+   "h_max": 7.84,
+   "h_eave": 2.92,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w891732466",
+  "name": "Stanford Hospital (500 Pasteur, 2019)",
+  "height_m": 12.5,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#c4c2bc",
+   "pitch_deg": 0,
+   "overhang_m": 0.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e8e3d6",
+   "color_top": "#f0ede5",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 10.0,
+   "color": "#d3c3a2"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.8,
+   "height_m": 3.0,
+   "spacing_m": 1.8,
+   "sill_m": 0.9,
+   "color": "#5b7790",
+   "frame": "#dcdcd6",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "Rafael Vi\u00f1oly (2019), 824,000 sq ft",
+   "120 x 120 ft (36.6 m) modules in a checkerboard: blocks alternate with open courtyards",
+   "solid warm-buff base (2-3 floors) with glassy patient-room volumes above",
+   "roof gardens on 2nd/3rd floors; Garden Level on 3rd",
+   "LiDAR: podium 12-17 m, tower block 40-47 m, local max 58 m (core/helipad)"
+  ],
+  "landmark": true,
+  "landmark_notes": "Bespoke model: see data/styles/north_west-landmarks.md.",
+  "parts": [
+   {
+    "kind": "podium",
+    "extent_m": [
+     176,
+     148
+    ],
+    "height_m": 12.5,
+    "bearing_deg": 58,
+    "color": "#d3c3a2"
+   },
+   {
+    "kind": "tower_cluster",
+    "center_xz": [
+     -604,
+     -787
+    ],
+    "extent_m": [
+     116,
+     115
+    ],
+    "height_m": 40,
+    "top_m": 47,
+    "color": "#e8e3d6",
+    "note": "3-4 glassy bed-tower arms round a notch/garden (~18-20 m) near (-602,-788); LiDAR >40 m covers ~23% of footprint"
+   }
+  ],
+  "confidence": "medium",
+  "sources": [
+   "https://vinoly.com/works/new-stanford-hospital/",
+   "https://pcad.lib.washington.edu/building/20464",
+   "https://www.structuremag.org/wp-content/uploads/2022/02/292203-SF-Hospital.pdf",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 28.93,
+   "h_max": 57.73,
+   "h_eave": 8.58,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r1753562",
+  "name": "Stanford Hospital (300 Pasteur, 1959 Edward Durell Stone)",
+  "height_m": 19.3,
+  "floors": 4,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#d8d4ca",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efece4",
+   "color_top": "#f4f2ec",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 0.4,
+   "color": "#d4cfc4"
+  },
+  "cornice": {
+   "height_m": 1.0,
+   "color": "#f2efe8"
+  },
+  "windows": {
+   "type": "grid",
+   "width_m": 1.2,
+   "height_m": 2.2,
+   "spacing_m": 1.5,
+   "sill_m": 0.6,
+   "color": "#6b7480",
+   "frame": "#f2efe8",
+   "ground_floor": "arcade"
+  },
+  "arcade": {
+   "span_m": 4.2,
+   "pier_m": 0.35,
+   "spring_m": 4.2,
+   "depth_m": 3.0,
+   "where": "street"
+  },
+  "accents": [
+   "Edward Durell Stone (1959)",
+   "white precast concrete pierced-grille screens (repeating circle/quatrefoil cells)",
+   "flat roof with thin projecting slab edge",
+   "slender white columns forming shaded colonnades",
+   "garden courtyards with fountains"
+  ],
+  "landmark": true,
+  "landmark_notes": "Bespoke model: see data/styles/north_west-landmarks.md.",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Stanford_University_Medical_Center",
+   "https://vinoly.com/works/new-stanford-hospital/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 19.33,
+   "h_max": 27.05,
+   "h_eave": 13.99,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w130100416",
+  "name": "Lucile Packard Children's Hospital (2017 west building)",
+  "height_m": 13.7,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#c4c2bc",
+   "pitch_deg": 0,
+   "overhang_m": 0.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ece8de",
+   "color_top": "#f2efe7",
+   "material": "glass"
+  },
+  "base": {
+   "height_m": 5.0,
+   "color": "#cdbb98"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 3.0,
+   "height_m": 3.4,
+   "spacing_m": 9.1,
+   "sill_m": 0.9,
+   "color": "#58768c",
+   "frame": "#c9cfd2",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "Perkins+Will with HGA (2017), 521,000 sq ft",
+   "double-skin unitized curtain wall in 30 ft units with shades between the glass layers",
+   "circular skylight over the central atrium",
+   "garden courtyards linking to the 1991 building",
+   "LiDAR max 21 m"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://www.rdh.com/our-case-studies/lucile-packard-childrens-hospital-stanford/",
+   "https://bdcnetwork.com/lucile-packard-childrens-hospital-breaks-ground-expansion?page=184",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 13.65,
+   "h_max": 20.72,
+   "h_eave": 4.4,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w689417360",
+  "name": "Lucile Packard Children's Hospital (1991 main building)",
+  "height_m": 24.8,
+  "floors": 6,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#b9b4a9",
+   "pitch_deg": 0,
+   "overhang_m": 0.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d5bb",
+   "color_top": "#e9dec9",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 5.0,
+   "color": "#c7b99d"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.8,
+   "height_m": 1.8,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#58718a",
+   "frame": "#d7d7d2",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "buff stucco blocks stepping up to ~6 floors (LiDAR max 36 m)",
+   "punched windows",
+   "landscaped entry court on Welch Rd"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Lucile_Packard_Children%27s_Hospital",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 24.75,
+   "h_max": 36.1,
+   "h_eave": 5.67,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w68584060",
+  "name": "Stanford Cancer Center",
+  "height_m": 19.3,
+  "floors": 4,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "2000s clinic block",
+   "buff precast and glass",
+   "horizontal sunshades"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 19.26,
+   "h_max": 20.19,
+   "h_eave": 5.52,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1029436493",
+  "name": "Center for Academic Medicine",
+  "height_m": 20.6,
+  "floors": 5,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d9d4ca",
+   "color_top": "#e2ded5",
+   "material": "glass"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.5,
+   "height_m": 3.4,
+   "spacing_m": 1.5,
+   "sill_m": 1.0,
+   "color": "#5d7486",
+   "frame": "#b9bcbd",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "HOK office block (2022)",
+   "curtain wall with ceramic frit and vertical metal louvres",
+   "5 floors"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://www.hok.com/projects/view/stanford-university-school-of-medicine-center-for-academic-medicine/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 20.59,
+   "h_max": 24.31,
+   "h_eave": 6.19,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w158646543",
+  "name": "Center for Clinical Sciences Research (CCSR)",
+  "height_m": 14.6,
+  "floors": 3,
+  "roof": {
+   "shape": "flat",
+   "color": "#d8d6d0",
+   "pitch_deg": 0,
+   "overhang_m": 2.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e6e2d8",
+   "color_top": "#eeebe4",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.5,
+   "height_m": 3.0,
+   "spacing_m": 1.5,
+   "sill_m": 1.0,
+   "color": "#62788a",
+   "frame": "#d9dbd9",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "Foster + Partners with FCA (2000)",
+   "two identical 4-storey lab wings separated by a long courtyard open at both ends and to the sky",
+   "bamboo grove scrim in the courtyard",
+   "light concrete + glass, horizontal sun-shading"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://www.fosterandpartners.com/projects/center-for-clinical-science-research-stanford-university",
+   "https://pwpla.com/projects/center-for-clinical-science-research",
+   "https://pcad.lib.washington.edu/building/1698",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 14.56,
+   "h_max": 23.24,
+   "h_eave": 4.65,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w158646537",
+  "name": "Lorry I. Lokey Stem Cell Research Building",
+  "height_m": 15.1,
+  "floors": 4,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#dccfb4",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.4,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "ZGF (2010)",
+   "long bowed facade toward Campus Dr",
+   "sandstone-tone precast with glass bands and fins"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 15.09,
+   "h_max": 21.88,
+   "h_eave": 4.08,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w109151789",
+  "name": "Beckman Center for Molecular and Genetic Medicine",
+  "height_m": 24.1,
+  "floors": 6,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#dcc8a2",
+   "color_top": "#e6d6b5",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "1989 lab block, ~6 floors",
+   "buff precast/stucco",
+   "red tile roof elements",
+   "arcaded ground floor on the medical quad"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Beckman_Center_for_Molecular_and_Genetic_Medicine",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 27.11,
+   "h_max": 38.48,
+   "h_eave": 7.61,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w116855068",
+  "name": "Li Ka Shing Center for Learning and Knowledge",
+  "height_m": 21.6,
+  "floors": 5,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8c7a6",
+   "color_top": "#ebe6db",
+   "material": "sandstone"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.5,
+   "height_m": 3.4,
+   "spacing_m": 1.5,
+   "sill_m": 1.0,
+   "color": "#5c7488",
+   "frame": "#c9c9c4",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "Bohlin Cywinski Jackson (2010)",
+   "sandstone-coloured stone walls with big glazed bays",
+   "thin projecting roof plane"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://www.bcj.com/projects/li-ka-shing-center-for-learning-and-knowledge/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 21.61,
+   "h_max": 23.38,
+   "h_eave": 21.03,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r4721020",
+  "name": "Grant Building",
+  "height_m": 15.3,
+  "floors": 4,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#d8d4ca",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efece4",
+   "color_top": "#f4f2ec",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 0.4,
+   "color": "#d4cfc4"
+  },
+  "cornice": {
+   "height_m": 1.0,
+   "color": "#f2efe8"
+  },
+  "windows": {
+   "type": "grid",
+   "width_m": 1.2,
+   "height_m": 2.2,
+   "spacing_m": 1.5,
+   "sill_m": 0.6,
+   "color": "#6b7480",
+   "frame": "#f2efe8",
+   "ground_floor": "arcade"
+  },
+  "arcade": {
+   "span_m": 4.2,
+   "pier_m": 0.35,
+   "spring_m": 4.2,
+   "depth_m": 3.0,
+   "where": "street"
+  },
+  "accents": [
+   "part of Edward Durell Stone's 1959 medical centre",
+   "white concrete grille screens",
+   "flat roof, thin slab cornice"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Stanford_University_Medical_Center",
+   "https://vinoly.com/works/new-stanford-hospital/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 15.33,
+   "h_max": 21.88,
+   "h_eave": 3.81,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r4720978",
+  "name": "Alway Building",
+  "height_m": 11.9,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#d8d4ca",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efece4",
+   "color_top": "#f4f2ec",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 0.4,
+   "color": "#d4cfc4"
+  },
+  "cornice": {
+   "height_m": 1.0,
+   "color": "#f2efe8"
+  },
+  "windows": {
+   "type": "grid",
+   "width_m": 1.2,
+   "height_m": 2.2,
+   "spacing_m": 1.5,
+   "sill_m": 0.6,
+   "color": "#6b7480",
+   "frame": "#f2efe8",
+   "ground_floor": "arcade"
+  },
+  "arcade": {
+   "span_m": 4.2,
+   "pier_m": 0.35,
+   "spring_m": 4.2,
+   "depth_m": 3.0,
+   "where": "street"
+  },
+  "accents": [
+   "part of Edward Durell Stone's 1959 medical centre",
+   "white concrete grille screens",
+   "flat roof, thin slab cornice"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Stanford_University_Medical_Center",
+   "https://vinoly.com/works/new-stanford-hospital/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 11.87,
+   "h_max": 20.2,
+   "h_eave": 5.97,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r4721019",
+  "name": "Boswell Building",
+  "height_m": 20.5,
+  "floors": 5,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#d8d4ca",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efece4",
+   "color_top": "#f4f2ec",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 0.4,
+   "color": "#d4cfc4"
+  },
+  "cornice": {
+   "height_m": 1.0,
+   "color": "#f2efe8"
+  },
+  "windows": {
+   "type": "grid",
+   "width_m": 1.2,
+   "height_m": 2.2,
+   "spacing_m": 1.5,
+   "sill_m": 0.6,
+   "color": "#6b7480",
+   "frame": "#f2efe8",
+   "ground_floor": "arcade"
+  },
+  "arcade": {
+   "span_m": 4.2,
+   "pier_m": 0.35,
+   "spring_m": 4.2,
+   "depth_m": 3.0,
+   "where": "street"
+  },
+  "accents": [
+   "part of Edward Durell Stone's 1959 medical centre",
+   "white concrete grille screens",
+   "flat roof, thin slab cornice"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Stanford_University_Medical_Center",
+   "https://vinoly.com/works/new-stanford-hospital/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 20.47,
+   "h_max": 22.25,
+   "h_eave": 15.14,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r4721018",
+  "name": "Edwards Building",
+  "height_m": 11.5,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#d8d4ca",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efece4",
+   "color_top": "#f4f2ec",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 0.4,
+   "color": "#d4cfc4"
+  },
+  "cornice": {
+   "height_m": 1.0,
+   "color": "#f2efe8"
+  },
+  "windows": {
+   "type": "grid",
+   "width_m": 1.2,
+   "height_m": 2.2,
+   "spacing_m": 1.5,
+   "sill_m": 0.6,
+   "color": "#6b7480",
+   "frame": "#f2efe8",
+   "ground_floor": "arcade"
+  },
+  "arcade": {
+   "span_m": 4.2,
+   "pier_m": 0.35,
+   "spring_m": 4.2,
+   "depth_m": 3.0,
+   "where": "street"
+  },
+  "accents": [
+   "part of Edward Durell Stone's 1959 medical centre",
+   "white concrete grille screens",
+   "flat roof, thin slab cornice"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Stanford_University_Medical_Center",
+   "https://vinoly.com/works/new-stanford-hospital/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 11.51,
+   "h_max": 14.77,
+   "h_eave": 3.73,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r4721017",
+  "name": "Lane Building",
+  "height_m": 12.5,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#d8d4ca",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efece4",
+   "color_top": "#f4f2ec",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 0.4,
+   "color": "#d4cfc4"
+  },
+  "cornice": {
+   "height_m": 1.0,
+   "color": "#f2efe8"
+  },
+  "windows": {
+   "type": "grid",
+   "width_m": 1.2,
+   "height_m": 2.2,
+   "spacing_m": 1.5,
+   "sill_m": 0.6,
+   "color": "#6b7480",
+   "frame": "#f2efe8",
+   "ground_floor": "arcade"
+  },
+  "arcade": {
+   "span_m": 4.2,
+   "pier_m": 0.35,
+   "spring_m": 4.2,
+   "depth_m": 3.0,
+   "where": "street"
+  },
+  "accents": [
+   "part of Edward Durell Stone's 1959 medical centre",
+   "white concrete grille screens",
+   "flat roof, thin slab cornice"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Stanford_University_Medical_Center",
+   "https://vinoly.com/works/new-stanford-hospital/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 12.48,
+   "h_max": 19.22,
+   "h_eave": 12.36,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30754822",
+  "name": "Fairchild Building",
+  "height_m": 13.5,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#d8d4ca",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efece4",
+   "color_top": "#f4f2ec",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 0.4,
+   "color": "#d4cfc4"
+  },
+  "cornice": {
+   "height_m": 1.0,
+   "color": "#f2efe8"
+  },
+  "windows": {
+   "type": "grid",
+   "width_m": 1.2,
+   "height_m": 2.2,
+   "spacing_m": 1.5,
+   "sill_m": 0.6,
+   "color": "#6b7480",
+   "frame": "#f2efe8",
+   "ground_floor": "arcade"
+  },
+  "arcade": {
+   "span_m": 4.2,
+   "pier_m": 0.35,
+   "spring_m": 4.2,
+   "depth_m": 3.0,
+   "where": "street"
+  },
+  "accents": [
+   "later lab block in the Stone white palette"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 13.47,
+   "h_max": 20.01,
+   "h_eave": 2.83,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w158646524",
+  "name": "Richard M. Lucas Center for Imaging",
+  "height_m": 15.7,
+  "floors": 4,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "imaging labs; buff stucco block"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 15.71,
+   "h_max": 22.08,
+   "h_eave": 3.9,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w109151790",
+  "name": "Falk Center (Cardiovascular Research)",
+  "height_m": 12.1,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 12.07,
+   "h_max": 17.22,
+   "h_eave": 4.54,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w130100412",
+  "name": "Blake Wilbur Building",
+  "height_m": 12.6,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "outpatient clinic block"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 12.55,
+   "h_max": 15.75,
+   "h_eave": 3.62,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1038160838",
+  "name": "Medical School Office Building (MSOB)",
+  "height_m": 14.1,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 14.05,
+   "h_max": 16.44,
+   "h_eave": 4.7,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w383998358",
+  "name": "Comparative Medicine Pavilion",
+  "height_m": 3.5,
+  "floors": 1,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "slit",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.48,
+   "h_max": 4.8,
+   "h_eave": 3.21,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841888",
+  "name": "Hagey Laboratory for Pediatric Regenerative Medicine",
+  "height_m": 8.2,
+  "floors": 2,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 8.2,
+   "h_max": 10.96,
+   "h_eave": 4.42,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w978632013",
+  "name": "Northwest Data Center and Communications Hub",
+  "height_m": 5.6,
+  "floors": 2,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#cfcbc3",
+   "color_top": "#ddd3c1",
+   "material": "metal"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "none",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "none"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.64,
+   "h_max": 9.63,
+   "h_eave": 3.88,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w383998365",
+  "name": "Central Process Steam Building",
+  "height_m": 5.7,
+  "floors": 2,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "slit",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.65,
+   "h_max": 7.89,
+   "h_eave": 5.4,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w158646528",
+  "name": "School of Medicine Loading Dock",
+  "height_m": 2.9,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "none",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "none"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 2.9,
+   "h_max": 4.53,
+   "h_eave": 2.8,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class1"
+  }
+ },
+ {
+  "id": "w232715572",
+  "name": "Stanford Comprehensive ENT Clinic",
+  "height_m": 7.8,
+  "floors": 2,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 7.84,
+   "h_max": 9.97,
+   "h_eave": 6.98,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232494560",
+  "name": "Children's Center of the Stanford Community (CCSC)",
+  "height_m": 4.8,
+  "floors": 1,
+  "roof": {
+   "shape": "gable",
+   "color": "#8c7a68",
+   "pitch_deg": 20.8,
+   "overhang_m": 0.8,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d9c7a8",
+   "color_top": "#ddd3c1",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "low childcare pavilion, gable roofs, play yards"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.51,
+   "h_max": 8.57,
+   "h_eave": 3.14,
+   "roof": "pitched",
+   "ridge_deg": 1.6,
+   "pitch_deg": 20.8,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w158630340",
+  "name": "James H. Clark Center",
+  "height_m": 16.8,
+  "floors": 3,
+  "roof": {
+   "shape": "flat",
+   "color": "#cfcac0",
+   "pitch_deg": 0,
+   "overhang_m": 3.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#dccdb0",
+   "color_top": "#e4d8bf",
+   "material": "sandstone"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 0.8,
+   "color": "#e9e3d6"
+  },
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.8,
+   "height_m": 4.2,
+   "spacing_m": 1.8,
+   "sill_m": 1.0,
+   "color": "#6c8394",
+   "frame": "#d1cfc8",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "Foster + Partners with MBT (2003), 245,000 sq ft, 3 tall storeys",
+   "three lab wings wrapped round a ~350 ft (107 m) pear-shaped courtyard",
+   "courtyard side: undulating glass+steel walls with continuous cantilevered balconies on each upper floor (red per published review)",
+   "outer facades limestone-toned",
+   "round plaza in the courtyard over the auditorium"
+  ],
+  "landmark": true,
+  "landmark_notes": "Bespoke model: see data/styles/north_west-landmarks.md.",
+  "parts": [
+   {
+    "kind": "note",
+    "text": "LiDAR: main roof 15-17 m, raised central spine along each wing to 18-20 m; wings ~18-20 m deep; courtyard open to the north"
+   }
+  ],
+  "confidence": "medium",
+  "sources": [
+   "https://arquitecturaviva.com/works/centro-clark-0",
+   "https://biox.stanford.edu/about/clark-center",
+   "https://www.journals.uchicago.edu/doi/10.1086/595773",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 16.79,
+   "h_max": 21.19,
+   "h_eave": 16.73,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w158630338",
+  "name": "Clark Auditorium (under the Clark Center round plaza)",
+  "height_m": 0.6,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#d9d2c4",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "none",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "none"
+  },
+  "arcade": null,
+  "accents": [
+   "mostly below grade: render as a round paved plaza / low drum (LiDAR shows no roof above ground)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": []
+ },
+ {
+  "id": "w81794793",
+  "name": "Yang & Yamazaki Environment & Energy Building (Y2E2)",
+  "height_m": 13.7,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 18,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d6b991",
+   "color_top": "#dfc6a2",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "grid",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5a7084",
+   "frame": "#7e8481",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "Boora Architects (2008)",
+   "four glazed light-well atria rising through the roof",
+   "metal sunshades over glazing",
+   "sandstone-tone walls, red tile roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Jerry_Yang_and_Akiko_Yamazaki_Environment_and_Energy_Building",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 16.16,
+   "h_max": 22.01,
+   "h_eave": 5.31,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w307364465",
+  "name": "Shriram Center for Bioengineering & Chemical Engineering",
+  "height_m": 14.8,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d9c09a",
+   "color_top": "#e6d6b5",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "Boora Architects (2014)",
+   "two long wings flanking a courtyard",
+   "red tile roofs",
+   "large perforated metal sunshade/canopy"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 17.45,
+   "h_max": 23.15,
+   "h_eave": 1.51,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w981290803",
+  "name": "Center for Integrated Systems (CIS, original 1985 building)",
+  "height_m": 13.6,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#dcc8a2",
+   "color_top": "#e6d6b5",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "mid-80s lab block beside Allen/Packard",
+   "buff stucco, punched windows"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "name_source": "OSM name empty; identified via wikidata Q120405701",
+  "confidence": "low",
+  "sources": [
+   "https://www.wikidata.org/wiki/Q120405701",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 16.04,
+   "h_max": 17.42,
+   "h_eave": 3.03,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w86355804",
+  "name": "Paul G. Allen Building (CIS extension)",
+  "height_m": 9.6,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 21.5,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d9c19b",
+   "color_top": "#e6d6b5",
+   "material": "sandstone"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "Antoine Predock (1996)",
+   "sandstone-tone walls",
+   "copper/green-patina metal elements",
+   "red tile roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 9.29,
+   "h_max": 13.49,
+   "h_eave": 3.63,
+   "roof": "pitched",
+   "ridge_deg": 104.6,
+   "pitch_deg": 21.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w738808362",
+  "name": "Wu Tsai Neurosciences Institute building",
+  "height_m": 16.6,
+  "floors": 4,
+  "roof": {
+   "shape": "flat",
+   "color": "#c9c5bc",
+   "pitch_deg": 0,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ddd1b8",
+   "color_top": "#ebe6db",
+   "material": "glass"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.5,
+   "height_m": 3.6,
+   "spacing_m": 1.5,
+   "sill_m": 1.0,
+   "color": "#5b7186",
+   "frame": "#b4b0a6",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "Ennead (2018-19), twin of ChEM-H round an elliptical courtyard",
+   "curtain walls with vertical aluminium sun fins",
+   "2nd-floor terrace ring + bridges between the twins"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://globaldesignnews.com/?p=99723",
+   "https://www.heintges.com/featured-projects/stanford-chem-h-(chemistry,-engineering-&-medicine-for-human--health)-and-the-wu-tsai-neurosciences-institute",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 16.61,
+   "h_max": 22.07,
+   "h_eave": 5.39,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w738808361",
+  "name": "Sarafan ChEM-H building",
+  "height_m": 16.6,
+  "floors": 4,
+  "roof": {
+   "shape": "flat",
+   "color": "#c9c5bc",
+   "pitch_deg": 0,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ddd1b8",
+   "color_top": "#ebe6db",
+   "material": "glass"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.5,
+   "height_m": 3.6,
+   "spacing_m": 1.5,
+   "sill_m": 1.0,
+   "color": "#5b7186",
+   "frame": "#b4b0a6",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "Ennead (2018-19), twin of Neurosciences",
+   "vertical aluminium sun fins",
+   "bridges across the elliptical courtyard"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://globaldesignnews.com/?p=99723",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 16.62,
+   "h_max": 21.82,
+   "h_eave": 5.19,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w597085021",
+  "name": "Anne T. and Robert M. Bass Biology Research Building",
+  "height_m": 16.8,
+  "floors": 4,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d6bf98",
+   "color_top": "#e6d6b5",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "2019 lab block",
+   "red tile roof",
+   "glazed atrium/stair"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 19.72,
+   "h_max": 26.82,
+   "h_eave": 9.52,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841897",
+  "name": "Lorry Lokey Laboratory (Chemistry)",
+  "height_m": 17.6,
+  "floors": 4,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#dcc8a2",
+   "color_top": "#e6d6b5",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 20.6,
+   "h_max": 26.96,
+   "h_eave": 19.14,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841922",
+  "name": "Seeley G. Mudd Chemistry Building",
+  "height_m": 14.6,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#cdc6b6",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "1970s concrete lab block",
+   "rooftop exhaust stacks"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 14.62,
+   "h_max": 23.19,
+   "h_eave": 4.42,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841903",
+  "name": "Keck Science Building",
+  "height_m": 17.4,
+  "floors": 4,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#dcc8a2",
+   "color_top": "#e6d6b5",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 20.42,
+   "h_max": 23.86,
+   "h_eave": 18.78,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841900",
+  "name": "Stauffer I (Chemistry)",
+  "height_m": 9.6,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 20.3,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d9cfbb",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "1960s lab block, low pitched roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 9.39,
+   "h_max": 13.15,
+   "h_eave": 7.99,
+   "roof": "pitched",
+   "ridge_deg": 104.8,
+   "pitch_deg": 20.3,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841884",
+  "name": "Forsythe Hall (data centre)",
+  "height_m": 8.3,
+  "floors": 2,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 8.32,
+   "h_max": 13.54,
+   "h_eave": 4.64,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841926",
+  "name": "Pine Hall",
+  "height_m": 4.0,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "low post-war office/lab building, flat roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.01,
+   "h_max": 5.33,
+   "h_eave": 2.73,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841893",
+  "name": "Polya Hall",
+  "height_m": 5.6,
+  "floors": 2,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "low post-war office/lab building, flat roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.56,
+   "h_max": 6.62,
+   "h_eave": 2.72,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841911",
+  "name": "Cypress Hall",
+  "height_m": 3.0,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "low post-war office/lab building, flat roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 2.95,
+   "h_max": 3.54,
+   "h_eave": 2.65,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841929",
+  "name": "Redwood Hall",
+  "height_m": 3.0,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "low post-war office/lab building, flat roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.0,
+   "h_max": 4.99,
+   "h_eave": 2.76,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841881",
+  "name": "Cedar Hall",
+  "height_m": 2.9,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "low post-war office/lab building, flat roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 2.93,
+   "h_max": 3.45,
+   "h_eave": 2.65,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841912",
+  "name": "Spruce Hall",
+  "height_m": 2.9,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "low post-war office/lab building, flat roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 2.94,
+   "h_max": 5.85,
+   "h_eave": 2.5,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841923",
+  "name": "Oak",
+  "height_m": 3.5,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7cbb3",
+   "color_top": "#ddd3c1",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "one-storey tree-named office pavilion (flat roof per LiDAR)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.5,
+   "h_max": 5.01,
+   "h_eave": 3.45,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841877",
+  "name": "Birch",
+  "height_m": 3.2,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7cbb3",
+   "color_top": "#ddd3c1",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "one-storey tree-named office pavilion (flat roof per LiDAR)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.22,
+   "h_max": 3.34,
+   "h_eave": 3.18,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841917",
+  "name": "Laurel",
+  "height_m": 3.7,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7cbb3",
+   "color_top": "#ddd3c1",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "one-storey tree-named office pavilion (flat roof per LiDAR)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.7,
+   "h_max": 6.03,
+   "h_eave": 3.66,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841928",
+  "name": "Poplar",
+  "height_m": 3.5,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7cbb3",
+   "color_top": "#ddd3c1",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "one-storey tree-named office pavilion (flat roof per LiDAR)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.52,
+   "h_max": 5.82,
+   "h_eave": 3.5,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841876",
+  "name": "Acacia",
+  "height_m": 3.9,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7cbb3",
+   "color_top": "#ddd3c1",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "one-storey tree-named office pavilion (flat roof per LiDAR)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.87,
+   "h_max": 5.32,
+   "h_eave": 3.77,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841916",
+  "name": "Juniper",
+  "height_m": 3.9,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7cbb3",
+   "color_top": "#ddd3c1",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "one-storey tree-named office pavilion (flat roof per LiDAR)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.89,
+   "h_max": 5.9,
+   "h_eave": 0.4,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715594",
+  "name": "Cordura Hall",
+  "height_m": 5.2,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#8a7d70",
+   "pitch_deg": 20.3,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 6.92,
+   "h_max": 8.89,
+   "h_eave": 2.94,
+   "roof": "pitched",
+   "ridge_deg": 90.5,
+   "pitch_deg": 20.3,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715595",
+  "name": "Ventura Hall",
+  "height_m": 6.1,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#7f6f63",
+   "pitch_deg": 25,
+   "overhang_m": 0.7,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efe7d6",
+   "color_top": "#f1eadb",
+   "material": "wood"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#d6c9ad"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.1,
+   "height_m": 1.8,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4e5a66",
+   "frame": "#6b4f3a",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "c.1890s wooden house, porch"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 7.19,
+   "h_max": 8.67,
+   "h_eave": 3.09,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715596",
+  "name": "Nora Suppes Hall",
+  "height_m": 6.6,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 19.8,
+   "overhang_m": 0.7,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ece3cf",
+   "color_top": "#f1eadb",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#d6c9ad"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.1,
+   "height_m": 1.8,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4e5a66",
+   "frame": "#6b4f3a",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 7.61,
+   "h_max": 9.33,
+   "h_eave": 3.41,
+   "roof": "pitched",
+   "ridge_deg": 178.7,
+   "pitch_deg": 19.8,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715598",
+  "name": "288 (Panama St)",
+  "height_m": 4.8,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#8a7d70",
+   "pitch_deg": 20.2,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.53,
+   "h_max": 6.4,
+   "h_eave": 4.82,
+   "roof": "pitched",
+   "ridge_deg": 0.5,
+   "pitch_deg": 20.2,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715591",
+  "name": "Price Hall",
+  "height_m": 3.3,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#8a7d70",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "small one-storey lab/office (Bleeker/Barnes labs near the biology greenhouses)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://kailathlecture.stanford.edu/parking-venue-map.pdf",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.34,
+   "h_max": 5.78,
+   "h_eave": 2.77,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715589",
+  "name": "Bleeker Hall",
+  "height_m": 4.3,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#8a7d70",
+   "pitch_deg": 22.2,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "small one-storey lab/office (Bleeker/Barnes labs near the biology greenhouses)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://kailathlecture.stanford.edu/parking-venue-map.pdf",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.37,
+   "h_max": 6.09,
+   "h_eave": 3.28,
+   "roof": "pitched",
+   "ridge_deg": 103.8,
+   "pitch_deg": 22.2,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715588",
+  "name": "Barnes Hall",
+  "height_m": 4.1,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#8a7d70",
+   "pitch_deg": 22.5,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "small one-storey lab/office (Bleeker/Barnes labs near the biology greenhouses)"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://kailathlecture.stanford.edu/parking-venue-map.pdf",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.21,
+   "h_max": 6.19,
+   "h_eave": 3.41,
+   "roof": "pitched",
+   "ridge_deg": 103.7,
+   "pitch_deg": 22.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w905706378",
+  "name": "Modular 1 (childcare modular)",
+  "height_m": 4.4,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#9fa3a1",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7d2c4",
+   "color_top": "#ddd3c1",
+   "material": "metal"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.2,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "prefabricated modular classroom"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.36,
+   "h_max": 4.87,
+   "h_eave": 4.23,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w905706377",
+  "name": "Modular 2 (childcare modular)",
+  "height_m": 4.4,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#9fa3a1",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7d2c4",
+   "color_top": "#ddd3c1",
+   "material": "metal"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.2,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "prefabricated modular classroom"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.39,
+   "h_max": 5.32,
+   "h_eave": 4.31,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w905706379",
+  "name": "Modular 3 (childcare modular)",
+  "height_m": 4.2,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#9fa3a1",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7d2c4",
+   "color_top": "#ddd3c1",
+   "material": "metal"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.2,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "prefabricated modular classroom"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.15,
+   "h_max": 5.36,
+   "h_eave": 4.09,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w905706381",
+  "name": "Modular 4 (childcare modular)",
+  "height_m": 4.2,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#9fa3a1",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7d2c4",
+   "color_top": "#ddd3c1",
+   "material": "metal"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.2,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "prefabricated modular classroom"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.16,
+   "h_max": 4.33,
+   "h_eave": 4.1,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w905706380",
+  "name": "Modular 5 (childcare modular)",
+  "height_m": 3.8,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#9fa3a1",
+   "pitch_deg": 0,
+   "overhang_m": 0.3,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d7d2c4",
+   "color_top": "#ddd3c1",
+   "material": "metal"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.2,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "prefabricated modular classroom"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.78,
+   "h_max": 4.69,
+   "h_eave": 3.57,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1343423854",
+  "name": "LBRE District Work Center",
+  "height_m": 3.9,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#8a7d70",
+   "pitch_deg": 18.5,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.29,
+   "h_max": 6.13,
+   "h_eave": 3.9,
+   "roof": "pitched",
+   "ridge_deg": 105.1,
+   "pitch_deg": 18.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232805674",
+  "name": "Bambi",
+  "height_m": 4.2,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.24,
+   "h_max": 4.44,
+   "h_eave": 4.16,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841895",
+  "name": "Via Ortega Garage",
+  "height_m": 14.6,
+  "floors": 5,
+  "roof": {
+   "shape": "flat",
+   "color": "#9a9893",
+   "pitch_deg": 0,
+   "overhang_m": 0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d6cdb9",
+   "color_top": "#ddd5c4",
+   "material": "concrete"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 1.1,
+   "color": "#cdc3ad"
+  },
+  "windows": {
+   "type": "ribbon",
+   "width_m": 7.5,
+   "height_m": 1.6,
+   "spacing_m": 8.5,
+   "sill_m": 1.1,
+   "color": "#2f3236",
+   "frame": "#d6cdb9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "open-deck concrete parking structure, horizontal spandrel bands"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 14.58,
+   "h_max": 19.03,
+   "h_eave": 3.4,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232841898",
+  "name": "Roth Way Garage",
+  "height_m": 11.2,
+  "floors": 4,
+  "roof": {
+   "shape": "flat",
+   "color": "#9a9893",
+   "pitch_deg": 0,
+   "overhang_m": 0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d6cdb9",
+   "color_top": "#ddd5c4",
+   "material": "concrete"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 1.1,
+   "color": "#cdc3ad"
+  },
+  "windows": {
+   "type": "ribbon",
+   "width_m": 7.5,
+   "height_m": 1.6,
+   "spacing_m": 8.5,
+   "sill_m": 1.1,
+   "color": "#2f3236",
+   "frame": "#d6cdb9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "open-deck concrete parking structure, horizontal spandrel bands"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 11.23,
+   "h_max": 18.54,
+   "h_eave": 3.37,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w26249768",
+  "name": "Stock Farm Garage",
+  "height_m": 14.6,
+  "floors": 5,
+  "roof": {
+   "shape": "flat",
+   "color": "#9a9893",
+   "pitch_deg": 0,
+   "overhang_m": 0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d6cdb9",
+   "color_top": "#ddd5c4",
+   "material": "concrete"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 1.1,
+   "color": "#cdc3ad"
+  },
+  "windows": {
+   "type": "ribbon",
+   "width_m": 7.5,
+   "height_m": 1.6,
+   "spacing_m": 8.5,
+   "sill_m": 1.1,
+   "color": "#2f3236",
+   "frame": "#d6cdb9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "open-deck concrete parking structure, horizontal spandrel bands"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 14.61,
+   "h_max": 15.65,
+   "h_eave": 13.91,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w891732465",
+  "name": "Pasteur Staff Garage",
+  "height_m": 12.4,
+  "floors": 4,
+  "roof": {
+   "shape": "flat",
+   "color": "#9a9893",
+   "pitch_deg": 0,
+   "overhang_m": 0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d6cdb9",
+   "color_top": "#ddd5c4",
+   "material": "concrete"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 1.1,
+   "color": "#cdc3ad"
+  },
+  "windows": {
+   "type": "ribbon",
+   "width_m": 7.5,
+   "height_m": 1.6,
+   "spacing_m": 8.5,
+   "sill_m": 1.1,
+   "color": "#2f3236",
+   "frame": "#d6cdb9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "open-deck concrete parking structure, horizontal spandrel bands"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 12.41,
+   "h_max": 18.59,
+   "h_eave": 3.36,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w927548450",
+  "name": "District Work Center, Campus Drive",
+  "height_m": 4.1,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.13,
+   "h_max": 4.59,
+   "h_eave": 2.88,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w980962134",
+  "name": "Memorial Way District Work Center",
+  "height_m": 3.2,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#7a3e2c",
+   "pitch_deg": 18.3,
+   "overhang_m": 0.7,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ece3cf",
+   "color_top": "#f1eadb",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#d6c9ad"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.1,
+   "height_m": 1.8,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4e5a66",
+   "frame": "#6b4f3a",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://www.openstreetmap.org/way/980962134",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.25,
+   "h_max": 5.7,
+   "h_eave": 3.2,
+   "roof": "pitched",
+   "ridge_deg": 105.0,
+   "pitch_deg": 18.3,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r6593510",
+  "name": "Roble Gymnasium",
+  "height_m": 9.2,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 26.5,
+   "overhang_m": 0.7,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ece3cf",
+   "color_top": "#f1eadb",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#d6c9ad"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.1,
+   "height_m": 1.8,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4e5a66",
+   "frame": "#6b4f3a",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "1931 Spanish Colonial revival",
+   "cream stucco, red tile roofs",
+   "arched entries, tall gym windows"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 10.42,
+   "h_max": 14.15,
+   "h_eave": 5.35,
+   "roof": "pitched",
+   "ridge_deg": 104.8,
+   "pitch_deg": 26.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w518906031",
+  "name": "Windhover Contemplative Center",
+  "height_m": 5.2,
+  "floors": 2,
+  "roof": {
+   "shape": "flat",
+   "color": "#6e7563",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#a08060",
+   "color_top": "#ddd3c1",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#4f6170",
+   "frame": "#5a4a3a",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "Aidlin Darling Design (2014)",
+   "low wood-and-glass pavilion",
+   "reflecting pool in an oak grove"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.19,
+   "h_max": 5.76,
+   "h_eave": 3.9,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w518906030",
+  "name": "Meier Hall (Lagunita Court, 2016)",
+  "height_m": 8.4,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22.2,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "BAR Architects (2016) mirror-image halls extending the 1930s Mediterranean courtyards",
+   "cream stucco, red tile",
+   "arched loggias"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 9.97,
+   "h_max": 12.48,
+   "h_eave": 3.49,
+   "roof": "pitched",
+   "ridge_deg": 104.6,
+   "pitch_deg": 22.2,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w917710378",
+  "name": "Norcliffe Hall (Lagunita Court, 2016)",
+  "height_m": 8.5,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 24,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "BAR Architects (2016) mirror-image halls extending the 1930s Mediterranean courtyards",
+   "cream stucco, red tile",
+   "arched loggias"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 10.03,
+   "h_max": 12.49,
+   "h_eave": 3.89,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1040629368",
+  "name": "Ujamaa A (Lagunita Court)",
+  "height_m": 6.8,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 21.5,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#5b4636",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "Arthur Brown Jr. (1934) Spanish/Mediterranean revival",
+   "cream stucco, red tile gable/hip roofs",
+   "arched courtyard loggias",
+   "dark wood window frames"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 8.0,
+   "h_max": 10.73,
+   "h_eave": 3.39,
+   "roof": "pitched",
+   "ridge_deg": 15.2,
+   "pitch_deg": 21.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1040231570",
+  "name": "Ujamaa B (Lagunita Court)",
+  "height_m": 7.5,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 21.9,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#5b4636",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "Arthur Brown Jr. (1934) Spanish/Mediterranean revival",
+   "cream stucco, red tile gable/hip roofs",
+   "arched courtyard loggias",
+   "dark wood window frames"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 8.58,
+   "h_max": 10.31,
+   "h_eave": 4.52,
+   "roof": "pitched",
+   "ridge_deg": 104.7,
+   "pitch_deg": 21.9,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1040629369",
+  "name": "Eucalipto (Lagunita Court)",
+  "height_m": 6.8,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 21.5,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#5b4636",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "Arthur Brown Jr. (1934) Spanish/Mediterranean revival",
+   "cream stucco, red tile gable/hip roofs",
+   "arched courtyard loggias",
+   "dark wood window frames"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 7.92,
+   "h_max": 10.7,
+   "h_eave": 3.28,
+   "roof": "pitched",
+   "ridge_deg": 14.8,
+   "pitch_deg": 21.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1040629366",
+  "name": "Naranja (Lagunita Court)",
+  "height_m": 7.3,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 21.8,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#5b4636",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "Arthur Brown Jr. (1934) Spanish/Mediterranean revival",
+   "cream stucco, red tile gable/hip roofs",
+   "arched courtyard loggias",
+   "dark wood window frames"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 8.08,
+   "h_max": 10.2,
+   "h_eave": 4.65,
+   "roof": "pitched",
+   "ridge_deg": 14.8,
+   "pitch_deg": 21.8,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1040629365",
+  "name": "Adelfa (Lagunita Court)",
+  "height_m": 7.7,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 21.6,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#5b4636",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "Arthur Brown Jr. (1934) Spanish/Mediterranean revival",
+   "cream stucco, red tile gable/hip roofs",
+   "arched courtyard loggias",
+   "dark wood window frames"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 8.46,
+   "h_max": 10.33,
+   "h_eave": 4.79,
+   "roof": "pitched",
+   "ridge_deg": 15.1,
+   "pitch_deg": 21.6,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1040377400",
+  "name": "Granada (Lagunita Court)",
+  "height_m": 7.4,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22.1,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#5b4636",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "Arthur Brown Jr. (1934) Spanish/Mediterranean revival",
+   "cream stucco, red tile gable/hip roofs",
+   "arched courtyard loggias",
+   "dark wood window frames"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 8.48,
+   "h_max": 10.3,
+   "h_eave": 4.63,
+   "roof": "pitched",
+   "ridge_deg": 104.8,
+   "pitch_deg": 22.1,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1040629367",
+  "name": "Lagunita Court Admin (Lagunita Court)",
+  "height_m": 5.4,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 36.2,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#5b4636",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "Arthur Brown Jr. (1934) Spanish/Mediterranean revival",
+   "cream stucco, red tile gable/hip roofs",
+   "arched courtyard loggias",
+   "dark wood window frames"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.59,
+   "h_max": 8.86,
+   "h_eave": 3.33,
+   "roof": "pitched",
+   "ridge_deg": 98.2,
+   "pitch_deg": 36.2,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w1040629370",
+  "name": "Lakeside Dining (Lagunita Court)",
+  "height_m": 5.0,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 21.4,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ecdfc6",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#5b4636",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 3.2,
+   "pier_m": 0.6,
+   "spring_m": 2.6,
+   "depth_m": 2.4,
+   "where": "courtyard"
+  },
+  "accents": [
+   "Arthur Brown Jr. (1934) Spanish/Mediterranean revival",
+   "cream stucco, red tile gable/hip roofs",
+   "arched courtyard loggias",
+   "dark wood window frames"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "https://news.stanford.edu/stories/2016/09/two-new-residences-open-lagunita-court",
+   "https://www.bararch.com/meier",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.55,
+   "h_max": 8.94,
+   "h_eave": 3.05,
+   "roof": "pitched",
+   "ridge_deg": 104.3,
+   "pitch_deg": 21.4,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715623",
+  "name": "Murray House",
+  "height_m": 6.3,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 24,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e4d6bb",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 7.44,
+   "h_max": 12.37,
+   "h_eave": 3.16,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r11032836",
+  "name": "Potter House (Sterling Quad, 1982-83)",
+  "height_m": 3.6,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 24,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e9e1cf",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "four linked 3-storey houses round Sterling Quad",
+   "light stucco, red tile roofs, wood balconies"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.26,
+   "h_max": 10.52,
+   "h_eave": 3.48,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r11032551",
+  "name": "Schiff House (Sterling Quad, 1982-83)",
+  "height_m": 8.3,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 23.1,
+   "overhang_m": 0.6,
+   "ridge_axis": "short"
+  },
+  "walls": {
+   "color": "#e9e1cf",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "four linked 3-storey houses round Sterling Quad",
+   "light stucco, red tile roofs, wood balconies"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.95,
+   "h_max": 10.3,
+   "h_eave": 2.43,
+   "roof": "pitched",
+   "ridge_deg": 105.3,
+   "pitch_deg": 23.1,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r11032837",
+  "name": "Adams House (Sterling Quad, 1982-83)",
+  "height_m": 5.2,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 24,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e9e1cf",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "four linked 3-storey houses round Sterling Quad",
+   "light stucco, red tile roofs, wood balconies"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 6.14,
+   "h_max": 11.65,
+   "h_eave": 3.29,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r11032838",
+  "name": "Robinson House (Sterling Quad, 1982-83)",
+  "height_m": 7.8,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 24,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e9e1cf",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "four linked 3-storey houses round Sterling Quad",
+   "light stucco, red tile roofs, wood balconies"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 9.17,
+   "h_max": 13.47,
+   "h_eave": 4.16,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715864",
+  "name": "Lyman Building 1 (Lyman Graduate Residences)",
+  "height_m": 10.5,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 24,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e4d6bb",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 12.4,
+   "h_max": 15.36,
+   "h_eave": 5.77,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715862",
+  "name": "Lyman Building 3 (Lyman Graduate Residences)",
+  "height_m": 10.6,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 24,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e4d6bb",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 12.49,
+   "h_max": 15.4,
+   "h_eave": 5.72,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r12565657",
+  "name": "Lyman Commons",
+  "height_m": 3.7,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 24,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e4d6bb",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.39,
+   "h_max": 10.64,
+   "h_eave": 3.58,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715666",
+  "name": "Ricker Dining Hall",
+  "height_m": 7.9,
+  "floors": 3,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22.9,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e4d6bb",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.46,
+   "h_max": 12.09,
+   "h_eave": 3.86,
+   "roof": "pitched",
+   "ridge_deg": 104.2,
+   "pitch_deg": 22.9,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715626",
+  "name": "Avanti (Suites eating club)",
+  "height_m": 3.0,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22.5,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e4d6bb",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "single-storey dining pavilion of the Suites, red tile roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.87,
+   "h_max": 6.38,
+   "h_eave": 3.02,
+   "roof": "pitched",
+   "ridge_deg": 101.7,
+   "pitch_deg": 22.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715651",
+  "name": "Middle Earth (Suites eating club)",
+  "height_m": 3.0,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22.1,
+   "overhang_m": 0.6,
+   "ridge_axis": "short"
+  },
+  "walls": {
+   "color": "#e4d6bb",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "single-storey dining pavilion of the Suites, red tile roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.25,
+   "h_max": 7.06,
+   "h_eave": 3.04,
+   "roof": "pitched",
+   "ridge_deg": 11.3,
+   "pitch_deg": 22.1,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715654",
+  "name": "Beefeaters (Suites eating club)",
+  "height_m": 3.7,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22.1,
+   "overhang_m": 0.6,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e4d6bb",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "single-storey dining pavilion of the Suites, red tile roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.98,
+   "h_max": 6.58,
+   "h_eave": 3.74,
+   "roof": "pitched",
+   "ridge_deg": 102.9,
+   "pitch_deg": 22.1,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715659",
+  "name": "Bollard (Suites eating club)",
+  "height_m": 3.5,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22.4,
+   "overhang_m": 0.6,
+   "ridge_axis": "short"
+  },
+  "walls": {
+   "color": "#e4d6bb",
+   "color_top": "#ebe0ca",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.5,
+   "color": "#cdbd9c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 1.2,
+   "height_m": 1.5,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4f5d6b",
+   "frame": "#f0ead9",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "single-storey dining pavilion of the Suites, red tile roof"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://resed.stanford.edu/houses/governors-corner-houses",
+   "https://en.wikipedia.org/wiki/Stanford_University_student_housing",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.98,
+   "h_max": 6.59,
+   "h_eave": 3.55,
+   "roof": "pitched",
+   "ridge_deg": 99.8,
+   "pitch_deg": 22.4,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w255490604",
+  "name": "Arrillaga Outdoor Education and Recreation Center (AOERC)",
+  "height_m": 13.4,
+  "floors": 3,
+  "roof": {
+   "shape": "flat",
+   "color": "#bdbab3",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e3ddd0",
+   "color_top": "#ebe6db",
+   "material": "concrete"
+  },
+  "base": {
+   "height_m": 4.5,
+   "color": "#c9bfa9"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "curtain_wall",
+   "width_m": 3.0,
+   "height_m": 2.0,
+   "spacing_m": 3.3,
+   "sill_m": 1.0,
+   "color": "#5d7387",
+   "frame": "#b8bcc0",
+   "ground_floor": "glass"
+  },
+  "arcade": null,
+  "accents": [
+   "2015 glassy rec building, climbing wall visible through glass"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 13.37,
+   "h_max": 16.7,
+   "h_eave": 11.64,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "r18564360",
+  "name": "Stanford Stadium",
+  "height_m": 12,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#8f8b84",
+   "pitch_deg": 0,
+   "overhang_m": 0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#cfc8ba",
+   "color_top": "#ddd5c4",
+   "material": "concrete"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 1.1,
+   "color": "#cdc3ad"
+  },
+  "windows": {
+   "type": "none",
+   "width_m": 7.5,
+   "height_m": 1.6,
+   "spacing_m": 8.5,
+   "sill_m": 1.1,
+   "color": "#2f3236",
+   "frame": "#d6cdb9",
+   "ground_floor": "none"
+  },
+  "arcade": null,
+  "accents": [
+   "open concrete bowl",
+   "cardinal-red accents",
+   "west-side press box/suite tower with glass front"
+  ],
+  "landmark": true,
+  "landmark_notes": "2006 rebuild inside the 1921 earthwork bowl (~50,000 seats). LiDAR classifies only the west-side press box as building: ~62 x 17 m block centred near (743,-730), roof 18-21 m, top ~26-30 m. Model the bowl as raked concrete tiers sunk into an earth berm; OSM height=0 tag is wrong.",
+  "confidence": "medium",
+  "sources": [
+   "https://en.wikipedia.org/wiki/Stanford_Stadium",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 18.33,
+   "h_max": 30.13,
+   "h_eave": 6.81,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715571",
+  "name": "Arrillaga Family Sports Center",
+  "height_m": 8.8,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#dcc8a2",
+   "color_top": "#e6d6b5",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 10.34,
+   "h_max": 13.13,
+   "h_eave": 1.64,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30754713",
+  "name": "Frances C. Arrillaga Alumni Center",
+  "height_m": 16.6,
+  "floors": 4,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 18.5,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#dcc8a2",
+   "color_top": "#e6d6b5",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": {
+   "span_m": 4.0,
+   "pier_m": 0.8,
+   "spring_m": 3.2,
+   "depth_m": 3.0,
+   "where": "street"
+  },
+  "accents": [
+   "2001 Stanford mission-revival",
+   "red tile roofs",
+   "front arcade"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 15.74,
+   "h_max": 19.92,
+   "h_eave": 4.42,
+   "roof": "pitched",
+   "ridge_deg": 15.1,
+   "pitch_deg": 18.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232805668",
+  "name": "Arrillaga Center for Sports and Recreation (ACSR)",
+  "height_m": 9.8,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 22,
+   "overhang_m": 1.2,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#dcc8a2",
+   "color_top": "#e6d6b5",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 1.0,
+   "color": "#c9b088"
+  },
+  "cornice": {
+   "height_m": 0.5,
+   "color": "#e8dcc0"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 1.6,
+   "height_m": 2.0,
+   "spacing_m": 3.2,
+   "sill_m": 0.9,
+   "color": "#5d7387",
+   "frame": "#8a8f8c",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 11.57,
+   "h_max": 14.9,
+   "h_eave": 2.68,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715573",
+  "name": "Avery Competition Pool",
+  "height_m": 7.4,
+  "floors": 2,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 7.39,
+   "h_max": 12.33,
+   "h_eave": 0.57,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715642",
+  "name": "Sam McDonald Track House",
+  "height_m": 4.0,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 25,
+   "overhang_m": 0.7,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ece3cf",
+   "color_top": "#f1eadb",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#d6c9ad"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.1,
+   "height_m": 1.8,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4e5a66",
+   "frame": "#6b4f3a",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.71,
+   "h_max": 7.01,
+   "h_eave": 3.09,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w694964416",
+  "name": "Lasuen Restroom",
+  "height_m": 3.4,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.36,
+   "h_max": 3.75,
+   "h_eave": 3.1,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715643",
+  "name": "Stanford Auxiliary Library",
+  "height_m": 7.6,
+  "floors": 2,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "none",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "none"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 7.64,
+   "h_max": 8.85,
+   "h_eave": 3.63,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w232715627",
+  "name": "Stanford Barn",
+  "height_m": 7,
+  "floors": 2,
+  "roof": {
+   "shape": "gable",
+   "color": "#6b5e55",
+   "pitch_deg": 31.0,
+   "overhang_m": 0.7,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#a65a43",
+   "color_top": "#ad624b",
+   "material": "brick"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#d6c9ad"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.1,
+   "height_m": 1.8,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4e5a66",
+   "frame": "#6b4f3a",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "1888 Leland Stanford winery/barn, red brick",
+   "arched brick openings",
+   "now shops/offices"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "medium",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 6.79,
+   "h_max": 18.95,
+   "h_eave": 2.98,
+   "roof": "pitched",
+   "ridge_deg": 37.2,
+   "pitch_deg": 31.0,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w68418338",
+  "name": "Nordstrom (Stanford Shopping Center)",
+  "height_m": 12.2,
+  "floors": 3,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#a9a59c",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e6dccb",
+   "color_top": "#ece4d6",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 0.8,
+   "color": "#d4c5a8"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 4.0,
+   "height_m": 2.8,
+   "spacing_m": 6.0,
+   "sill_m": 0.3,
+   "color": "#4a5a68",
+   "frame": "#3b3b3b",
+   "ground_floor": "storefront"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 12.19,
+   "h_max": 16.69,
+   "h_eave": 3.8,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30722049",
+  "name": "Town & Country Village Building 1",
+  "height_m": 3.4,
+  "floors": 1,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#a9a59c",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efe8da",
+   "color_top": "#ece4d6",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 0.8,
+   "color": "#d4c5a8"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 4.0,
+   "height_m": 2.8,
+   "spacing_m": 6.0,
+   "sill_m": 0.3,
+   "color": "#4a5a68",
+   "frame": "#3b3b3b",
+   "ground_floor": "storefront"
+  },
+  "arcade": null,
+  "accents": [
+   "1950s ranch-style shops, white board-and-batten, covered walkway"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.41,
+   "h_max": 7.25,
+   "h_eave": 2.66,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30722148",
+  "name": "Town & Country Village Building 3",
+  "height_m": 3.4,
+  "floors": 1,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#a9a59c",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efe8da",
+   "color_top": "#ece4d6",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 0.8,
+   "color": "#d4c5a8"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 4.0,
+   "height_m": 2.8,
+   "spacing_m": 6.0,
+   "sill_m": 0.3,
+   "color": "#4a5a68",
+   "frame": "#3b3b3b",
+   "ground_floor": "storefront"
+  },
+  "arcade": null,
+  "accents": [
+   "1950s ranch-style shops"
+  ],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.35,
+   "h_max": 6.91,
+   "h_eave": 2.6,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w45978875",
+  "name": "Trader Joe's (Town & Country Village)",
+  "height_m": 5.1,
+  "floors": 1,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#a9a59c",
+   "pitch_deg": 0,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#efe8da",
+   "color_top": "#ece4d6",
+   "material": "wood"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 0.8,
+   "color": "#d4c5a8"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 4.0,
+   "height_m": 2.8,
+   "spacing_m": 6.0,
+   "sill_m": 0.3,
+   "color": "#4a5a68",
+   "frame": "#3b3b3b",
+   "ground_floor": "storefront"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.13,
+   "h_max": 8.67,
+   "h_eave": 4.01,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w123970102",
+  "name": "Auto Pride car wash",
+  "height_m": 3.8,
+  "floors": 1,
+  "roof": {
+   "shape": "hip",
+   "color": "#8a7d70",
+   "pitch_deg": 25.4,
+   "overhang_m": 1.5,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e6dccb",
+   "color_top": "#ece4d6",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": {
+   "height_m": 0.8,
+   "color": "#d4c5a8"
+  },
+  "windows": {
+   "type": "punched",
+   "width_m": 4.0,
+   "height_m": 2.8,
+   "spacing_m": 6.0,
+   "sill_m": 0.3,
+   "color": "#4a5a68",
+   "frame": "#3b3b3b",
+   "ground_floor": "storefront"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.82,
+   "h_max": 6.99,
+   "h_eave": 3.04,
+   "roof": "pitched",
+   "ridge_deg": 70.6,
+   "pitch_deg": 25.4,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30721676",
+  "name": "Tower Building (Palo Alto High School)",
+  "height_m": 9,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 25,
+   "overhang_m": 0.7,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#ece3cf",
+   "color_top": "#f1eadb",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#d6c9ad"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.1,
+   "height_m": 1.8,
+   "spacing_m": 3.0,
+   "sill_m": 0.9,
+   "color": "#4e5a66",
+   "frame": "#6b4f3a",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "cream stucco",
+   "red tile roof",
+   "arched windows",
+   "campanile"
+  ],
+  "landmark": true,
+  "landmark_notes": "Surviving two-storey wing of Allison & Allison's 1918 school ('Mission form combined with Italian Renaissance') with its campanile; LiDAR tower top ~23 m.",
+  "parts": [
+   {
+    "kind": "tower",
+    "center_xz": [
+     1121,
+     -980
+    ],
+    "height_m": 23,
+    "side_m": 7,
+    "color": "#ece3cf",
+    "top": "arched belfry + red tile pyramidal cap",
+    "conf": "medium"
+   }
+  ],
+  "confidence": "medium",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 10.02,
+   "h_max": 23.06,
+   "h_eave": 4.12,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w572186352",
+  "name": "PAHS Library (Palo Alto High School)",
+  "height_m": 6.2,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 18.5,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 6.22,
+   "h_max": 9.54,
+   "h_eave": 3.51,
+   "roof": "pitched",
+   "ridge_deg": 47.5,
+   "pitch_deg": 18.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30721624",
+  "name": "Science Building (Palo Alto High School)",
+  "height_m": 4.9,
+  "floors": 1,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#b4573a",
+   "pitch_deg": 0,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 4.9,
+   "h_max": 6.67,
+   "h_eave": 3.37,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w93483389",
+  "name": "Small Gym (Palo Alto High School)",
+  "height_m": 8.5,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 33.3,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 6.83,
+   "h_max": 15.02,
+   "h_eave": 2.58,
+   "roof": "pitched",
+   "ridge_deg": 47.7,
+   "pitch_deg": 33.3,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30721410",
+  "name": "Fine Arts Building (Palo Alto High School)",
+  "height_m": 6.3,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 18.6,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.85,
+   "h_max": 9.69,
+   "h_eave": 3.53,
+   "roof": "pitched",
+   "ridge_deg": 137.4,
+   "pitch_deg": 18.6,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w369801232",
+  "name": "Math and Social Studies Building (Palo Alto High School)",
+  "height_m": 8.6,
+  "floors": 2,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#b4573a",
+   "pitch_deg": 0,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 8.59,
+   "h_max": 12.03,
+   "h_eave": 3.32,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30721591",
+  "name": "English Building (Palo Alto High School)",
+  "height_m": 6.6,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 18.6,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.59,
+   "h_max": 9.95,
+   "h_eave": 3.38,
+   "roof": "pitched",
+   "ridge_deg": 47.6,
+   "pitch_deg": 18.6,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w93483388",
+  "name": "Shop Building (Palo Alto High School)",
+  "height_m": 6.8,
+  "floors": 2,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#b4573a",
+   "pitch_deg": 0,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 6.83,
+   "h_max": 7.73,
+   "h_eave": 2.28,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30721512",
+  "name": "Language Building (Palo Alto High School)",
+  "height_m": 6.4,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 18.5,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.54,
+   "h_max": 9.71,
+   "h_eave": 3.49,
+   "roof": "pitched",
+   "ridge_deg": 137.4,
+   "pitch_deg": 18.5,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w369801244",
+  "name": "Media Arts Center (Palo Alto High School)",
+  "height_m": 9.2,
+  "floors": 2,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#b4573a",
+   "pitch_deg": 0,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 9.16,
+   "h_max": 12.76,
+   "h_eave": 3.42,
+   "roof": "complex",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w93493593",
+  "name": "General Ed Building (Palo Alto High School)",
+  "height_m": 6.1,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 18.6,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.64,
+   "h_max": 9.43,
+   "h_eave": 3.61,
+   "roof": "pitched",
+   "ridge_deg": 137.4,
+   "pitch_deg": 18.6,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w30721702",
+  "name": "Theater (Palo Alto High School)",
+  "height_m": 8.9,
+  "floors": 2,
+  "roof": {
+   "shape": "hip",
+   "color": "#b4573a",
+   "pitch_deg": 33.3,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 8.29,
+   "h_max": 15.43,
+   "h_eave": 3.56,
+   "roof": "pitched",
+   "ridge_deg": 47.5,
+   "pitch_deg": 33.3,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w93493592",
+  "name": "Woodshop (Palo Alto High School)",
+  "height_m": 5.6,
+  "floors": 1,
+  "roof": {
+   "shape": "flat_parapet",
+   "color": "#b4573a",
+   "pitch_deg": 0,
+   "overhang_m": 1.0,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#e2d6c0",
+   "color_top": "#e9dfcc",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.6,
+   "color": "#b9a888"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "ribbon",
+   "width_m": 3.0,
+   "height_m": 2.1,
+   "spacing_m": 3.6,
+   "sill_m": 0.8,
+   "color": "#5d7387",
+   "frame": "#7c7f80",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "https://pcad.lib.washington.edu/building/4284",
+   "https://thecampanile.org/15471/lifestyle/the-history-of-the-tower-building/",
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 5.58,
+   "h_max": 7.29,
+   "h_eave": 2.99,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ },
+ {
+  "id": "w111081284",
+  "name": "Palo Alto Unified School District office",
+  "height_m": 3.7,
+  "floors": 1,
+  "roof": {
+   "shape": "flat",
+   "color": "#a7a49d",
+   "pitch_deg": 0,
+   "overhang_m": 0.4,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d8cdb8",
+   "color_top": "#ddd3c1",
+   "material": "stucco"
+  },
+  "base": null,
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.5,
+   "height_m": 1.4,
+   "spacing_m": 3.5,
+   "sill_m": 0.9,
+   "color": "#55606b",
+   "frame": "#ece6d8",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [],
+  "landmark": false,
+  "landmark_notes": "",
+  "confidence": "low",
+  "sources": [
+   "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (tools/lidar_buildings.py method)"
+  ],
+  "lidar": {
+   "h_median": 3.7,
+   "h_max": 5.52,
+   "h_eave": 3.13,
+   "roof": "flat",
+   "ridge_deg": null,
+   "pitch_deg": null,
+   "src": "class6"
+  }
+ }
+]

@@ -1,0 +1,4135 @@
+{
+ "zone": "north_west",
+ "how_to_use": "Rules are tested in 'priority' order against each unnamed north_west building in data/building-index.json; first match wins. 'members' lists every matched OSM id with its LiDAR-derived height_m/floors/roof (override the archetype default when present). Coordinates are local metres (+x east, +z south).",
+ "archetypes": [
+  {
+   "key": "skybridge",
+   "name": "Glass pedestrian skybridge (hospital)",
+   "count": 1,
+   "match": {
+    "osm_building": [
+     "bridge"
+    ]
+   },
+   "match_text": "OSM building=bridge",
+   "priority": 1,
+   "height_m": 4.5,
+   "floors": 1,
+   "roof": {
+    "shape": "flat",
+    "color": "#c9c6bf",
+    "pitch_deg": 0,
+    "overhang_m": 0.3,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#dcdcd6",
+    "color_top": "#ebe6db",
+    "material": "glass"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "curtain_wall",
+    "width_m": 3.0,
+    "height_m": 2.0,
+    "spacing_m": 3.3,
+    "sill_m": 1.0,
+    "color": "#5b7387",
+    "frame": "#d0d0cc",
+    "ground_floor": "none"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 9.6,
+   "elevation_m": 6.0,
+   "accents": [
+    "glazed bridge on two piers, underside ~6 m above road, 2nd/3rd-floor level"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "medium",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w757988111": {
+     "x": -492.3,
+     "z": -748.0,
+     "area_m2": 434,
+     "height_m": 9.6,
+     "floors": 2,
+     "roof": "flat"
+    }
+   }
+  },
+  {
+   "key": "grandstand",
+   "name": "Athletics grandstand (Sunken Diamond / Cobb Track / fields)",
+   "count": 5,
+   "match": {
+    "osm_building": [
+     "grandstand",
+     "stadium"
+    ]
+   },
+   "match_text": "OSM building in {grandstand, stadium}",
+   "priority": 2,
+   "height_m": 7,
+   "floors": 1,
+   "roof": {
+    "shape": "flat",
+    "color": "#8f8b84",
+    "pitch_deg": 0,
+    "overhang_m": 0,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#cfc8ba",
+    "color_top": "#ddd5c4",
+    "material": "concrete"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "none",
+    "width_m": 7.5,
+    "height_m": 1.6,
+    "spacing_m": 8.5,
+    "sill_m": 1.1,
+    "color": "#2f3236",
+    "frame": "#d6cdb9",
+    "ground_floor": "none"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 4.8,
+   "accents": [
+    "raked concrete seating tiers",
+    "thin steel canopy or none",
+    "cardinal-red seats/rails"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "medium",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w232715606": {
+     "x": 656.2,
+     "z": -551.5,
+     "area_m2": 453,
+     "height_m": 8.2,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 20.8,
+     "ridge_axis": "long"
+    },
+    "w232715608": {
+     "x": 621.8,
+     "z": -516.4,
+     "area_m2": 637,
+     "height_m": 3.1,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22.7,
+     "ridge_axis": "long"
+    },
+    "w442933293": {
+     "x": 1100.5,
+     "z": -660.1,
+     "area_m2": 391,
+     "height_m": 6.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 25.4,
+     "ridge_axis": "long"
+    },
+    "w657542639": {
+     "x": 1012.5,
+     "z": -548.6,
+     "area_m2": 2365,
+     "height_m": 4.8,
+     "floors": 2,
+     "roof": "flat"
+    },
+    "w657542640": {
+     "x": 1151.1,
+     "z": -440.8,
+     "area_m2": 593,
+     "height_m": 3.4,
+     "floors": 1,
+     "roof": "flat"
+    }
+   }
+  },
+  {
+   "key": "mast",
+   "name": "Scoreboard / light mast",
+   "count": 2,
+   "match": {
+    "min_height_tag": 20,
+    "area_m2": [
+     0,
+     200
+    ]
+   },
+   "match_text": "explicit OSM height >= 20 m and footprint < 200 m2",
+   "priority": 3,
+   "height_m": 8,
+   "floors": 1,
+   "roof": {
+    "shape": "flat",
+    "color": "#2f3236",
+    "pitch_deg": 0,
+    "overhang_m": 0.4,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#3a3d42",
+    "color_top": "#ddd3c1",
+    "material": "metal"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "none",
+    "width_m": 1.5,
+    "height_m": 1.4,
+    "spacing_m": 3.5,
+    "sill_m": 0.9,
+    "color": "#55606b",
+    "frame": "#ece6d8",
+    "ground_floor": "none"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 35.0,
+   "use_osm_height": true,
+   "accents": [
+    "tall dark slab or mast near Stanford Stadium; use OSM height"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w1357063452": {
+     "x": 739.3,
+     "z": -707.0,
+     "area_m2": 107,
+     "height_m": 25.0,
+     "floors": 3,
+     "roof": "flat"
+    },
+    "w232715861": {
+     "x": 728.9,
+     "z": -698.0,
+     "area_m2": 78,
+     "height_m": 35.0,
+     "floors": 7,
+     "roof": "flat"
+    }
+   }
+  },
+  {
+   "key": "childcare-modular",
+   "name": "Prefabricated childcare modular",
+   "count": 4,
+   "match": {
+    "osm_building": [
+     "kindergarten"
+    ],
+    "has_tag": {
+     "building:prefabricated": "yes"
+    }
+   },
+   "match_text": "OSM building=kindergarten or building:prefabricated=yes",
+   "priority": 4,
+   "height_m": 3.8,
+   "floors": 1,
+   "roof": {
+    "shape": "flat",
+    "color": "#9fa3a1",
+    "pitch_deg": 0,
+    "overhang_m": 0.3,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#d7d2c4",
+    "color_top": "#ddd3c1",
+    "material": "metal"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "punched",
+    "width_m": 1.2,
+    "height_m": 1.2,
+    "spacing_m": 3.0,
+    "sill_m": 0.9,
+    "color": "#55606b",
+    "frame": "#ece6d8",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 4.1,
+   "accents": [
+    "single-storey modular box, flat roof, small square windows, ramp"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "medium",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w905706382": {
+     "x": -988.8,
+     "z": -298.6,
+     "area_m2": 161,
+     "height_m": 3.9,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w922815501": {
+     "x": -1055.6,
+     "z": -297.1,
+     "area_m2": 88,
+     "height_m": 3.7,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w922815502": {
+     "x": -1058.9,
+     "z": -286.6,
+     "area_m2": 88,
+     "height_m": 4.2,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w922815503": {
+     "x": -1061.4,
+     "z": -277.1,
+     "area_m2": 89,
+     "height_m": 4.1,
+     "floors": 1,
+     "roof": "flat"
+    }
+   }
+  },
+  {
+   "key": "garage-carport",
+   "name": "Townhouse garage / carport row",
+   "count": 32,
+   "match": {
+    "osm_building": [
+     "garage",
+     "carport"
+    ]
+   },
+   "match_text": "OSM building in {garage, carport}",
+   "priority": 5,
+   "height_m": 2.8,
+   "floors": 1,
+   "roof": {
+    "shape": "flat",
+    "color": "#8c8a85",
+    "pitch_deg": 0,
+    "overhang_m": 0.3,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#ddd0b6",
+    "color_top": "#ddd3c1",
+    "material": "stucco"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "none",
+    "width_m": 1.5,
+    "height_m": 1.4,
+    "spacing_m": 3.5,
+    "sill_m": 0.9,
+    "color": "#55606b",
+    "frame": "#ece6d8",
+    "ground_floor": "none"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 2.6,
+   "accents": [
+    "single-storey garage or open carport, stucco to match housing, low tile or flat roof"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "medium",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w232715583": {
+     "x": -891.5,
+     "z": -839.6,
+     "area_m2": 87,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715671": {
+     "x": -877.3,
+     "z": -890.1,
+     "area_m2": 54,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715675": {
+     "x": -911.5,
+     "z": -839.5,
+     "area_m2": 79,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715678": {
+     "x": -917.8,
+     "z": -873.9,
+     "area_m2": 54,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715681": {
+     "x": -926.1,
+     "z": -854.5,
+     "area_m2": 54,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715695": {
+     "x": -825.5,
+     "z": -946.9,
+     "area_m2": 40,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715704": {
+     "x": -828.3,
+     "z": -789.2,
+     "area_m2": 30,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715710": {
+     "x": -832.2,
+     "z": -933.2,
+     "area_m2": 33,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715713": {
+     "x": -849.7,
+     "z": -810.7,
+     "area_m2": 83,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715716": {
+     "x": -865.1,
+     "z": -922.9,
+     "area_m2": 52,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715720": {
+     "x": -896.0,
+     "z": -893.9,
+     "area_m2": 54,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715732": {
+     "x": -835.0,
+     "z": -791.5,
+     "area_m2": 23,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715734": {
+     "x": -797.8,
+     "z": -924.3,
+     "area_m2": 68,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715737": {
+     "x": -926.8,
+     "z": -865.7,
+     "area_m2": 29,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715741": {
+     "x": -813.9,
+     "z": -936.8,
+     "area_m2": 46,
+     "height_m": 2.7,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715762": {
+     "x": -878.0,
+     "z": -910.5,
+     "area_m2": 54,
+     "height_m": 2.7,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715772": {
+     "x": -886.6,
+     "z": -902.5,
+     "area_m2": 56,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715777": {
+     "x": -851.3,
+     "z": -795.2,
+     "area_m2": 96,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715786": {
+     "x": -837.9,
+     "z": -947.0,
+     "area_m2": 51,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715800": {
+     "x": -904.9,
+     "z": -885.8,
+     "area_m2": 54,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715804": {
+     "x": -890.4,
+     "z": -815.9,
+     "area_m2": 26,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715812": {
+     "x": -869.4,
+     "z": -800.1,
+     "area_m2": 35,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715816": {
+     "x": -884.4,
+     "z": -883.9,
+     "area_m2": 56,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715820": {
+     "x": -899.2,
+     "z": -825.3,
+     "area_m2": 65,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715833": {
+     "x": -844.8,
+     "z": -920.4,
+     "area_m2": 81,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715836": {
+     "x": -881.6,
+     "z": -806.3,
+     "area_m2": 27,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715844": {
+     "x": -832.6,
+     "z": -811.0,
+     "area_m2": 70,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w383998359": {
+     "x": -975.6,
+     "z": -897.8,
+     "area_m2": 57,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20.7,
+     "ridge_axis": "short"
+    },
+    "w383998360": {
+     "x": -846.5,
+     "z": -939.5,
+     "area_m2": 31,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w383998362": {
+     "x": -1001.9,
+     "z": -873.3,
+     "area_m2": 54,
+     "height_m": 2.9,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 27.5,
+     "ridge_axis": "short"
+    },
+    "w383998363": {
+     "x": -853.5,
+     "z": -933.1,
+     "area_m2": 60,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w383998364": {
+     "x": -787.7,
+     "z": -915.4,
+     "area_m2": 48,
+     "height_m": 2.9,
+     "floors": 1,
+     "roof": "flat"
+    }
+   }
+  },
+  {
+   "key": "stanford-west-apartments",
+   "name": "Stanford West Apartments block (2001)",
+   "count": 114,
+   "match": {
+    "addr_street": [
+     "Clark Way",
+     "Mosher Way",
+     "Charles Marx Way",
+     "Swain Way",
+     "Durand Way",
+     "Varian Way"
+    ],
+    "or": {
+     "bbox": {
+      "x": [
+       -1150,
+       -700
+      ],
+      "z": [
+       -1300,
+       -840
+      ]
+     }
+    }
+   },
+   "match_text": "addr:street in Stanford West loop streets, OR building in {apartments,residential,retail,yes} inside x[-1150,-700] z[-1300,-840]",
+   "priority": 6,
+   "height_m": 8.5,
+   "floors": 3,
+   "roof": {
+    "shape": "hip",
+    "color": "#8a5a45",
+    "pitch_deg": 22,
+    "overhang_m": 0.6,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#e2d4b8",
+    "color_top": "#e8dcc5",
+    "material": "stucco"
+   },
+   "base": {
+    "height_m": 0.5,
+    "color": "#cdbd9c"
+   },
+   "cornice": null,
+   "windows": {
+    "type": "punched",
+    "width_m": 1.2,
+    "height_m": 1.5,
+    "spacing_m": 3.0,
+    "sill_m": 0.9,
+    "color": "#4f5d6b",
+    "frame": "#f2eee4",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 7.2,
+   "accents": [
+    "2-3 storey wood-frame apartments/townhomes, beige stucco with white trim",
+    "low hip roofs",
+    "private decks and one-car garages",
+    "628 units beside San Francisquito Creek"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "https://fsh.stanford.edu/rent/stanfordwestapt",
+    "https://stanfordwestapartments.stanford.edu/about-us-0",
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "r5713341": {
+     "x": -821.9,
+     "z": -914.5,
+     "area_m2": 572,
+     "height_m": 7.2,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "r5713342": {
+     "x": -808.4,
+     "z": -883.2,
+     "area_m2": 1057,
+     "height_m": 9.5,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "r5713354": {
+     "x": -855.2,
+     "z": -899.7,
+     "area_m2": 609,
+     "height_m": 7.2,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w1084132463": {
+     "x": -1150.0,
+     "z": -1221.5,
+     "area_m2": 641,
+     "height_m": 6.1,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w1084712600": {
+     "x": -1141.7,
+     "z": -1287.4,
+     "area_m2": 277,
+     "height_m": 2.7,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493826": {
+     "x": -993.9,
+     "z": -1145.4,
+     "area_m2": 234,
+     "height_m": 7.5,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493827": {
+     "x": -962.7,
+     "z": -1024.5,
+     "area_m2": 315,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493829": {
+     "x": -940.9,
+     "z": -1194.3,
+     "area_m2": 233,
+     "height_m": 7.5,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493833": {
+     "x": -974.0,
+     "z": -1012.3,
+     "area_m2": 316,
+     "height_m": 5.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493835": {
+     "x": -995.5,
+     "z": -996.0,
+     "area_m2": 228,
+     "height_m": 7.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493836": {
+     "x": -1010.7,
+     "z": -1038.6,
+     "area_m2": 232,
+     "height_m": 7.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493837": {
+     "x": -1013.7,
+     "z": -1066.5,
+     "area_m2": 313,
+     "height_m": 5.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493839": {
+     "x": -1030.7,
+     "z": -1050.2,
+     "area_m2": 356,
+     "height_m": 7.0,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22.2,
+     "ridge_axis": "long"
+    },
+    "w232493841": {
+     "x": -1050.0,
+     "z": -999.4,
+     "area_m2": 280,
+     "height_m": 7.1,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493842": {
+     "x": -1017.9,
+     "z": -972.2,
+     "area_m2": 280,
+     "height_m": 7.4,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493843": {
+     "x": -1067.4,
+     "z": -976.2,
+     "area_m2": 342,
+     "height_m": 8.5,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 18.7,
+     "ridge_axis": "short"
+    },
+    "w232493844": {
+     "x": -1035.6,
+     "z": -951.9,
+     "area_m2": 349,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493846": {
+     "x": -1079.3,
+     "z": -965.3,
+     "area_m2": 339,
+     "height_m": 8.6,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 18.5,
+     "ridge_axis": "short"
+    },
+    "w232493847": {
+     "x": -1004.9,
+     "z": -1110.1,
+     "area_m2": 226,
+     "height_m": 7.5,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493849": {
+     "x": -972.2,
+     "z": -1138.1,
+     "area_m2": 357,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493851": {
+     "x": -1047.8,
+     "z": -940.0,
+     "area_m2": 333,
+     "height_m": 5.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493854": {
+     "x": -1071.1,
+     "z": -925.3,
+     "area_m2": 230,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493855": {
+     "x": -911.3,
+     "z": -1211.5,
+     "area_m2": 230,
+     "height_m": 7.4,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493856": {
+     "x": -1101.4,
+     "z": -949.2,
+     "area_m2": 287,
+     "height_m": 6.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493857": {
+     "x": -1048.0,
+     "z": -915.6,
+     "area_m2": 355,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493858": {
+     "x": -1036.0,
+     "z": -902.5,
+     "area_m2": 446,
+     "height_m": 7.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493859": {
+     "x": -1032.3,
+     "z": -881.4,
+     "area_m2": 279,
+     "height_m": 7.4,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493860": {
+     "x": -1013.3,
+     "z": -901.6,
+     "area_m2": 348,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493861": {
+     "x": -1046.9,
+     "z": -867.6,
+     "area_m2": 295,
+     "height_m": 7.4,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493862": {
+     "x": -1063.8,
+     "z": -847.7,
+     "area_m2": 375,
+     "height_m": 5.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493864": {
+     "x": -1028.5,
+     "z": -1101.1,
+     "area_m2": 355,
+     "height_m": 6.9,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22.4,
+     "ridge_axis": "long"
+    },
+    "w232493869": {
+     "x": -1129.5,
+     "z": -1269.1,
+     "area_m2": 399,
+     "height_m": 2.7,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493872": {
+     "x": -900.7,
+     "z": -1232.2,
+     "area_m2": 358,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493876": {
+     "x": -1012.3,
+     "z": -1083.7,
+     "area_m2": 314,
+     "height_m": 5.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493890": {
+     "x": -877.6,
+     "z": -1192.9,
+     "area_m2": 357,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493891": {
+     "x": -961.8,
+     "z": -1126.6,
+     "area_m2": 355,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493897": {
+     "x": -924.5,
+     "z": -1160.1,
+     "area_m2": 358,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493905": {
+     "x": -957.6,
+     "z": -1101.8,
+     "area_m2": 225,
+     "height_m": 7.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493907": {
+     "x": -902.8,
+     "z": -1152.3,
+     "area_m2": 233,
+     "height_m": 7.3,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493948": {
+     "x": -825.6,
+     "z": -1131.6,
+     "area_m2": 353,
+     "height_m": 7.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493949": {
+     "x": -918.2,
+     "z": -1064.8,
+     "area_m2": 229,
+     "height_m": 7.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493950": {
+     "x": -972.2,
+     "z": -988.2,
+     "area_m2": 357,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493951": {
+     "x": -866.0,
+     "z": -1112.4,
+     "area_m2": 230,
+     "height_m": 7.3,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493952": {
+     "x": -794.5,
+     "z": -1188.3,
+     "area_m2": 230,
+     "height_m": 7.2,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493953": {
+     "x": -947.9,
+     "z": -1046.9,
+     "area_m2": 232,
+     "height_m": 7.3,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493954": {
+     "x": -1014.2,
+     "z": -950.0,
+     "area_m2": 404,
+     "height_m": 6.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 21.7,
+     "ridge_axis": "long"
+    },
+    "w232493955": {
+     "x": -749.0,
+     "z": -1204.6,
+     "area_m2": 356,
+     "height_m": 7.5,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493957": {
+     "x": -860.0,
+     "z": -1088.9,
+     "area_m2": 355,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493958": {
+     "x": -939.2,
+     "z": -1024.2,
+     "area_m2": 357,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493959": {
+     "x": -898.3,
+     "z": -1055.4,
+     "area_m2": 356,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493961": {
+     "x": -789.0,
+     "z": -1165.8,
+     "area_m2": 355,
+     "height_m": 7.5,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493962": {
+     "x": -1000.7,
+     "z": -938.0,
+     "area_m2": 356,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493965": {
+     "x": -792.3,
+     "z": -1118.9,
+     "area_m2": 315,
+     "height_m": 5.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493966": {
+     "x": -715.1,
+     "z": -1191.4,
+     "area_m2": 318,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493967": {
+     "x": -778.2,
+     "z": -1130.8,
+     "area_m2": 312,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493968": {
+     "x": -999.8,
+     "z": -915.5,
+     "area_m2": 337,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493969": {
+     "x": -811.5,
+     "z": -1096.1,
+     "area_m2": 232,
+     "height_m": 7.0,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493970": {
+     "x": -879.2,
+     "z": -1021.5,
+     "area_m2": 230,
+     "height_m": 7.4,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493971": {
+     "x": -756.0,
+     "z": -1145.8,
+     "area_m2": 228,
+     "height_m": 7.1,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493972": {
+     "x": -977.3,
+     "z": -928.4,
+     "area_m2": 230,
+     "height_m": 7.3,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493973": {
+     "x": -825.6,
+     "z": -1072.1,
+     "area_m2": 229,
+     "height_m": 7.0,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493977": {
+     "x": -956.4,
+     "z": -952.8,
+     "area_m2": 231,
+     "height_m": 7.2,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493978": {
+     "x": -907.5,
+     "z": -1003.8,
+     "area_m2": 229,
+     "height_m": 7.1,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493979": {
+     "x": -730.8,
+     "z": -1169.5,
+     "area_m2": 231,
+     "height_m": 7.3,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493985": {
+     "x": -751.5,
+     "z": -1283.6,
+     "area_m2": 486,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 31.1,
+     "ridge_axis": "long"
+    },
+    "w232493986": {
+     "x": -721.3,
+     "z": -1262.7,
+     "area_m2": 228,
+     "height_m": 7.4,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493988": {
+     "x": -736.7,
+     "z": -1239.7,
+     "area_m2": 314,
+     "height_m": 5.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493995": {
+     "x": -748.1,
+     "z": -1228.1,
+     "area_m2": 311,
+     "height_m": 5.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232493996": {
+     "x": -770.4,
+     "z": -1211.7,
+     "area_m2": 231,
+     "height_m": 7.3,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494000": {
+     "x": -837.4,
+     "z": -1200.1,
+     "area_m2": 226,
+     "height_m": 7.2,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494002": {
+     "x": -812.3,
+     "z": -1167.6,
+     "area_m2": 313,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494003": {
+     "x": -821.9,
+     "z": -1222.1,
+     "area_m2": 315,
+     "height_m": 5.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494006": {
+     "x": -846.0,
+     "z": -1221.5,
+     "area_m2": 357,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494012": {
+     "x": -854.8,
+     "z": -1184.1,
+     "area_m2": 229,
+     "height_m": 7.2,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494013": {
+     "x": -825.8,
+     "z": -1155.1,
+     "area_m2": 316,
+     "height_m": 5.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494015": {
+     "x": -878.3,
+     "z": -1169.4,
+     "area_m2": 315,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494021": {
+     "x": -966.1,
+     "z": -1228.6,
+     "area_m2": 289,
+     "height_m": 6.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494022": {
+     "x": -883.5,
+     "z": -1090.2,
+     "area_m2": 315,
+     "height_m": 5.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494023": {
+     "x": -958.4,
+     "z": -1173.2,
+     "area_m2": 313,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494027": {
+     "x": -990.5,
+     "z": -1202.3,
+     "area_m2": 683,
+     "height_m": 8.4,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 18.6,
+     "ridge_axis": "long"
+    },
+    "w232494028": {
+     "x": -972.1,
+     "z": -1161.0,
+     "area_m2": 314,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494029": {
+     "x": -938.4,
+     "z": -1125.5,
+     "area_m2": 316,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494030": {
+     "x": -1020.1,
+     "z": -1179.0,
+     "area_m2": 291,
+     "height_m": 6.2,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494033": {
+     "x": -895.5,
+     "z": -1079.1,
+     "area_m2": 315,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494054": {
+     "x": -847.5,
+     "z": -1140.6,
+     "area_m2": 230,
+     "height_m": 7.4,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494125": {
+     "x": -931.0,
+     "z": -989.3,
+     "area_m2": 315,
+     "height_m": 5.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494131": {
+     "x": -862.9,
+     "z": -1043.8,
+     "area_m2": 316,
+     "height_m": 5.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494133": {
+     "x": -779.6,
+     "z": -1269.6,
+     "area_m2": 416,
+     "height_m": 3.3,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 25.1,
+     "ridge_axis": "long"
+    },
+    "w232494135": {
+     "x": -926.4,
+     "z": -1136.6,
+     "area_m2": 316,
+     "height_m": 5.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494137": {
+     "x": -850.9,
+     "z": -1054.9,
+     "area_m2": 312,
+     "height_m": 5.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494138": {
+     "x": -883.9,
+     "z": -1215.4,
+     "area_m2": 315,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494139": {
+     "x": -940.7,
+     "z": -975.5,
+     "area_m2": 316,
+     "height_m": 5.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494156": {
+     "x": -738.9,
+     "z": -1191.7,
+     "area_m2": 357,
+     "height_m": 7.6,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494157": {
+     "x": -779.7,
+     "z": -1154.4,
+     "area_m2": 355,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494158": {
+     "x": -886.6,
+     "z": -1043.8,
+     "area_m2": 356,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494159": {
+     "x": -935.4,
+     "z": -1171.9,
+     "area_m2": 356,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494160": {
+     "x": -929.4,
+     "z": -1012.9,
+     "area_m2": 356,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494163": {
+     "x": -712.4,
+     "z": -1241.0,
+     "area_m2": 353,
+     "height_m": 7.5,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494164": {
+     "x": -849.2,
+     "z": -1078.5,
+     "area_m2": 357,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494165": {
+     "x": -816.1,
+     "z": -1120.1,
+     "area_m2": 355,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494166": {
+     "x": -964.2,
+     "z": -976.1,
+     "area_m2": 356,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494167": {
+     "x": -1069.4,
+     "z": -874.1,
+     "area_m2": 434,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494245": {
+     "x": -1121.7,
+     "z": -1235.7,
+     "area_m2": 66,
+     "height_m": 2.9,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 21.9,
+     "ridge_axis": "long"
+    },
+    "w232494328": {
+     "x": -972.3,
+     "z": -1078.6,
+     "area_m2": 38,
+     "height_m": 3.3,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494375": {
+     "x": -972.8,
+     "z": -1067.7,
+     "area_m2": 39,
+     "height_m": 3.2,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 21.4,
+     "ridge_axis": "long"
+    },
+    "w232494498": {
+     "x": -1128.4,
+     "z": -1159.3,
+     "area_m2": 82,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232494529": {
+     "x": -1077.7,
+     "z": -899.5,
+     "area_m2": 98,
+     "height_m": 3.3,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22.8,
+     "ridge_axis": "long"
+    },
+    "w232715575": {
+     "x": -773.3,
+     "z": -939.2,
+     "area_m2": 696,
+     "height_m": 9.7,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232715579": {
+     "x": -858.4,
+     "z": -864.1,
+     "area_m2": 673,
+     "height_m": 6.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232715581": {
+     "x": -893.8,
+     "z": -862.4,
+     "area_m2": 665,
+     "height_m": 7.1,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w232715639": {
+     "x": -718.4,
+     "z": -1013.3,
+     "area_m2": 1053,
+     "height_m": 18.4,
+     "floors": 6,
+     "roof": "flat_parapet"
+    },
+    "w232715701": {
+     "x": -841.3,
+     "z": -874.5,
+     "area_m2": 42,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 48.2,
+     "ridge_axis": "long"
+    },
+    "w232715744": {
+     "x": -824.0,
+     "z": -891.8,
+     "area_m2": 47,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 53.9,
+     "ridge_axis": "long"
+    },
+    "w232715808": {
+     "x": -885.9,
+     "z": -843.3,
+     "area_m2": 18,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    }
+   }
+  },
+  {
+   "key": "welch-road-medical-office",
+   "name": "Welch Road medical office building",
+   "count": 8,
+   "match": {
+    "addr_street": [
+     "Welch Road"
+    ],
+    "or": {
+     "area_m2": [
+      1000,
+      1000000000.0
+     ],
+     "bbox": {
+      "x": [
+       -1000,
+       -200
+      ],
+      "z": [
+       -1250,
+       -400
+      ]
+     }
+    }
+   },
+   "match_text": "addr:street=Welch Road (non-residential) or unnamed footprint >= 1000 m2 on the medical campus x[-1000,-200] z[-1250,-400]",
+   "priority": 7,
+   "height_m": 11,
+   "floors": 3,
+   "roof": {
+    "shape": "flat_parapet",
+    "color": "#bdbab3",
+    "pitch_deg": 0,
+    "overhang_m": 0.3,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#e3ddd0",
+    "color_top": "#ebe6db",
+    "material": "concrete"
+   },
+   "base": {
+    "height_m": 4.5,
+    "color": "#c9bfa9"
+   },
+   "cornice": null,
+   "windows": {
+    "type": "ribbon",
+    "width_m": 3.0,
+    "height_m": 2.0,
+    "spacing_m": 3.3,
+    "sill_m": 1.0,
+    "color": "#5d7387",
+    "frame": "#b8bcc0",
+    "ground_floor": "glass"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 11.2,
+   "accents": [
+    "2-4 storey 1960s-2000s clinic/office",
+    "buff stucco or precast with ribbon windows",
+    "flat roof with rooftop units"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "r5713211": {
+     "x": -936.3,
+     "z": -810.4,
+     "area_m2": 2831,
+     "height_m": 4.1,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715633": {
+     "x": -367.7,
+     "z": -1142.2,
+     "area_m2": 2055,
+     "height_m": 7.9,
+     "floors": 2,
+     "roof": "flat_parapet"
+    },
+    "w232715634": {
+     "x": -440.8,
+     "z": -1170.5,
+     "area_m2": 1147,
+     "height_m": 11.2,
+     "floors": 3,
+     "roof": "flat_parapet"
+    },
+    "w232715635": {
+     "x": -514.9,
+     "z": -1182.7,
+     "area_m2": 1273,
+     "height_m": 12.2,
+     "floors": 3,
+     "roof": "flat_parapet"
+    },
+    "w232715636": {
+     "x": -528.2,
+     "z": -1045.1,
+     "area_m2": 526,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715637": {
+     "x": -627.5,
+     "z": -1096.2,
+     "area_m2": 1344,
+     "height_m": 12.8,
+     "floors": 3,
+     "roof": "flat_parapet"
+    },
+    "w232715638": {
+     "x": -590.1,
+     "z": -1121.8,
+     "area_m2": 1123,
+     "height_m": 13.0,
+     "floors": 3,
+     "roof": "flat_parapet"
+    },
+    "w753567324": {
+     "x": -301.8,
+     "z": -722.8,
+     "area_m2": 2126,
+     "height_m": 4.5,
+     "floors": 1,
+     "roof": "flat_parapet"
+    }
+   }
+  },
+  {
+   "key": "welch-road-townhouses",
+   "name": "Welch Road residential townhouses",
+   "count": 2,
+   "match": {
+    "osm_building": [
+     "residential"
+    ]
+   },
+   "match_text": "OSM building=residential",
+   "priority": 8,
+   "height_m": 6.5,
+   "floors": 2,
+   "roof": {
+    "shape": "hip",
+    "color": "#8a5a45",
+    "pitch_deg": 24,
+    "overhang_m": 0.6,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#e4d6bb",
+    "color_top": "#ebe0ca",
+    "material": "stucco"
+   },
+   "base": {
+    "height_m": 0.5,
+    "color": "#cdbd9c"
+   },
+   "cornice": null,
+   "windows": {
+    "type": "punched",
+    "width_m": 1.2,
+    "height_m": 1.5,
+    "spacing_m": 3.0,
+    "sill_m": 0.9,
+    "color": "#4f5d6b",
+    "frame": "#f0ead9",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 7.2,
+   "accents": [
+    "2-storey townhouse rows",
+    "stucco, low hip roofs, garages behind"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w232715580": {
+     "x": -834.8,
+     "z": -833.2,
+     "area_m2": 568,
+     "height_m": 7.2,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 24,
+     "ridge_axis": "long"
+    },
+    "w232715582": {
+     "x": -865.5,
+     "z": -830.3,
+     "area_m2": 632,
+     "height_m": 7.1,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 24,
+     "ridge_axis": "long"
+    }
+   }
+  },
+  {
+   "key": "hospital-energy-plant",
+   "name": "Hospital energy / utility plant",
+   "count": 1,
+   "match": {
+    "osm_building": [
+     "industrial"
+    ]
+   },
+   "match_text": "OSM building=industrial",
+   "priority": 9,
+   "height_m": 12,
+   "floors": 1,
+   "roof": {
+    "shape": "flat",
+    "color": "#a7a49d",
+    "pitch_deg": 0,
+    "overhang_m": 0.4,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#cfcac0",
+    "color_top": "#ddd3c1",
+    "material": "concrete"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "slit",
+    "width_m": 6,
+    "height_m": 1.2,
+    "spacing_m": 8,
+    "sill_m": 0.9,
+    "color": "#55606b",
+    "frame": "#ece6d8",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 20.6,
+   "accents": [
+    "large plain concrete/metal box",
+    "louvred upper band",
+    "rooftop cooling towers and stacks"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w753430022": {
+     "x": -626.0,
+     "z": -613.0,
+     "area_m2": 4137,
+     "height_m": 20.6,
+     "floors": 6,
+     "roof": "flat"
+    }
+   }
+  },
+  {
+   "key": "faculty-house",
+   "name": "Faculty house (Pine Hill / San Juan area)",
+   "count": 31,
+   "match": {
+    "osm_building": [
+     "detached"
+    ],
+    "addr_street": [
+     "Santa Teresa Lane",
+     "Searsville Road",
+     "Los Arboles Avenue",
+     "Governors Avenue South",
+     "Governors Avenue"
+    ],
+    "or": {
+     "area_m2": [
+      60,
+      700
+     ],
+     "bbox": {
+      "x": [
+       -1000,
+       -700
+      ],
+      "z": [
+       -200,
+       200
+      ]
+     }
+    }
+   },
+   "match_text": "building=detached, OR addr:street in west-campus faculty lanes, OR footprint 60-700 m2 inside x[-1000,-700] z[-200,200]",
+   "priority": 10,
+   "height_m": 4.5,
+   "floors": 1,
+   "roof": {
+    "shape": "hip",
+    "color": "#6f6a64",
+    "pitch_deg": 20,
+    "overhang_m": 0.9,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#e6e0d2",
+    "color_top": "#f1eadb",
+    "material": "wood"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "punched",
+    "width_m": 1.1,
+    "height_m": 1.8,
+    "spacing_m": 3.0,
+    "sill_m": 0.9,
+    "color": "#4e5a66",
+    "frame": "#f4f1ea",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 3.2,
+   "accents": [
+    "1-2 storey wood/stucco house among oaks",
+    "low hip or gable composition-shingle roof",
+    "deep eaves, large windows"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w232715597": {
+     "x": -881.1,
+     "z": 52.1,
+     "area_m2": 327,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 19.4,
+     "ridge_axis": "long"
+    },
+    "w232715599": {
+     "x": -832.6,
+     "z": -42.1,
+     "area_m2": 216,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20.0,
+     "ridge_axis": "long"
+    },
+    "w232715601": {
+     "x": -836.5,
+     "z": 58.9,
+     "area_m2": 261,
+     "height_m": 2.9,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715602": {
+     "x": -804.1,
+     "z": -35.9,
+     "area_m2": 245,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 18.8,
+     "ridge_axis": "long"
+    },
+    "w232715603": {
+     "x": -811.3,
+     "z": 67.4,
+     "area_m2": 219,
+     "height_m": 3.2,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715604": {
+     "x": -782.2,
+     "z": 71.0,
+     "area_m2": 280,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 19.3,
+     "ridge_axis": "long"
+    },
+    "w232715605": {
+     "x": -772.0,
+     "z": -26.2,
+     "area_m2": 523,
+     "height_m": 3.0,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715607": {
+     "x": -736.6,
+     "z": 80.4,
+     "area_m2": 314,
+     "height_m": 2.7,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715618": {
+     "x": -727.1,
+     "z": -22.5,
+     "area_m2": 302,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715619": {
+     "x": -735.8,
+     "z": 49.6,
+     "area_m2": 253,
+     "height_m": 4.8,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 18.0,
+     "ridge_axis": "long"
+    },
+    "w232715620": {
+     "x": -863.9,
+     "z": -43.7,
+     "area_m2": 365,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715621": {
+     "x": -869.7,
+     "z": -15.7,
+     "area_m2": 336,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 18.8,
+     "ridge_axis": "long"
+    },
+    "w232715622": {
+     "x": -878.9,
+     "z": 25.9,
+     "area_m2": 217,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 19.8,
+     "ridge_axis": "long"
+    },
+    "w232715624": {
+     "x": -736.6,
+     "z": 193.3,
+     "area_m2": 819,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715625": {
+     "x": -728.1,
+     "z": 293.4,
+     "area_m2": 855,
+     "height_m": 7.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 22.3,
+     "ridge_axis": "long"
+    },
+    "w232715646": {
+     "x": -767.6,
+     "z": -137.3,
+     "area_m2": 523,
+     "height_m": 3.9,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715670": {
+     "x": -760.3,
+     "z": -185.8,
+     "area_m2": 429,
+     "height_m": 3.4,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 34.0,
+     "ridge_axis": "long"
+    },
+    "w232715673": {
+     "x": -804.6,
+     "z": -178.1,
+     "area_m2": 100,
+     "height_m": 4.0,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715692": {
+     "x": -989.0,
+     "z": -181.0,
+     "area_m2": 454,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715702": {
+     "x": -758.5,
+     "z": -109.7,
+     "area_m2": 375,
+     "height_m": 8.0,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715736": {
+     "x": -832.6,
+     "z": -177.8,
+     "area_m2": 119,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 24.3,
+     "ridge_axis": "short"
+    },
+    "w232715738": {
+     "x": -753.0,
+     "z": -92.9,
+     "area_m2": 161,
+     "height_m": 3.7,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715766": {
+     "x": -825.5,
+     "z": -192.8,
+     "area_m2": 332,
+     "height_m": 3.2,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 26.3,
+     "ridge_axis": "long"
+    },
+    "w232715769": {
+     "x": -798.5,
+     "z": -193.1,
+     "area_m2": 292,
+     "height_m": 3.1,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 26.7,
+     "ridge_axis": "long"
+    },
+    "w232715779": {
+     "x": -998.7,
+     "z": -155.2,
+     "area_m2": 108,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 19.1,
+     "ridge_axis": "short"
+    },
+    "w232715802": {
+     "x": -790.6,
+     "z": -177.6,
+     "area_m2": 66,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 29.3,
+     "ridge_axis": "long"
+    },
+    "w232715806": {
+     "x": -818.2,
+     "z": -177.8,
+     "area_m2": 113,
+     "height_m": 3.2,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715809": {
+     "x": -814.4,
+     "z": -153.9,
+     "area_m2": 549,
+     "height_m": 8.5,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715837": {
+     "x": -762.5,
+     "z": -160.3,
+     "area_m2": 422,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 35.0,
+     "ridge_axis": "long"
+    },
+    "w232715849": {
+     "x": -865.6,
+     "z": 11.6,
+     "area_m2": 69,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 26.0,
+     "ridge_axis": "long"
+    },
+    "w795793418": {
+     "x": -843.6,
+     "z": 189.8,
+     "area_m2": 641,
+     "height_m": 7.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    }
+   }
+  },
+  {
+   "key": "paly-campus",
+   "name": "Palo Alto High School classroom wing",
+   "count": 20,
+   "match": {
+    "bbox": {
+     "x": [
+      1100,
+      1400
+     ],
+     "z": [
+      -1150,
+      -850
+     ]
+    },
+    "area_m2": [
+     60,
+     1000000000.0
+    ]
+   },
+   "match_text": "inside Paly campus x[1100,1400] z[-1150,-850], footprint >= 60 m2",
+   "priority": 11,
+   "height_m": 5.5,
+   "floors": 1,
+   "roof": {
+    "shape": "hip",
+    "color": "#b4573a",
+    "pitch_deg": 18,
+    "overhang_m": 1.2,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#e2d6c0",
+    "color_top": "#e9dfcc",
+    "material": "stucco"
+   },
+   "base": {
+    "height_m": 0.6,
+    "color": "#b9a888"
+   },
+   "cornice": null,
+   "windows": {
+    "type": "ribbon",
+    "width_m": 3.0,
+    "height_m": 2.1,
+    "spacing_m": 3.6,
+    "sill_m": 0.8,
+    "color": "#5d7387",
+    "frame": "#7c7f80",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 3.6,
+   "accents": [
+    "1-2 storey stucco classroom wing",
+    "red tile low roof or flat roof",
+    "covered outdoor walkways"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "https://pcad.lib.washington.edu/building/4284",
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w111080716": {
+     "x": 1348.0,
+     "z": -1087.9,
+     "area_m2": 241,
+     "height_m": 4.0,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 18.6,
+     "ridge_axis": "long"
+    },
+    "w128801713": {
+     "x": 1275.7,
+     "z": -956.6,
+     "area_m2": 323,
+     "height_m": 3.7,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232276896": {
+     "x": 1235.5,
+     "z": -995.5,
+     "area_m2": 155,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232276913": {
+     "x": 1248.1,
+     "z": -964.4,
+     "area_m2": 108,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232276943": {
+     "x": 1214.8,
+     "z": -995.4,
+     "area_m2": 109,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232276968": {
+     "x": 1237.3,
+     "z": -976.0,
+     "area_m2": 109,
+     "height_m": 3.7,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232276982": {
+     "x": 1259.2,
+     "z": -974.6,
+     "area_m2": 114,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232277022": {
+     "x": 1209.0,
+     "z": -1000.9,
+     "area_m2": 116,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232277042": {
+     "x": 1248.4,
+     "z": -986.8,
+     "area_m2": 114,
+     "height_m": 3.7,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232277093": {
+     "x": 1220.8,
+     "z": -1011.6,
+     "area_m2": 116,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232277115": {
+     "x": 1253.8,
+     "z": -980.8,
+     "area_m2": 114,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232277146": {
+     "x": 1225.2,
+     "z": -983.6,
+     "area_m2": 99,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232277165": {
+     "x": 1227.7,
+     "z": -1003.9,
+     "area_m2": 173,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232277183": {
+     "x": 1242.6,
+     "z": -970.2,
+     "area_m2": 108,
+     "height_m": 3.1,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 18,
+     "ridge_axis": "long"
+    },
+    "w232277213": {
+     "x": 1220.0,
+     "z": -989.4,
+     "area_m2": 114,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w30721366": {
+     "x": 1199.5,
+     "z": -968.0,
+     "area_m2": 675,
+     "height_m": 4.9,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 18.5,
+     "ridge_axis": "long"
+    },
+    "w30721445": {
+     "x": 1284.4,
+     "z": -1012.6,
+     "area_m2": 1898,
+     "height_m": 6.1,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 18.5,
+     "ridge_axis": "long"
+    },
+    "w396279309": {
+     "x": 1338.9,
+     "z": -903.9,
+     "area_m2": 2541,
+     "height_m": 5.7,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 18,
+     "ridge_axis": "long"
+    },
+    "w667001901": {
+     "x": 1327.2,
+     "z": -850.0,
+     "area_m2": 128,
+     "height_m": 3.9,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w93493591": {
+     "x": 1230.2,
+     "z": -1117.0,
+     "area_m2": 484,
+     "height_m": 4.3,
+     "floors": 1,
+     "roof": "flat_parapet"
+    }
+   }
+  },
+  {
+   "key": "palo-alto-house",
+   "name": "Palo Alto single-family house / garage",
+   "count": 17,
+   "match": {
+    "bbox": {
+     "x": [
+      1150,
+      1500
+     ],
+     "z": [
+      -1500,
+      -1150
+     ]
+    }
+   },
+   "match_text": "x > 1150 and z < -1150 (Old Palo Alto / Professorville blocks north of Embarcadero)",
+   "priority": 12,
+   "height_m": 4.5,
+   "floors": 1,
+   "roof": {
+    "shape": "gable",
+    "color": "#5f5b57",
+    "pitch_deg": 30,
+    "overhang_m": 0.6,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#e4ded0",
+    "color_top": "#f1eadb",
+    "material": "wood"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "punched",
+    "width_m": 1.1,
+    "height_m": 1.8,
+    "spacing_m": 3.0,
+    "sill_m": 0.9,
+    "color": "#4e5a66",
+    "frame": "#6b4f3a",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 3.0,
+   "accents": [
+    "1-2 storey craftsman or Spanish-revival house",
+    "wood siding or stucco",
+    "gable composition-shingle roof"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w131995330": {
+     "x": 1203.9,
+     "z": -1285.1,
+     "area_m2": 90,
+     "height_m": 3.0,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 17.2,
+     "ridge_axis": "short"
+    },
+    "w131995345": {
+     "x": 1236.2,
+     "z": -1266.5,
+     "area_m2": 133,
+     "height_m": 6.6,
+     "floors": 2,
+     "roof": "gable",
+     "pitch_deg": 30,
+     "ridge_axis": "long"
+    },
+    "w131995347": {
+     "x": 1248.2,
+     "z": -1256.7,
+     "area_m2": 121,
+     "height_m": 3.3,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 23.1,
+     "ridge_axis": "long"
+    },
+    "w131995349": {
+     "x": 1272.2,
+     "z": -1286.8,
+     "area_m2": 124,
+     "height_m": 4.8,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 33.6,
+     "ridge_axis": "long"
+    },
+    "w131995352": {
+     "x": 1282.0,
+     "z": -1281.1,
+     "area_m2": 157,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w131995354": {
+     "x": 1296.7,
+     "z": -1274.0,
+     "area_m2": 143,
+     "height_m": 3.1,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 22.2,
+     "ridge_axis": "long"
+    },
+    "w131995357": {
+     "x": 1341.9,
+     "z": -1283.8,
+     "area_m2": 219,
+     "height_m": 3.4,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 20.8,
+     "ridge_axis": "long"
+    },
+    "w131995444": {
+     "x": 1265.5,
+     "z": -1251.5,
+     "area_m2": 200,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 42.1,
+     "ridge_axis": "long"
+    },
+    "w131995485": {
+     "x": 1285.4,
+     "z": -1256.8,
+     "area_m2": 63,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 21.4,
+     "ridge_axis": "long"
+    },
+    "w131995496": {
+     "x": 1247.9,
+     "z": -1277.5,
+     "area_m2": 44,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 30,
+     "ridge_axis": "long"
+    },
+    "w131995524": {
+     "x": 1258.5,
+     "z": -1263.8,
+     "area_m2": 24,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 30,
+     "ridge_axis": "long"
+    },
+    "w131995533": {
+     "x": 1277.3,
+     "z": -1263.7,
+     "area_m2": 39,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 30,
+     "ridge_axis": "long"
+    },
+    "w131995542": {
+     "x": 1309.7,
+     "z": -1263.5,
+     "area_m2": 147,
+     "height_m": 3.2,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 30,
+     "ridge_axis": "long"
+    },
+    "w231877667": {
+     "x": 1346.8,
+     "z": -1170.8,
+     "area_m2": 107,
+     "height_m": 3.0,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 30,
+     "ridge_axis": "long"
+    },
+    "w396443777": {
+     "x": 1253.6,
+     "z": -1273.5,
+     "area_m2": 16,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 30,
+     "ridge_axis": "long"
+    },
+    "w396443778": {
+     "x": 1253.2,
+     "z": -1282.2,
+     "area_m2": 34,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w396443780": {
+     "x": 1257.5,
+     "z": -1279.3,
+     "area_m2": 25,
+     "height_m": 2.9,
+     "floors": 1,
+     "roof": "flat_parapet"
+    }
+   }
+  },
+  {
+   "key": "retail-pavilion",
+   "name": "Shopping-centre / Town & Country retail pavilion",
+   "count": 5,
+   "match": {
+    "osm_building": [
+     "retail"
+    ],
+    "or": [
+     {
+      "bbox": {
+       "x": [
+        -350,
+        0
+       ],
+       "z": [
+        -1300,
+        -1150
+       ]
+      },
+      "area_m2": [
+       300,
+       1000000000.0
+      ]
+     },
+     {
+      "bbox": {
+       "x": [
+        850,
+        1150
+       ],
+       "z": [
+        -1300,
+        -1100
+       ]
+      },
+      "area_m2": [
+       300,
+       1000000000.0
+      ]
+     }
+    ]
+   },
+   "match_text": "OSM building=retail, OR footprint >= 300 m2 inside Stanford Shopping Center x[-350,0] z[-1300,-1150] or Town & Country x[850,1150] z[-1300,-1100]",
+   "priority": 13,
+   "height_m": 6.5,
+   "floors": 1,
+   "roof": {
+    "shape": "flat_parapet",
+    "color": "#a9a59c",
+    "pitch_deg": 0,
+    "overhang_m": 1.5,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#e6dccb",
+    "color_top": "#ece4d6",
+    "material": "stucco"
+   },
+   "base": null,
+   "cornice": {
+    "height_m": 0.8,
+    "color": "#d4c5a8"
+   },
+   "windows": {
+    "type": "punched",
+    "width_m": 4.0,
+    "height_m": 2.8,
+    "spacing_m": 6.0,
+    "sill_m": 0.3,
+    "color": "#4a5a68",
+    "frame": "#3b3b3b",
+    "ground_floor": "storefront"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 10.4,
+   "accents": [
+    "1-2 storey open-air mall pavilion",
+    "light stucco/wood, flat roof with deep shade canopies",
+    "storefront glazing at grade"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w232841905": {
+     "x": -42.4,
+     "z": -1239.7,
+     "area_m2": 2520,
+     "height_m": 12.2,
+     "floors": 3,
+     "roof": "flat_parapet"
+    },
+    "w30722171": {
+     "x": 915.9,
+     "z": -1189.9,
+     "area_m2": 5429,
+     "height_m": 3.4,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w30722184": {
+     "x": 1029.2,
+     "z": -1232.4,
+     "area_m2": 3903,
+     "height_m": 6.1,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w666992413": {
+     "x": 1091.5,
+     "z": -1116.7,
+     "area_m2": 2366,
+     "height_m": 10.4,
+     "floors": 2,
+     "roof": "flat_parapet"
+    },
+    "w68418345": {
+     "x": -213.4,
+     "z": -1264.3,
+     "area_m2": 3817,
+     "height_m": 12.3,
+     "floors": 3,
+     "roof": "flat_parapet"
+    }
+   }
+  },
+  {
+   "key": "athletics-support",
+   "name": "Athletics support building (field house, concessions, boathouse-style)",
+   "count": 21,
+   "match": {
+    "bbox": {
+     "x": [
+      450,
+      1350
+     ],
+     "z": [
+      -850,
+      -200
+     ]
+    },
+    "area_m2": [
+     60,
+     1000000000.0
+    ]
+   },
+   "match_text": "inside athletics district x[450,1350] z[-850,-200], footprint >= 60 m2",
+   "priority": 14,
+   "height_m": 5.5,
+   "floors": 1,
+   "roof": {
+    "shape": "hip",
+    "color": "#b4573a",
+    "pitch_deg": 20,
+    "overhang_m": 0.8,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#dcc8a2",
+    "color_top": "#e6d6b5",
+    "material": "stucco"
+   },
+   "base": {
+    "height_m": 1.0,
+    "color": "#c9b088"
+   },
+   "cornice": {
+    "height_m": 0.5,
+    "color": "#e8dcc0"
+   },
+   "windows": {
+    "type": "punched",
+    "width_m": 1.6,
+    "height_m": 2.0,
+    "spacing_m": 3.2,
+    "sill_m": 0.9,
+    "color": "#5d7387",
+    "frame": "#8a8f8c",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 4.1,
+   "accents": [
+    "1-2 storey stucco/concrete block",
+    "red tile hip roof on newer buildings, flat on older",
+    "roll-up doors"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w232715584": {
+     "x": 933.6,
+     "z": -709.2,
+     "area_m2": 1238,
+     "height_m": 7.3,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 20.9,
+     "ridge_axis": "long"
+    },
+    "w232715585": {
+     "x": 908.5,
+     "z": -648.7,
+     "area_m2": 546,
+     "height_m": 3.2,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22.7,
+     "ridge_axis": "long"
+    },
+    "w232715645": {
+     "x": 712.8,
+     "z": -329.4,
+     "area_m2": 543,
+     "height_m": 7.4,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 42.1,
+     "ridge_axis": "long"
+    },
+    "w232715649": {
+     "x": 931.9,
+     "z": -508.0,
+     "area_m2": 564,
+     "height_m": 4.2,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715653": {
+     "x": 713.0,
+     "z": -688.9,
+     "area_m2": 158,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715662": {
+     "x": 679.0,
+     "z": -370.3,
+     "area_m2": 2190,
+     "height_m": 9.3,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 30.6,
+     "ridge_axis": "short"
+    },
+    "w232715672": {
+     "x": 1100.4,
+     "z": -490.8,
+     "area_m2": 1554,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "flat_parapet"
+    },
+    "w232715735": {
+     "x": 995.6,
+     "z": -389.2,
+     "area_m2": 87,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715748": {
+     "x": 1212.3,
+     "z": -380.5,
+     "area_m2": 255,
+     "height_m": 3.4,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715756": {
+     "x": 1135.5,
+     "z": -499.4,
+     "area_m2": 80,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 17.1,
+     "ridge_axis": "long"
+    },
+    "w232715788": {
+     "x": 1193.2,
+     "z": -365.9,
+     "area_m2": 83,
+     "height_m": 3.3,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715813": {
+     "x": 1014.1,
+     "z": -582.9,
+     "area_m2": 243,
+     "height_m": 4.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715826": {
+     "x": 765.8,
+     "z": -378.4,
+     "area_m2": 180,
+     "height_m": 4.0,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 21.6,
+     "ridge_axis": "long"
+    },
+    "w232715841": {
+     "x": 1243.8,
+     "z": -370.8,
+     "area_m2": 348,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715843": {
+     "x": 1338.0,
+     "z": -258.5,
+     "area_m2": 397,
+     "height_m": 4.1,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715848": {
+     "x": 824.8,
+     "z": -648.1,
+     "area_m2": 60,
+     "height_m": 4.6,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w232715859": {
+     "x": 563.4,
+     "z": -760.6,
+     "area_m2": 152,
+     "height_m": 2.7,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 21.3,
+     "ridge_axis": "long"
+    },
+    "w232715860": {
+     "x": 1209.0,
+     "z": -445.6,
+     "area_m2": 488,
+     "height_m": 5.3,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 20,
+     "ridge_axis": "long"
+    },
+    "w985734159": {
+     "x": 1226.5,
+     "z": -251.0,
+     "area_m2": 284,
+     "height_m": 4.1,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w985743262": {
+     "x": 1164.5,
+     "z": -329.7,
+     "area_m2": 244,
+     "height_m": 4.4,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w985744771": {
+     "x": 1048.8,
+     "z": -319.1,
+     "area_m2": 504,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22.4,
+     "ridge_axis": "long"
+    }
+   }
+  },
+  {
+   "key": "medical-service",
+   "name": "Medical-campus service / lab support block",
+   "count": 16,
+   "match": {
+    "bbox": {
+     "x": [
+      -1000,
+      -200
+     ],
+     "z": [
+      -1250,
+      -400
+     ]
+    },
+    "area_m2": [
+     0,
+     1000
+    ]
+   },
+   "match_text": "inside medical campus x[-1000,-200] z[-1250,-400], footprint < 1000 m2",
+   "priority": 15,
+   "height_m": 5,
+   "floors": 1,
+   "roof": {
+    "shape": "flat_parapet",
+    "color": "#bdbab3",
+    "pitch_deg": 0,
+    "overhang_m": 0.3,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#e3ddd0",
+    "color_top": "#ebe6db",
+    "material": "concrete"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "punched",
+    "width_m": 1.5,
+    "height_m": 1.4,
+    "spacing_m": 5,
+    "sill_m": 1.0,
+    "color": "#5d7387",
+    "frame": "#b8bcc0",
+    "ground_floor": "glass"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 3.5,
+   "accents": [
+    "1-2 storey concrete/stucco box",
+    "few windows, service doors",
+    "flat roof"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w1122834586": {
+     "x": -714.6,
+     "z": -470.8,
+     "area_m2": 24,
+     "height_m": 3.7,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715705": {
+     "x": -520.0,
+     "z": -1020.0,
+     "area_m2": 644,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715706": {
+     "x": -271.2,
+     "z": -1083.0,
+     "area_m2": 94,
+     "height_m": 4.0,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 37.8,
+     "ridge_axis": "long"
+    },
+    "w232715740": {
+     "x": -363.5,
+     "z": -1172.9,
+     "area_m2": 37,
+     "height_m": 2.7,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715764": {
+     "x": -838.2,
+     "z": -814.3,
+     "area_m2": 13,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715768": {
+     "x": -535.7,
+     "z": -1065.7,
+     "area_m2": 345,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715770": {
+     "x": -358.0,
+     "z": -1190.3,
+     "area_m2": 66,
+     "height_m": 3.2,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715782": {
+     "x": -845.4,
+     "z": -816.5,
+     "area_m2": 26,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715810": {
+     "x": -399.5,
+     "z": -1189.7,
+     "area_m2": 109,
+     "height_m": 3.9,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232841936": {
+     "x": -278.6,
+     "z": -762.3,
+     "area_m2": 103,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w383998357": {
+     "x": -953.1,
+     "z": -801.4,
+     "area_m2": 65,
+     "height_m": 3.9,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w757988119": {
+     "x": -679.4,
+     "z": -761.4,
+     "area_m2": 174,
+     "height_m": 4.1,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w757988124": {
+     "x": -781.4,
+     "z": -788.8,
+     "area_m2": 18,
+     "height_m": 2.7,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w757988125": {
+     "x": -790.4,
+     "z": -786.9,
+     "area_m2": 13,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w757988133": {
+     "x": -696.6,
+     "z": -777.7,
+     "area_m2": 21
+    },
+    "w784079435": {
+     "x": -360.8,
+     "z": -920.5,
+     "area_m2": 138,
+     "height_m": 14.7,
+     "floors": 3,
+     "roof": "flat_parapet"
+    }
+   }
+  },
+  {
+   "key": "lagunita-governors-support",
+   "name": "Lagunita / Governor's Corner housing support building",
+   "count": 10,
+   "match": {
+    "bbox": {
+     "x": [
+      -1150,
+      -350
+     ],
+     "z": [
+      0,
+      340
+     ]
+    }
+   },
+   "match_text": "inside x[-1150,-350] z[0,340]",
+   "priority": 16,
+   "height_m": 4,
+   "floors": 1,
+   "roof": {
+    "shape": "hip",
+    "color": "#b4573a",
+    "pitch_deg": 24,
+    "overhang_m": 0.6,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#e4d6bb",
+    "color_top": "#ebe0ca",
+    "material": "stucco"
+   },
+   "base": {
+    "height_m": 0.5,
+    "color": "#cdbd9c"
+   },
+   "cornice": null,
+   "windows": {
+    "type": "punched",
+    "width_m": 1.2,
+    "height_m": 1.5,
+    "spacing_m": 3.0,
+    "sill_m": 0.9,
+    "color": "#4f5d6b",
+    "frame": "#f0ead9",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 6.8,
+   "accents": [
+    "small stucco pavilion matching nearby dorms",
+    "red tile hip roof"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w232494333": {
+     "x": -1101.5,
+     "z": 193.4,
+     "area_m2": 47,
+     "height_m": 3.0,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715652": {
+     "x": -666.9,
+     "z": 312.9,
+     "area_m2": 158,
+     "height_m": 3.1,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22.8,
+     "ridge_axis": "short"
+    },
+    "w232715661": {
+     "x": -929.5,
+     "z": 274.2,
+     "area_m2": 208,
+     "height_m": 2.9,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 24,
+     "ridge_axis": "long"
+    },
+    "w232715668": {
+     "x": -862.3,
+     "z": 288.1,
+     "area_m2": 402,
+     "height_m": 7.8,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 24,
+     "ridge_axis": "long"
+    },
+    "w232715669": {
+     "x": -816.0,
+     "z": 295.6,
+     "area_m2": 407,
+     "height_m": 7.9,
+     "floors": 3,
+     "roof": "hip",
+     "pitch_deg": 24,
+     "ridge_axis": "long"
+    },
+    "w232715712": {
+     "x": -771.4,
+     "z": 16.2,
+     "area_m2": 38
+    },
+    "w232715787": {
+     "x": -773.6,
+     "z": 9.2,
+     "area_m2": 17
+    },
+    "w232715839": {
+     "x": -815.8,
+     "z": 337.2,
+     "area_m2": 902,
+     "height_m": 6.9,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 24,
+     "ridge_axis": "long"
+    },
+    "w232715842": {
+     "x": -873.9,
+     "z": 324.0,
+     "area_m2": 897,
+     "height_m": 6.8,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 24,
+     "ridge_axis": "long"
+    },
+    "w983231129": {
+     "x": -680.1,
+     "z": 304.3,
+     "area_m2": 143,
+     "height_m": 3.2,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22.5,
+     "ridge_axis": "long"
+    }
+   }
+  },
+  {
+   "key": "west-campus-shed",
+   "name": "West-campus barn / shed / greenhouse support (Stock Farm, Bleeker/Barnes labs)",
+   "count": 3,
+   "match": {
+    "bbox": {
+     "x": [
+      -1200,
+      -950
+     ],
+     "z": [
+      -450,
+      0
+     ]
+    }
+   },
+   "match_text": "x < -950 and z in [-450, 0]",
+   "priority": 17,
+   "height_m": 3.6,
+   "floors": 1,
+   "roof": {
+    "shape": "gable",
+    "color": "#7d7268",
+    "pitch_deg": 18,
+    "overhang_m": 0.5,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#c9b79a",
+    "color_top": "#ddd3c1",
+    "material": "wood"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "punched",
+    "width_m": 1.5,
+    "height_m": 1.4,
+    "spacing_m": 3.5,
+    "sill_m": 0.9,
+    "color": "#55606b",
+    "frame": "#ece6d8",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 3.7,
+   "accents": [
+    "single-storey wood or metal shed",
+    "low gable roof",
+    "OSM height 3.6 m where tagged"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w232715723": {
+     "x": -1019.5,
+     "z": -162.5,
+     "area_m2": 207,
+     "height_m": 3.2,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 18,
+     "ridge_axis": "long"
+    },
+    "w232715746": {
+     "x": -996.6,
+     "z": -194.0,
+     "area_m2": 32,
+     "height_m": 4.1,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 18,
+     "ridge_axis": "long"
+    },
+    "w232715789": {
+     "x": -1008.5,
+     "z": -190.8,
+     "area_m2": 307,
+     "height_m": 3.7,
+     "floors": 1,
+     "roof": "gable",
+     "pitch_deg": 18,
+     "ridge_axis": "long"
+    }
+   }
+  },
+  {
+   "key": "campus-small-outbuilding",
+   "name": "Small campus outbuilding / kiosk / transformer house",
+   "count": 21,
+   "match": {
+    "area_m2": [
+     0,
+     80
+    ]
+   },
+   "match_text": "any remaining footprint < 80 m2",
+   "priority": 18,
+   "height_m": 3,
+   "floors": 1,
+   "roof": {
+    "shape": "flat",
+    "color": "#a7a49d",
+    "pitch_deg": 0,
+    "overhang_m": 0.4,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#d8cdb8",
+    "color_top": "#ddd3c1",
+    "material": "stucco"
+   },
+   "base": null,
+   "cornice": null,
+   "windows": {
+    "type": "none",
+    "width_m": 1.5,
+    "height_m": 1.4,
+    "spacing_m": 3.5,
+    "sill_m": 0.9,
+    "color": "#55606b",
+    "frame": "#ece6d8",
+    "ground_floor": "none"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 3.5,
+   "accents": [
+    "tiny single-storey stucco or concrete box",
+    "flat roof"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w1038158805": {
+     "x": -128.4,
+     "z": -434.7,
+     "area_m2": 53,
+     "height_m": 4.0,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w1081682733": {
+     "x": 908.6,
+     "z": -1143.1,
+     "area_m2": 26,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w1081682734": {
+     "x": 903.6,
+     "z": -1143.7,
+     "area_m2": 27,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w1302912205": {
+     "x": 368.3,
+     "z": -315.7,
+     "area_m2": 28,
+     "height_m": 5.3,
+     "floors": 2,
+     "roof": "hip",
+     "pitch_deg": 19.5,
+     "ridge_axis": "long"
+    },
+    "w1302912206": {
+     "x": 385.9,
+     "z": -316.9,
+     "area_m2": 47,
+     "height_m": 5.2,
+     "floors": 2,
+     "roof": "flat"
+    },
+    "w1355821547": {
+     "x": 883.3,
+     "z": -699.4,
+     "area_m2": 43,
+     "height_m": 20.4,
+     "floors": 6,
+     "roof": "flat"
+    },
+    "w1355821548": {
+     "x": 725.7,
+     "z": -873.6,
+     "area_m2": 42,
+     "height_m": 16.0,
+     "floors": 5,
+     "roof": "flat"
+    },
+    "w232715674": {
+     "x": 953.6,
+     "z": -772.0,
+     "area_m2": 49,
+     "height_m": 9.5,
+     "floors": 3,
+     "roof": "flat"
+    },
+    "w232715679": {
+     "x": 1242.7,
+     "z": -390.5,
+     "area_m2": 45,
+     "height_m": 4.2,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715688": {
+     "x": -844.6,
+     "z": -19.2,
+     "area_m2": 57,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715696": {
+     "x": 688.4,
+     "z": -717.4,
+     "area_m2": 17,
+     "height_m": 4.2,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715707": {
+     "x": 765.8,
+     "z": -924.4,
+     "area_m2": 50,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715778": {
+     "x": 1234.8,
+     "z": -400.2,
+     "area_m2": 18,
+     "height_m": 3.4,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715783": {
+     "x": 931.9,
+     "z": -947.0,
+     "area_m2": 53,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 23.4,
+     "ridge_axis": "long"
+    },
+    "w232715805": {
+     "x": 1175.5,
+     "z": -349.4,
+     "area_m2": 19,
+     "height_m": 3.3,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715818": {
+     "x": 595.5,
+     "z": -520.6,
+     "area_m2": 20,
+     "height_m": 3.0,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w232715835": {
+     "x": 997.2,
+     "z": -703.6,
+     "area_m2": 28
+    },
+    "w232715845": {
+     "x": 671.5,
+     "z": -841.6,
+     "area_m2": 57
+    },
+    "w232715852": {
+     "x": 868.5,
+     "z": -884.8,
+     "area_m2": 58,
+     "height_m": 7.7,
+     "floors": 2,
+     "roof": "flat"
+    },
+    "w396317033": {
+     "x": 882.2,
+     "z": -1166.5,
+     "area_m2": 31,
+     "height_m": 2.6,
+     "floors": 1,
+     "roof": "flat"
+    },
+    "w690412907": {
+     "x": 683.9,
+     "z": -922.6,
+     "area_m2": 18,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat"
+    }
+   }
+  },
+  {
+   "key": "campus-generic-lowrise",
+   "name": "Generic campus low-rise (stucco + red tile)",
+   "count": 9,
+   "match": {
+    "fallback": true
+   },
+   "match_text": "fallback: everything else",
+   "priority": 19,
+   "height_m": 7,
+   "floors": 2,
+   "roof": {
+    "shape": "hip",
+    "color": "#b4573a",
+    "pitch_deg": 22,
+    "overhang_m": 1.2,
+    "ridge_axis": "long"
+   },
+   "walls": {
+    "color": "#dcc8a2",
+    "color_top": "#e6d6b5",
+    "material": "stucco"
+   },
+   "base": {
+    "height_m": 1.0,
+    "color": "#c9b088"
+   },
+   "cornice": {
+    "height_m": 0.5,
+    "color": "#e8dcc0"
+   },
+   "windows": {
+    "type": "punched",
+    "width_m": 1.6,
+    "height_m": 2.0,
+    "spacing_m": 3.2,
+    "sill_m": 0.9,
+    "color": "#5d7387",
+    "frame": "#8a8f8c",
+    "ground_floor": "same"
+   },
+   "arcade": null,
+   "height_m_lidar_median": 3.6,
+   "accents": [
+    "1-3 storey buff stucco block",
+    "red tile hip roof (or flat if LiDAR says so)",
+    "punched windows"
+   ],
+   "landmark": false,
+   "landmark_notes": "",
+   "confidence": "low",
+   "sources": [
+    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR (per-member height_m/roof)"
+   ],
+   "members": {
+    "w1038158806": {
+     "x": -126.3,
+     "z": -435.1,
+     "area_m2": 449,
+     "height_m": 4.3,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232276937": {
+     "x": 797.1,
+     "z": -1250.4,
+     "area_m2": 82,
+     "height_m": 3.6,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715656": {
+     "x": -797.3,
+     "z": -123.4,
+     "area_m2": 919,
+     "height_m": 3.7,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232715759": {
+     "x": 909.9,
+     "z": -975.0,
+     "area_m2": 118,
+     "height_m": 2.8,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22.6,
+     "ridge_axis": "long"
+    },
+    "w232805689": {
+     "x": 383.7,
+     "z": -263.6,
+     "area_m2": 143,
+     "height_m": 4.0,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232805761": {
+     "x": 409.2,
+     "z": -449.2,
+     "area_m2": 248,
+     "height_m": 6.1,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w232841951": {
+     "x": -180.5,
+     "z": -402.5,
+     "area_m2": 150,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "hip",
+     "pitch_deg": 22,
+     "ridge_axis": "long"
+    },
+    "w982390317": {
+     "x": 300.6,
+     "z": -376.8,
+     "area_m2": 126,
+     "height_m": 3.5,
+     "floors": 1,
+     "roof": "flat_parapet"
+    },
+    "w982390318": {
+     "x": 303.1,
+     "z": -354.7,
+     "area_m2": 137,
+     "height_m": 3.3,
+     "floors": 1,
+     "roof": "flat_parapet"
+    }
+   }
+  }
+ ]
+}

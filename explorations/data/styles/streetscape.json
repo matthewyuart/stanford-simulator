@@ -1,0 +1,821 @@
+{
+  "_meta": {
+    "status": "complete v1 (2026-10-27)",
+    "scope": "Everything at street level between buildings: ground surfaces, street furniture, plantings, outdoor landmarks.",
+    "coords": "local metres, +x east, +z south, y up; origin 37.42740,-122.17020 (Main Quad). x=(lon+122.17020)*88380.6, z=-(lat-37.42740)*110574",
+    "campus_grid": {
+      "rotation_deg": 15,
+      "axis_toward_quad": [-0.262, 0.965],
+      "quad_long_axis": [0.966, 0.259],
+      "note": "Olmsted's axis (Palm Drive, the Oval, Memorial Court, the Inner Quad and Memorial Church) runs about 15 deg clockwise from true north. Measured from the 120 OSM palm nodes on Palm Drive (fit line through (220,-856)) and the Inner Quad ring (w27520214, 177 x 74 m at +15 deg). The axis passes through about (110,-450) at the Oval's north end, (33,-166) at the Quad front and (-12,0) at the Inner Quad centre. Lay paths, benches, light rows and props along this grid, not along world axes, anywhere inside the historic core."
+    },
+    "confidence_legend": "high = sourced or measured from OSM; medium = sourced but partly inferred; low/est = informed estimate (marked 'est').",
+    "osm_notes": "stanford-osm.json contains NO street-furniture nodes (no benches, racks, lamps, bins or hydrants). Every prop must be procedurally placed from highway, landuse and building geometry using the rules below. Useful OSM hooks: highway=pedestrian|living_street|cycleway|footway with name=*Mall (the car-free malls); surface=*; lit=yes; landuse=grass; natural=wood (the 8 Inner Quad circles and the Arboretum); leisure=garden; natural=tree with species=Phoenix canariensis (357 nodes); building=* footprints and entrances.",
+    "sources": [
+      "https://trees.stanford.edu/ENCYC/PHOca.htm",
+      "https://trees.stanford.edu/ENCYC/QUEagr.htm",
+      "https://trees.stanford.edu/ENCYC/QUElob.htm",
+      "https://stanforddaily.com/2010/02/18/rooted-in-history/",
+      "https://en.wikipedia.org/wiki/Oval_(Stanford_University)",
+      "https://stanforddaily.com/?p=1246481",
+      "https://en.wikipedia.org/wiki/Main_Quad_(Stanford_University)",
+      "https://sah-archipedia.org/node/49214",
+      "https://en.wikipedia.org/wiki/White_Memorial_Fountain",
+      "https://news.stanford.edu/stories/2022/01/sculptor-aristides-aris-demetrios-maker-memclaw-dies-89",
+      "https://stanforddaily.com/2012/01/23/the-claw-in-perspective/",
+      "https://stanforddaily.com/2024/05/15/fountain-hopping-makes-a-splash-at-stanford/",
+      "https://stanforddaily.com/2019/04/23/a-fountain-hoppers-guide-to-stanford/",
+      "https://museum.stanford.edu/node/904",
+      "https://en.wikipedia.org/wiki/Stanford_Mausoleum",
+      "https://stanfordmag.org/contents/restored-to-glory",
+      "https://stanforddaily.com/2023/02/14/the-angel-weeps/",
+      "https://en.wikipedia.org/wiki/Papua_New_Guinea_Sculpture_Garden",
+      "https://en.wikipedia.org/wiki/Arizona_Cactus_Garden",
+      "https://en.wikipedia.org/wiki/Stanford_University_Arboretum",
+      "https://en.wikipedia.org/wiki/Stanford_Dish_(Stanford_Radio_Telescope)",
+      "https://www.sri.com/press/story/the-sri-dish-turns-65/",
+      "https://en.wikipedia.org/wiki/Frost_Amphitheater",
+      "https://news.stanford.edu/2019/01/01/stanfords-frost-amphitheater-renovation-pace/",
+      "https://en.wikipedia.org/wiki/Lake_Lagunita",
+      "https://stanforddaily.com/2023/01/10/salamanders-trout-or-drought-why-isnt-lake-lagunita-always-filled/",
+      "https://stanforddaily.com/2015/11/21/meyer-green-to-open-on-tuesday-nov-24/",
+      "https://www.hargreaves.com/?p=14876",
+      "https://en.wikipedia.org/wiki/Stanford_Stadium",
+      "https://sustainability-year-in-review.stanford.edu/2016/snapshots/pathway-lights-get-an-efficient-makeover",
+      "https://stanforddaily.com/2013/02/03/despite-500-new-bike-racks-parking-problems-persist/",
+      "https://news.stanford.edu/pr/95/950308Arc5346.html",
+      "https://transportation.stanford.edu/getting-around-stanford",
+      "https://sustainable.stanford.edu/operations/waste/waste-standards/",
+      "https://sites.google.com/stanford.edu/sep2025/stanford/safety-at-stanford",
+      "https://stanforddaily.com/2010/07/22/learning-the-campus-sign-language/",
+      "https://www.waymarking.com/waymarks/wmR0G5_Stanford_University_Stanford_California",
+      "OpenStreetMap via data/stanford-osm.json (ODbL); elevations from data/stanford-dem.json"
+    ]
+  },
+
+  "palette": {
+    "_note": "Daylight colours, simplified for flat shading. Choose the _summer variant from May to Nov (Stanford is golden 7 months a year) and _winter from Dec to Apr.",
+    "paths": {
+      "dg_tan": { "hex": "#c8a678", "edge": "#b48f60", "use": "Decomposed-granite paths: casual cut-throughs under oaks, the Arboretum, Palm Drive shoulders, the Lake Lag loop and the outer Oval fringe. Warm ochre-tan, slightly pinker than sand, with paler worn centre lines (#d4b88e).", "confidence": "medium (est hex)" },
+      "dg_tan_wet": { "hex": "#9e7f57" },
+      "concrete_walk": { "hex": "#cdc6b8", "joint": "#a9a296", "use": "Sidewalks, the Oval's concrete paths and building aprons. Warm grey-beige, with scored joints every 1.5 m (est).", "confidence": "medium" },
+      "concrete_aged": { "hex": "#bdb5a6" },
+      "asphalt_road": { "hex": "#4b4b4d", "faded": "#6a6967", "use": "Campus Drive, Palm Drive, Galvez and Jane Stanford Way. Older malls fade to #6a6967." },
+      "asphalt_mall": { "hex": "#5d5c5a", "use": "The car-free asphalt malls (Lasuen, Escondido, Lomita) and the 'Circle of Death'. Lighter and dustier than the roads, and crowded with bikes." },
+      "bike_lane_line": { "hex": "#f1efe6" },
+      "bike_lane_green": { "hex": "#3f8f5a", "use": "Green conflict-zone paint at a few road crossings (est)." },
+      "crosswalk_paint": { "hex": "#f4f2ea" },
+      "curb_concrete": { "hex": "#d6d0c3", "use": "6-inch (0.15 m) roll or vertical curbs along roads." },
+      "curb_red_no_parking": { "hex": "#b5372f", "use": "Fire lanes and bus zones." },
+      "curb_sandstone": { "hex": "#c9ad84", "use": "Low sandstone edging around the 8 Inner Quad circles and in Memorial Court (est)." }
+    },
+    "main_quad_paving": {
+      "field": "#b58466",
+      "field_variation": ["#a9775b", "#bf8f71", "#b07d60"],
+      "band": "#d9c3a1",
+      "joint": "#8f6a52",
+      "pattern": "The Inner Quad is paved wall-to-wall (Archipedia: paved except for eight circular planting beds), so it reads as a hard, sunny piazza. Field: warm red-terracotta pavers about 0.30 x 0.15 m (est) in running bond. Lighter sandstone-tan bands, 0.6 m wide (est), run under the arcade edge and along the central N-S axis from the front arch to Memorial Church, and frame a large grid aligned with the arcade piers. Bronze class plaques, about 0.35 x 0.25 m (#7a5a32, est), are set flush in the walkway around the Inner Quad perimeter. They start with the class of 1896 in front of MemChu and run roughly chronologically around the courtyard.",
+      "pattern_params": { "paver_m": [0.30, 0.15], "bond": "running", "band_width_m": 0.6, "grid_cell_m": 11.7, "plaque_m": [0.35, 0.25], "plaque_hex": "#7a5a32", "plaque_spacing_m": 3.0 },
+      "confidence": "medium. 'Red pavers' and the bricked courtyard are sourced; paver size, band layout and hexes are est."
+    },
+    "arcade_floor": { "hex": "#c9b08d", "use": "Under the Quad arcades: smooth buff concrete/sandstone-tone slabs, much darker in the shade (#9d876a)." },
+    "ground": {
+      "lawn_irrigated": { "hex": "#6e9b45", "shade": "#557d36", "highlight": "#86ad55", "use": "The Oval, Meyer Green, Memorial Court lawns, Frost terraces, dorm lawns and Levin Field." },
+      "lawn_stressed_summer": { "hex": "#8fa356" },
+      "dry_grass_gold": { "hex": "#c9a85c", "shade": "#a8884a", "highlight": "#dcc07a", "use": "Unirrigated grassland: the Lake Lag margins, foothills, Arboretum edges, the roadside verges on Campus Drive West and Junipero Serra." },
+      "dry_grass_pale": { "hex": "#d8c08a", "use": "Late-summer bleached patches." },
+      "green_winter_grass": { "hex": "#7f9e4b", "use": "The same unirrigated areas from Jan to Apr after the rains." },
+      "mulch_bark": { "hex": "#6b4a32", "use": "Shredded-bark beds under shrubs and around oaks." },
+      "mulch_gorilla_hair": { "hex": "#7c5a3e" },
+      "bare_soil_adobe": { "hex": "#8d6f50", "use": "Bare clay soil." },
+      "oak_leaf_litter": { "hex": "#8a7350", "use": "Duff under coast live oaks, left in place." },
+      "gravel_rodin": { "hex": "#cbbd9f", "use": "The Rodin Garden's gravel paths." }
+    },
+    "foothills": {
+      "summer_gold": "#c6a35a",
+      "summer_shadow": "#9e7f45",
+      "winter_green": "#7a9848",
+      "oak_dots": "#47562f",
+      "oak_dots_far": "#5d6a48",
+      "chaparral": "#5f6a43",
+      "haze_far_ridge": "#8a94a0",
+      "santa_cruz_mtn_ridge": "#5d6f7a",
+      "note": "The Dish hills read as rounded tawny-gold domes freckled with dark, round coast-live-oak clumps that thicken in the creases. Behind them sits the blue-grey wall of the Santa Cruz Mountains (Skyline), which is the horizon from almost everywhere on campus."
+    },
+    "lake_lagunita": {
+      "dry_bed": "#b49a6c",
+      "dry_bed_cracked_silt": "#a89474",
+      "dry_bed_crack_lines": "#7f6c52",
+      "dry_rim_grass": "#c9a85c",
+      "wet_water": "#6f8682",
+      "wet_water_sky_reflect": "#9fb2b8",
+      "wet_shallow_edge": "#7d7a5c",
+      "wet_rim_grass": "#7f9e4b",
+      "tule_reeds": "#7a7a46",
+      "note": "Dry most years from about June to December: a shallow golden-tan grassy basin with darker silty low spots and vernal-pool scars. When wet (Feb to May in good rain years; last really full Jan 2023) it is a shallow grey-green sheet, under 1 m deep, rimmed with bright green grass."
+    },
+    "materials": {
+      "sandstone": "#d2b48c",
+      "sandstone_shade": "#a88e68",
+      "sandstone_weathered": "#c4a77e",
+      "sandstone_rough_buff": "#d9bf93",
+      "terracotta_roof_tile": "#b4573a",
+      "terracotta_roof_shade": "#8e4430",
+      "terracotta_pot": "#b8643f",
+      "stucco_cream": "#e7d8bb",
+      "bronze_patina_dark": "#4a3f2e",
+      "bronze_patina_green": "#5f7d62",
+      "cardinal_red": "#8c1515",
+      "stanford_black": "#2e2d29",
+      "galvanized_steel": "#a6a9a8",
+      "dark_bronze_metal": "#3b342c",
+      "copper_verdigris": "#6f9a86"
+    },
+    "water": {
+      "fountain_pool": "#5f93a0",
+      "fountain_foam": "#e9f1f2",
+      "claw_dyed_red_big_game": "#b0302a"
+    },
+    "sky_light": {
+      "summer_sky": "#9cc3e4",
+      "sky_horizon_haze": "#d6dde0",
+      "fog_bank_over_skyline": "#e8eaea",
+      "sun_tint": "#fff2d6",
+      "shadow_tint": "#5a6a8a",
+      "note": "Hard, dry Mediterranean light. Shadows under the arcades and oaks are crisp and cool-blue against bright warm sandstone and gold grass."
+    }
+  },
+
+  "props": {
+    "_note": "Geometry uses primitives: cyl = cylinder(radius, height), box = [w, h, d], cone, sphere, torus. All sizes are in metres. 'est' = estimate. Props attach to OSM ways using the 'placement' rules. Outside the historic core, align with the nearest way's tangent; inside it, use the campus grid.",
+
+    "lamp_post_lantern": {
+      "name": "Stanford pathway lantern (the ~2,000 'lantern-style post-top fixtures')",
+      "description": "The campus signature. A slim dark pole topped by a four-sided, slightly tapered lantern with frosted glass and a flared pyramidal 'hat' cap (refitted in 2016). It lines every mall, footway and courtyard edge, and glows warm white at night.",
+      "geometry": [
+        { "part": "base", "prim": "cyl", "r": 0.16, "h": 0.45, "color": "#2f2b26" },
+        { "part": "pole", "prim": "cyl", "r": 0.06, "h": 3.3, "y0": 0.45, "taper_top_r": 0.05, "color": "#2f2b26" },
+        { "part": "collar", "prim": "cyl", "r": 0.10, "h": 0.12, "y0": 3.75, "color": "#2f2b26" },
+        { "part": "lantern_glass", "prim": "box_tapered", "w_bottom": 0.26, "w_top": 0.36, "h": 0.55, "y0": 3.87, "color": "#f3ead2", "emissive_night": "#ffd9a0" },
+        { "part": "lantern_frame", "prim": "edges_of_glass", "thickness": 0.025, "color": "#2f2b26" },
+        { "part": "hat", "prim": "pyramid", "w": 0.48, "h": 0.22, "y0": 4.42, "color": "#2f2b26" },
+        { "part": "finial", "prim": "sphere", "r": 0.04, "y0": 4.66, "color": "#2f2b26" }
+      ],
+      "total_height_m": 4.7,
+      "spacing_m": 20,
+      "spacing_range_m": [15, 25],
+      "placement": "Along highway=pedestrian|living_street|footway|cycleway inside the campus core, especially where lit=yes (198 ways). Offset 0.8 m from the edge, on alternating sides on paths 6 m wide or more and on one side on narrower ones. Also around the outer Quad perimeter, in Memorial Court, around the Oval (both loops of the Palm Drive service road) and at White Plaza. Not along Palm Drive proper, Campus Drive or Junipero Serra (those use roadway cobra-heads). Not in the Arboretum, the Dish hills or Lake Lag (dark).",
+      "confidence": "medium. 'Lantern-style post-top', the 2,000+ count, frosted glass and 'hats' are sourced (Stanford Sustainability 2016). Exact pole profile, height and colour are est (dark bronze/black)."
+    },
+    "lamp_post_roadway": {
+      "name": "Roadway light (Campus Drive, Palm Drive, Galvez, El Camino edge)",
+      "geometry": [
+        { "part": "pole", "prim": "cyl", "r": 0.10, "h": 8.5, "taper_top_r": 0.07, "color": "#3b342c" },
+        { "part": "arm", "prim": "box", "size": [1.8, 0.08, 0.08], "y0": 8.3, "color": "#3b342c" },
+        { "part": "head", "prim": "box", "size": [0.65, 0.14, 0.32], "y0": 8.25, "x0": 1.6, "color": "#3b342c", "emissive_night": "#fff1d8" }
+      ],
+      "spacing_m": 40,
+      "placement": "highway=secondary|tertiary|unclassified. One side of the road, behind the curb by 1 m. Palm Drive: light poles sit in the line of palms, every 3rd palm gap (est).",
+      "confidence": "low/est"
+    },
+    "arcade_pendant_lantern": {
+      "name": "Main Quad arcade pendant lantern",
+      "geometry": [
+        { "part": "chain", "prim": "cyl", "r": 0.012, "h": 0.8, "color": "#26231f" },
+        { "part": "lantern", "prim": "box_tapered", "w_bottom": 0.28, "w_top": 0.38, "h": 0.6, "color": "#efe2c2", "frame": "#26231f", "emissive_night": "#ffcf8a" },
+        { "part": "cap", "prim": "pyramid", "w": 0.44, "h": 0.18, "color": "#26231f" }
+      ],
+      "spacing_m": "one per arcade bay (about 4.6 m), hung on the bay centreline about 3.2 m above the floor",
+      "placement": "Under every arcade of the Main Quad (Inner Quad, Memorial Court, outer arcades).",
+      "confidence": "low/est (form inferred to match the pathway lantern family)"
+    },
+
+    "bike_rack_lightning_bolt": {
+      "name": "Campus-standard 'lightning bolt' rack (Main Quad and most academic areas)",
+      "description": "Rows of galvanized steel tube hoops with a kinked, zig-zag ('lightning bolt') profile, set on two ground rails so a front wheel and frame can both be locked. Bikes park nose-in from alternating sides.",
+      "geometry": [
+        { "part": "rail", "prim": "box", "size": ["L", 0.05, 0.08], "z_offsets": [-0.25, 0.25], "color": "#a6a9a8" },
+        { "part": "bolt_element", "prim": "polyline_tube", "r": 0.03, "points_xy": [[0, 0], [0, 0.55], [0.18, 0.62], [0.18, 0.85], [0.42, 0.85], [0.42, 0]], "repeat_every_m": 0.75, "color": "#a6a9a8" }
+      ],
+      "row_length_m": [6, 30],
+      "capacity": "2 bikes per element",
+      "placement": "Clusters of parallel rows (rows 2.0 m apart, est) on hard pads (concrete #cdc6b8) beside building entrances. Within 25 m of each academic building entrance; pads are sized 1 row per ~1,500 m2 of building footprint (est).",
+      "confidence": "medium. The 'lightning bolt' name and its Main Quad use are sourced (Stanford Daily 2013); exact profile is est."
+    },
+    "bike_rack_inverted_u": {
+      "name": "Older inverted-U racks on rails (Green Library style, 1990s)",
+      "geometry": [
+        { "part": "hoop", "prim": "torus_half_plus_legs", "width": 0.6, "height": 0.85, "tube_r": 0.03, "repeat_every_m": 0.9, "color": "#8f9392" },
+        { "part": "rail", "prim": "box", "size": ["L", 0.05, 0.08], "color": "#8f9392" }
+      ],
+      "placement": "Older housing areas (Roble, Lagunita, Wilbur, Stern, Escondido Village) and Green Library. Student Housing manages its own racks.",
+      "confidence": "medium (1995 Stanford News)"
+    },
+    "parked_bike": {
+      "name": "Parked bicycle (the single most 'Stanford' prop)",
+      "geometry": [
+        { "part": "wheels", "prim": "torus", "R": 0.34, "r": 0.025, "count": 2, "wheelbase": 1.05, "color": "#1d1d1d" },
+        { "part": "frame", "prim": "tube_triangle", "r": 0.02, "points": "seat tube 0.55 tall, top tube 0.55 long, down tube to crank", "color_choices": ["#2b2b2b", "#e9e7e1", "#8c1515", "#2f5d8c", "#6f7a72", "#c8c3b5", "#3b5f3f", "#b8862f"] },
+        { "part": "handlebar", "prim": "box", "size": [0.05, 0.05, 0.55], "y0": 1.0, "color": "#1d1d1d" },
+        { "part": "saddle", "prim": "box", "size": [0.25, 0.05, 0.12], "y0": 0.92, "color": "#1d1d1d" },
+        { "part": "basket_optional", "prim": "box", "size": [0.35, 0.25, 0.3], "chance": 0.15, "color": "#3a3a3a" },
+        { "part": "u_lock", "prim": "torus_half", "R": 0.1, "r": 0.012, "color": "#d8b42a" }
+      ],
+      "fill_ratio": { "main_quad_and_engineering_weekday": 0.85, "green_library": 0.9, "white_plaza_tresidder": 0.8, "dorms_night": 0.9, "summer_or_weekend": 0.35 },
+      "colour_note": "Mostly black, grey, white and dull road/hybrid frames, with occasional cardinal and teal. Commuter cruisers have baskets. Add 1 in 25 abandoned bikes with a flat tyre and a red tag.",
+      "big_rack_zones": [
+        { "zone": "Main Quad perimeter: outside the 4 outer gates and along the Quad's outer east and west faces", "x": [-180, 170], "z": [-175, 145], "rows": "very large banks, 200+ bikes each corner (est)", "source": "Stanford Daily 2013 lists the Main Quad as the highest bike density" },
+        { "zone": "Science & Engineering Quad: Huang, Y2E2, Packard, Gates, Spilker, Shriram", "centre": [-360, -150], "rows": "the densest racks on campus; long banks along Via Ortega and Lomita Mall and between Huang and Packard", "source": "Stanford Daily 2013" },
+        { "zone": "Clark Center and Beckman (bio-med, west of Via Ortega)", "centre": [-560, -300], "source": "Stanford Daily 2013" },
+        { "zone": "Green Library (Bing Wing west entrance and the East Wing facing Meyer Green)", "centre": [215, 60], "source": "1995 Stanford News (inverted-U racks at Green)" },
+        { "zone": "White Plaza, Tresidder Union, the Bookstore and Old Union", "centre": [40, 290], "rows": "a ring of racks around the plaza edges", "confidence": "est" },
+        { "zone": "Lathrop Library (old GSB) and Littlefield, plus Knight Management Center (expanded capacity)", "centre": [240, -230] },
+        { "zone": "Arrillaga Family Dining Commons and the dorm clusters (Wilbur, Stern, Florence Moore, Lagunita, Roble)", "rule": "Every building=dormitory gets a rack pad of 1 bike per resident (est 50-300)" },
+        { "zone": "Meyer Green edges, Law School (Crown Quad) and the d.school on Panama Mall", "centre": [250, 230] }
+      ],
+      "confidence": "high for zones (sourced), medium for counts"
+    },
+    "bike_repair_stand": {
+      "geometry": [
+        { "part": "post", "prim": "cyl", "r": 0.05, "h": 1.45, "color": "#8c1515" },
+        { "part": "hanger_arms", "prim": "box", "size": [0.4, 0.05, 0.05], "y0": 1.4, "color": "#8c1515" },
+        { "part": "pump", "prim": "cyl", "r": 0.06, "h": 0.9, "x0": 0.5, "color": "#2e2d29" }
+      ],
+      "count": 12,
+      "placement": "One at each of the 12 biggest rack zones above (12 free stands per Stanford Transportation).",
+      "confidence": "count high; colour est"
+    },
+    "bench_wood_memorial": {
+      "name": "Wood-slat bench with dark metal ends (often with a small memorial plaque)",
+      "geometry": [
+        { "part": "seat", "prim": "box", "size": [1.8, 0.06, 0.45], "y0": 0.44, "color": "#9a7552", "slats": 4 },
+        { "part": "back", "prim": "box", "size": [1.8, 0.4, 0.05], "y0": 0.55, "tilt_deg": 12, "color": "#9a7552", "slats": 3 },
+        { "part": "end_frames", "prim": "box", "size": [0.06, 0.8, 0.6], "count": 2, "color": "#2f2b26" },
+        { "part": "plaque", "prim": "box", "size": [0.18, 0.06, 0.005], "color": "#a8864a" }
+      ],
+      "spacing_m": 30,
+      "placement": "Facing inward around the Oval rim path, Meyer Green, Memorial Court lawns, the Main Quad outer lawns, the Lake Lag loop at viewpoints, Dish trail rest points and in front of dorms. Back to the planting and facing the open space or the view.",
+      "confidence": "low/est"
+    },
+    "bench_curved_concrete_claw": {
+      "name": "Curved concrete benches ringing the Claw pool",
+      "geometry": [ { "prim": "arc_box", "inner_r": 8.2, "outer_r": 8.8, "h": 0.45, "arc_deg": 60, "count": 4, "color": "#cfc8bb" } ],
+      "placement": "Four arcs concentric with the Claw pool, centred at (72, 269), with gaps on the 4 desire lines.",
+      "confidence": "high for 4 curved cement benches (Wikipedia); radius est"
+    },
+    "seat_wall_circle_curb": {
+      "name": "Inner Quad circle curbs used as seats",
+      "geometry": [ { "prim": "ring", "outer_r": 8.9, "width": 0.45, "h": 0.45, "color": "#c9ad84" } ],
+      "placement": "Ring each of the 8 Inner Quad circles (see outdoor_landmarks.main_quad_inner_courtyard).",
+      "confidence": "raised circles sourced; curb h est"
+    },
+    "cafe_table_set": {
+      "geometry": [
+        { "part": "table", "prim": "cyl", "r": 0.4, "h": 0.04, "y0": 0.74, "color": "#2e2d29" },
+        { "part": "stem", "prim": "cyl", "r": 0.03, "h": 0.74, "color": "#2e2d29" },
+        { "part": "chairs", "prim": "box", "size": [0.42, 0.85, 0.42], "count": 4, "color": "#2e2d29" },
+        { "part": "umbrella_optional", "prim": "cone", "r": 1.2, "h": 0.5, "y0": 2.2, "color": "#8c1515", "chance": 0.4 }
+      ],
+      "placement": "Coupa patio at Green Library (Bing Wing, near the Red Hoop fountain), Tresidder patio at White Plaza and CoHo (Old Union). Also outdoor dining at Arrillaga and Y2E2 cafe. Clusters of 8-20.",
+      "confidence": "est"
+    },
+    "trash_recycling_station": {
+      "name": "Three-stream waste station (landfill / recycling / compost)",
+      "description": "Stanford colour-codes every stream: blue = recycling, green = compost, black = landfill.",
+      "geometry": [
+        { "part": "bin_landfill", "prim": "box", "size": [0.55, 1.0, 0.55], "color": "#2e2d29", "lid": "#2e2d29" },
+        { "part": "bin_recycling", "prim": "box", "size": [0.55, 1.0, 0.55], "color": "#2e2d29", "lid": "#2f62a8" },
+        { "part": "bin_compost", "prim": "box", "size": [0.55, 1.0, 0.55], "color": "#2e2d29", "lid": "#3f8a45" },
+        { "part": "lid_band_or_sign", "prim": "box", "size": [0.5, 0.15, 0.01], "y0": 0.8, "colors_by_stream": ["#2e2d29", "#2f62a8", "#3f8a45"] }
+      ],
+      "spacing_m": 60,
+      "placement": "At every mall intersection, at building entrances (one station per entrance cluster), next to bench groups and at the Claw/White Plaza (4 stations). On outdoor rack pads, use landfill + recycling only.",
+      "confidence": "colour coding sourced; body shape and colour est"
+    },
+    "bollard_removable": {
+      "name": "Mall-entry bollard (keeps cars off the car-free malls)",
+      "geometry": [
+        { "part": "post", "prim": "cyl", "r": 0.11, "h": 0.95, "color": "#2f2b26" },
+        { "part": "reflective_band", "prim": "cyl", "r": 0.112, "h": 0.06, "y0": 0.78, "color": "#e9e5d6" },
+        { "part": "cap", "prim": "sphere_half", "r": 0.11, "y0": 0.95, "color": "#2f2b26" }
+      ],
+      "spacing_m": 1.6,
+      "placement": "Lines of 3-7 across a mall where it meets a road: every node where highway=pedestrian|living_street|cycleway with motor_vehicle=private|no meets highway=tertiary|unclassified|residential|service. For example, Lasuen Mall at Jane Stanford Way, Escondido Mall at Panama, and Lomita Mall at Via Ortega. Leave a 1.8 m bike gap at the centre.",
+      "confidence": "est"
+    },
+    "bollard_light": {
+      "geometry": [ { "prim": "cyl", "r": 0.1, "h": 0.9, "color": "#3b342c", "top_band_emissive_night": "#ffd9a0" } ],
+      "spacing_m": 8,
+      "placement": "Edges of newer courtyards: SEQ, Y2E2, Huang and the Bing/Anderson arts district.",
+      "confidence": "est"
+    },
+    "wayfinding_sign": {
+      "name": "Pedestrian directional sign / campus map pylon",
+      "geometry": [
+        { "part": "pylon", "prim": "box", "size": [0.75, 2.2, 0.12], "color": "#2e2d29" },
+        { "part": "header_band", "prim": "box", "size": [0.75, 0.18, 0.125], "y0": 2.02, "color": "#8c1515" },
+        { "part": "map_panel", "prim": "box", "size": [0.62, 0.8, 0.005], "y0": 0.95, "color": "#e8e2d4", "variant": "map pylon only" },
+        { "part": "text_lines", "prim": "decal", "color": "#ffffff", "lines": 4 }
+      ],
+      "spacing_m": "at decision points only; sparse (the 2010 Stanford Daily calls signage sparse)",
+      "placement": "At major path forks: the Oval north end, Jane Stanford Way at Lasuen, the Circle of Death, White Plaza, the Tresidder bus stop, the Visitor Center, the parking-structure exits and the Campus Drive entries. Parking-direction signs are green (sourced).",
+      "parking_sign_color": "#2f6b3a",
+      "confidence": "low/est for pedestrian pylon colours. Green parking signs and sparse signage are sourced."
+    },
+    "building_id_sign": {
+      "geometry": [ { "prim": "box", "size": [1.6, 0.7, 0.2], "color": "#2e2d29", "text": "#ffffff", "on_plinth": { "size": [1.7, 0.25, 0.3], "color": "#cdc6b8" } } ],
+      "placement": "One per named building, 3-6 m in front of the main entrance, parallel to the facade.",
+      "confidence": "est"
+    },
+    "emergency_blue_light_tower": {
+      "name": "Blue emergency phone tower",
+      "description": "A bright-blue square column. Pressing its red call button dials 911 and starts a blue strobe on top.",
+      "geometry": [
+        { "part": "column", "prim": "box", "size": [0.32, 2.75, 0.32], "color": "#1f5fbf" },
+        { "part": "face_panel", "prim": "box", "size": [0.26, 0.5, 0.02], "y0": 1.1, "color": "#2e2d29" },
+        { "part": "red_button", "prim": "cyl", "r": 0.05, "h": 0.03, "y0": 1.35, "color": "#d0282c" },
+        { "part": "label_EMERGENCY", "prim": "decal_vertical", "color": "#ffffff" },
+        { "part": "blue_strobe", "prim": "cyl", "r": 0.11, "h": 0.22, "y0": 2.75, "color": "#7fb2ff", "emissive_always": "#3d7dff" }
+      ],
+      "spacing_m": 250,
+      "placement": "Major paths and parking lots: every parking structure entrance, along the Lake Lag loop, Escondido and Lasuen Malls, the Campus Drive bike paths and dorm cluster entrances. Spread at least 150 m apart; aim for about 1 per 6 ha of core campus (est).",
+      "confidence": "existence, blue colour, red button and blue strobe are sourced (Stanford safety page). Dimensions and count est."
+    },
+    "fire_hydrant": {
+      "geometry": [
+        { "part": "barrel", "prim": "cyl", "r": 0.12, "h": 0.65, "color": "#e3b51e" },
+        { "part": "bonnet", "prim": "sphere_half", "r": 0.13, "y0": 0.65, "color": "#e3b51e" },
+        { "part": "nozzles", "prim": "cyl", "r": 0.06, "h": 0.15, "count": 3, "y0": 0.45, "color": "#e3b51e" },
+        { "part": "flange", "prim": "cyl", "r": 0.17, "h": 0.05, "color": "#e3b51e" },
+        { "part": "blue_reflector_in_road", "prim": "box", "size": [0.1, 0.02, 0.1], "color": "#2f62a8" }
+      ],
+      "spacing_m": 100,
+      "placement": "Wet-barrel (California) style. Behind the curb on every road, 0.6 m from the curb face, plus one within 15 m of each large building corner on fire lanes. Paint the adjacent curb red (#b5372f) for 4.5 m each way.",
+      "confidence": "low/est: hydrant colour not verified (local Palo Alto practice suggests yellow bodies)."
+    },
+    "entrance_sign_stanford_university": {
+      "name": "'Stanford University' entrance sign",
+      "description": "A low, horizontal monument: a rough-faced buff sandstone wall or block with 'STANFORD UNIVERSITY' in raised or incised capital letters, set in a planted bed of low shrubs and grasses. At Palm Drive the true historic gate is a pair of heavy sandstone piers with round-headed arches and small open arcades either side (the 1906 earthquake took the original gates).",
+      "geometry": [
+        { "part": "wall", "prim": "box", "size": [5.5, 1.3, 0.6], "color": "#d2b48c", "cap": { "size": [5.7, 0.12, 0.7], "color": "#c4a77e" } },
+        { "part": "letters", "prim": "decal_relief", "text": "STANFORD UNIVERSITY", "letter_h": 0.28, "color": "#8c1515" },
+        { "part": "bed", "prim": "ellipse_flat", "r": [4.5, 1.6], "color": "#6b4a32", "shrubs": { "prim": "sphere", "r": 0.35, "count": 10, "color": "#55703a" } }
+      ],
+      "palm_drive_gate_piers": {
+        "geometry": [
+          { "part": "pier", "prim": "box", "size": [2.2, 4.5, 2.2], "color": "#d2b48c", "count": 2, "gap_m": 26 },
+          { "part": "side_arcade", "prim": "box_with_arches", "size": [5.0, 3.0, 1.2], "arches": 2, "color": "#d2b48c", "count": 2 }
+        ],
+        "position": { "x": 360, "z": -1385, "note": "est: Palm Drive just south-west of El Camino Real / Arboretum Rd. Axis-aligned with Palm Drive." },
+        "confidence": "low-medium (Waymarking describes sandstone piers with round-headed arches; dimensions est)"
+      },
+      "placements": [
+        { "where": "Palm Drive at El Camino Real / Arboretum Rd (the main gate)", "x": 355, "z": -1370 },
+        { "where": "Campus Drive West at Junipero Serra Blvd", "rule": "the node where Campus Drive West meets the westernmost highway=primary|secondary" },
+        { "where": "Campus Drive East at Junipero Serra Blvd", "rule": "same" },
+        { "where": "Galvez Street at El Camino Real", "x": 870, "z": -1080 },
+        { "where": "Stanford Avenue at Escondido Rd / Bowdoin (south-east)", "x": 1200, "z": 1000, "confidence": "low" }
+      ],
+      "confidence": "low/est"
+    },
+    "planter_box": {
+      "variants": [
+        { "name": "Cylindrical precast concrete planter", "geometry": [ { "prim": "cyl", "r": 0.7, "h": 0.75, "color": "#cdc6b8" }, { "prim": "sphere_cluster", "r": 0.5, "h": 0.6, "color": "#5f7d3c" } ], "placement": "White Plaza edges, Tresidder patio and the Old Union courtyard. Groups of 3-6, also used as soft bollards at mall mouths." },
+        { "name": "Terracotta urn / pot", "geometry": [ { "prim": "cyl_bulged", "r": 0.45, "h": 0.8, "color": "#b8643f" }, { "prim": "sphere", "r": 0.45, "color": "#6f8a4a" } ], "placement": "Flanking the doors of the Quad and MemChu terrace; pairs." },
+        { "name": "Raised square sandstone-faced bed", "geometry": [ { "prim": "box", "size": [3.0, 0.5, 3.0], "color": "#d2b48c" } ], "placement": "Memorial Court and the Bing/Anderson arts plaza." }
+      ],
+      "confidence": "est"
+    },
+    "drinking_fountain": {
+      "geometry": [ { "prim": "box", "size": [0.45, 0.95, 0.45], "color": "#c4a77e" }, { "prim": "cyl", "r": 0.18, "h": 0.12, "y0": 0.95, "color": "#a6a9a8" } ],
+      "placement": "Main Quad (sandstone class-memorial fountains, e.g. 'Class of 1923'), Oval edge and Meyer Green.",
+      "confidence": "existence sourced (Siegel); form est"
+    },
+    "tabling_furniture_white_plaza": {
+      "geometry": [ { "prim": "box", "size": [1.8, 0.75, 0.75], "color": "#e7e3d8" }, { "prim": "poster_board", "size": [0.9, 0.6], "colors": ["#8c1515", "#f2c14e", "#2f62a8", "#3f8a45", "#ffffff"] } ],
+      "placement": "Lines of 6-15 folding tables along the north and south edges of White Plaza on weekdays (student-group tabling, 'Activities Fair').",
+      "confidence": "est (well-known campus practice)"
+    },
+    "marguerite_bus_stop": {
+      "geometry": [ { "prim": "box", "size": [3.5, 2.6, 1.5], "color": "#2e2d29", "roof": "#8c1515" }, { "prim": "sign_pole", "h": 3.0, "plate": [0.45, 0.45], "color": "#8c1515" } ],
+      "placement": "Free Marguerite shuttle stops: Tresidder (Lagunita Dr at Santa Teresa), the Oval/Palm Drive, the Main Quad/Jane Stanford Way and the Medical Center. Buses are white with cardinal trim.",
+      "confidence": "low/est"
+    }
+  },
+
+  "plantings": {
+    "palm_drive": {
+      "species": "Phoenix canariensis (Canary Island date palm). About 10 outliers may be hybrids with P. rupicola. Historically alternated with California fan palms (Washingtonia filifera), which were removed from sections in the 1920s.",
+      "count": "166 on Palm Drive proper, 194 including the outlying segments (trees.stanford.edu). OSM has 120 nodes on the Drive.",
+      "layout": "Two single rows, one each side of the road, each about 9 m from the centreline (rows ~18 m apart). The rows are tight to the road edge, with DG/dry-grass shoulders and bike lanes behind. Along-row spacing measured from OSM: median 12.3 m (p10 10.9, p90 13.0). The rows run from El Camino Real (z ≈ -1430) to the Oval (z ≈ -450), where they split to encircle the Oval.",
+      "axis": "Fit line through (220,-856); direction (0.262,-0.965) pointing toward El Camino. Use the OSM palm nodes directly when present.",
+      "palm_geometry": {
+        "trunk": { "prim": "cyl", "r_base": 0.55, "r_top": 0.45, "h_range": [9, 16], "h_typical": 13, "color": "#7b6a55", "texture_hint": "diamond leaf-base pattern; slight flare at the base (r 0.7)" },
+        "crown_pineapple_knob": { "prim": "sphere", "r": 0.75, "y_at": "trunk top", "color": "#8a7a52" },
+        "fronds": { "prim": "arched_blade", "count": 40, "length": 5.0, "width": 0.9, "droop_deg": 30, "color": "#4f6b3a", "lower_dead_skirt": "#9d8a5e" },
+        "overall_height_m": [15, 20],
+        "crown_spread_m": 9
+      },
+      "notes": "The tallest, most majestic palms are in the older outlying segments. Gaps from removals persist for years, so leave 3-5% of slots empty or replanted with shorter palms (h 5-7 m). Below the palms: dry gold grass in summer, green in winter. The bases are not mulched rings.",
+      "confidence": "high for species, count and spacing; medium for heights (species range 50-60 ft / 15-18 m)"
+    },
+    "oval": {
+      "lawn": "A sunken, irrigated lawn of 18,200 m2. OSM gives an ellipse of about 102 x 213 m with its long axis on the Palm Drive axis, centred at (75,-303). Sunk about 0.6-1.0 m below the surrounding paths (est), with gentle grass banks. Always the greenest thing on campus.",
+      "perimeter": "The Palm Drive one-way service loop runs around both sides, lined with Canary palms. 14 palm nodes are in the Oval area. Windmill palms (Trachycarpus) originally lined it.",
+      "paths": "Two straight concrete paths run the long way through the Oval, about 28 m apart (OSM 24772498 and 288808022 at x ≈ 49 and 77), plus short cross-connectors near the middle.",
+      "ears": "The 'ears' are the tree-planted corners at the Oval's ends. They are naturalized, with coastal native wildflowers seeded under the trees and reseeded yearly. Use clumped oaks and palms over wildflower meadow (#a7a65a with dots of #e2a33a and #7b6fb3).",
+      "red_S": "See outdoor_landmarks.oval_red_S.",
+      "confidence": "high"
+    },
+    "main_quad_eight_circles": {
+      "description": "Eight large raised planting circles in the paved Inner Quad (Archipedia, Wikipedia), mapped in OSM as natural=wood. They form 4 columns of 2 along the courtyard's long axis. Each is ringed by a low sandstone seat-curb and filled with a dense shrub and groundcover mound. Over that rise 1-2 tall Canary Island date palms that survive from the early plantings, plus small trees.",
+      "centres_xz": [[-67, -42], [-74, -12], [-23, -29], [-31, 0], [21, -18], [13, 10], [63, -6], [57, 22]],
+      "osm_ways": [30775532, 30775534, 30775535, 30775536, 30775539, 30775540, 30775541, 30775542],
+      "diameter_m": 17.5,
+      "palms_per_circle": "OSM palm nodes: 2, 2, 1, 2, 2, 1, 1, 3. Place them at the OSM node positions; heights 14-20 m (some date from the 1890s).",
+      "fill": [
+        { "layer": "groundcover", "prim": "disc", "r": 8.3, "h": 0.2, "color": "#5d7a3a" },
+        { "layer": "shrub_mound", "prim": "sphere_cluster", "count": 12, "r_range": [0.6, 1.4], "colors": ["#4f6b35", "#6a8540", "#7d8f4a"] },
+        { "layer": "accent_trees", "prim": "sphere_on_cyl", "count": 2, "crown_r": 2.5, "h": 6, "color": "#5b7a3c", "note": "est: small flowering trees / citrus-like evergreens" },
+        { "layer": "agave_or_cycad_accents", "prim": "spiky_rosette", "count": 3, "r": 0.8, "color": "#7f9a7a", "note": "est" }
+      ],
+      "confidence": "high for positions and size; low for the species mix (the 1984-85 planting plan is in Special Collections; no current list is online)"
+    },
+    "coast_live_oak": {
+      "species": "Quercus agrifolia: 'by far [Stanford's] most abundant tree; chances are one is in sight'",
+      "geometry": {
+        "trunk": { "prim": "cyl", "r": 0.35, "h": 2.5, "lean_deg": [0, 25], "multi_trunk_chance": 0.35, "color": "#5a5248" },
+        "crown": { "prim": "squashed_sphere_cluster", "spread_m": [10, 22], "height_m": [8, 15], "flat_bottom_y": 2.2, "colors": ["#3f5230", "#4a5e36", "#55693c"], "note": "Dense, dark, evergreen dome, wider than tall and often lopsided. Its low limbs dip to the ground on the outside." }
+      },
+      "sizes": { "young": { "h": 6, "spread": 6 }, "mature": { "h": 12, "spread": 16 }, "heritage": { "h": 20, "spread": 30, "example": "The Mausoleum oak was about 21 m tall with a 36 m canopy and a 1.4 m trunk (removed 1993)." } },
+      "where": "Everywhere in the core between buildings: the Oval ears, Memorial Court corners, around Meyer Green (5 transplanted), Escondido Mall, the Lagunita Court front, Governor's Corner (massive), the Pioneer Oak (Jane Stanford Way at Lasuen Mall), the Arboretum understorey, the Lake Lag rim and the foothills as dark clumps. OSM natural=tree with leaf_type=broadleaved and no species in the core: default to coast live oak (70%). Underneath: oak leaf litter or mulch, never lawn (summer irrigation kills them).",
+      "confidence": "high (sizes from trees.stanford.edu examples, typical sizes est)"
+    },
+    "valley_oak": {
+      "species": "Quercus lobata, deciduous (bare from about Dec to Mar; draped with mistletoe clumps when bare)",
+      "geometry": {
+        "trunk": { "prim": "cyl", "r": 0.6, "h": 4, "color": "#6b6258", "bark": "deeply furrowed, checkered" },
+        "crown": { "prim": "broad_dome_with_weeping_edges", "spread_m": [18, 30], "height_m": [18, 28], "colors_summer": ["#5d7a3e", "#6b8645"], "color_autumn": "#a08a4a", "winter": "bare grey limbs, #7a7066" }
+      },
+      "where": "Fewer and grander than live oaks. North of the Bookstore (most conspicuous: place at about (130, 225)), Escondido Village (Olmsted Rd), Lyman Commons, Santa Teresa Ln / Arboles Ave, Hanna House grove, and scattered singly in the dry grassland near Lake Lag and the foothills, where they stand as lone giants over gold grass. The OSM tree named 'Big Oak' at (458,-381) gets h 22, spread 28.",
+      "confidence": "medium (locations sourced, sizes est)"
+    },
+    "eucalyptus_groves": {
+      "species": "Mainly Eucalyptus globulus (blue gum), plus E. camaldulensis and others. The Arboretum once had 100+ eucalypt species, now 51.",
+      "geometry": {
+        "trunk": { "prim": "cyl", "r": 0.5, "h": "60% of total", "color": "#cfc6b3", "peel_strips": "#9b7f5f", "note": "Pale, smooth, peeling bark with tan strips; trunks lean slightly." },
+        "crown": { "prim": "tall_loose_cluster", "height_m": [30, 50], "spread_m": [12, 20], "colors": ["#6f7f68", "#7f8c74", "#5d6b58"], "note": "Blue-grey-olive, ragged, see-through, hanging." },
+        "ground": "Thick litter of bark strips and sickle leaves (#9a8466), with little understorey."
+      },
+      "where": "The Arboretum (largest), the stadium perimeter (Stanford Stadium's tailgating groves, the bowl ringed by eucalyptus), along El Camino Real and Arboretum Road, Campus Drive at Junipero Serra, and windbreaks on the west campus and at the golf course. Use natural=wood polygons outside the core and the OSM 'Stanford Arboretum' polygon (109150505).",
+      "smell_sound": "Medicinal menthol smell; dry rattling leaves; bark crunch underfoot.",
+      "confidence": "medium-high"
+    },
+    "arboretum": {
+      "osm": "natural=wood 'Stanford Arboretum' w109150505, x -230..850, z -1768..-506 (wraps the Palm Drive approach)",
+      "composition": "Coast live oak is the most common, then valley, blue and black oaks. Eucalyptus is the most prominent collection. Blue gums and Monterey cypress (1914 report) and specimen trees: Atlas cedar, deodar cedar, Torrey pine, California sycamore, Canary palms and Washingtonia. Mix 35% eucalyptus, 40% oaks, 10% cypress/cedar/pine, 15% other (est).",
+      "ground": "Unirrigated dry grass (gold in summer, green in winter) and duff. DG and dirt trails. No lawn and no curbs.",
+      "density": "Open savanna in places (1 tree per 150 m2), dense groves elsewhere (1 per 40 m2) (est)",
+      "contains": ["Stanford Mausoleum", "Angel of Grief", "Arizona Cactus Garden"],
+      "confidence": "high (composition), est (mix ratios)"
+    },
+    "olive_trees": {
+      "species": "Olea europaea",
+      "geometry": { "trunk": { "prim": "cyl", "r": 0.25, "h": 1.8, "gnarled": true, "color": "#6e6658" }, "crown": { "prim": "sphere_cluster", "spread_m": [5, 8], "height_m": [5, 8], "color": "#8a9878", "underside": "#a9b3a0", "note": "silvery grey-green" } },
+      "where": "Formal courtyards and newer quads in rows or groves: the Science & Engineering Quad, around the Bing/Anderson arts district and in lines along building fronts in the Clark/medical area. Planted over DG or granite fines rather than lawn. Older ones from the early estate are in the Quad's outer courtyards (est).",
+      "confidence": "low/est: the location list is unverified (trees.stanford.edu olive page returned 404)"
+    },
+    "arizona_cactus_garden": {
+      "osm": "leisure=garden 'Arizona Garden' w525728184, centre (-86,-933), about 76 x 60 m",
+      "description": "17,000 sq ft (0.39 acre). About 500 cacti and succulents in 58 beds, laid out 1880-83 by Rudolph Ulrich. Formal geometric beds (circles, crescents, ovals) edged with low stones and separated by tan DG/gravel walks. The Western Hemisphere half has cacti; the Eastern Hemisphere half has aloes and jades.",
+      "plants": [
+        { "type": "golden barrel cactus", "prim": "sphere", "r": 0.35, "color": "#9aa04a", "spines": "#e1c56b" },
+        { "type": "century plant / agave", "prim": "spiky_rosette", "r": 1.5, "h": 1.4, "color": "#8aa49a" },
+        { "type": "Yucca filifera (in OSM)", "prim": "branched_trunk_with_rosettes", "h": 6, "color": "#6f8a5a" },
+        { "type": "cholla / prickly pear", "prim": "jointed_pads", "h": 1.8, "color": "#7f9a5a" },
+        { "type": "aloe", "prim": "spiky_rosette", "r": 0.6, "color": "#7d9a6e", "flower_spikes": "#e0603a" },
+        { "type": "ponytail palm", "prim": "bulb_trunk_with_mop", "h": 3, "color": "#6f7f4a" },
+        { "type": "Italian cypress", "prim": "tall_cone", "h": 12, "r": 1.2, "color": "#3f5232" },
+        { "type": "boojum", "prim": "tapering_column", "h": 4, "color": "#8a8a6a" }
+      ],
+      "ground": "Tan DG (#c8a678) and pale gravel (#d4c8ad) between beds. Beds are raised 0.2 m and mounded.",
+      "confidence": "high (counts and species), est (bed shapes)"
+    },
+    "escondido_mall": {
+      "osm": "highway=pedestrian|cycleway name=Escondido Mall, running about east-west from (-199,69) to (404,236), past the Circle of Death",
+      "description": "A broad car-free asphalt mall about 8-10 m wide (est), lined by mature oaks and London plane / pagoda trees. The canopy is broken. Lamp lanterns run along it, and rack banks sit at each building. The east end opens onto Meyer Green, restoring Olmsted's Escondido axis from the east-side residences to the Main Quad (Stanford 2015).",
+      "trees": "Alternating coast live oaks and deciduous street trees about 15 m apart on both sides, over mulched beds and lawn strips (est).",
+      "confidence": "medium"
+    },
+    "meyer_green": {
+      "osm": "leisure=park 'Meyer Green' w507871166, centre (244,175), about 118 x 107 m",
+      "description": "A 2.45-acre open lawn on the former site of Meyer Library (demolished 2014, opened Nov 2015). Its main feature is a big, gently domed irrigated lawn ringed by paths. Plantings: 1 cedar, 5 coast live oaks and 11 Japanese pagoda trees (Styphnolobium japonicum), all transplanted. Shrub beds hold California coffeeberry, sage, white Flower Carpet roses, fortnight lilies and star jasmine.",
+      "pagoda_tree_geometry": { "trunk": { "r": 0.25, "h": 2.5 }, "crown": { "prim": "rounded_dome", "spread": 9, "h": 9, "color": "#6f9446" } },
+      "confidence": "high"
+    },
+    "lawns_vs_mulch": {
+      "lawn_areas": [
+        "The Oval (the iconic lawn)",
+        "Memorial Court's four grass panels around the Burghers (OSM 694950163-66, 175-178)",
+        "Meyer Green",
+        "The Main Quad outer lawns along Jane Stanford Way and the front (OSM landuse=grass)",
+        "Frost Amphitheater's terraces",
+        "Levin Field, Roble Field and the sports pitches",
+        "Dorm front lawns: Lagunita, Roble, Wilbur, Stern and the Row",
+        "Dean's Lawn, LKSC Lawn and the Patrick Suppes Courtyard (OSM-named grass)",
+        "The Old Union courtyard and the White Plaza grass panels (OSM 31009433/31009434)"
+      ],
+      "mulch_areas": [
+        "Under every oak drip-line (bark mulch or leaf litter)",
+        "Shrub beds along building foundations (bark mulch, #6b4a32)",
+        "Newer drought-tolerant landscapes: SEQ, Y2E2, Bing, Anderson, the GSB/Knight and the medical school (bark or gravel mulch with native grasses, salvia, manzanita and ceanothus)",
+        "The Escondido Mall verges"
+      ],
+      "bare_or_dry": [
+        "The Arboretum floor (dry grass and duff)",
+        "Lake Lag margins and bed",
+        "Palm Drive shoulders (dry grass and DG)",
+        "Foothills and the Dish",
+        "Campus Drive verges"
+      ]
+    },
+    "hedges": {
+      "types": [
+        { "name": "clipped boxwood / pittosporum hedge", "prim": "box", "h": [0.6, 1.2], "w": 0.8, "color": "#4c6a36", "where": "Fronts of the Quad's outer lawns, MemChu's Keith terrace, older faculty-house frontages" },
+        { "name": "Monterey cypress / Italian cypress screen", "prim": "row_of_tall_cones", "h": 10, "color": "#3f5232", "where": "Rodin Garden edges, the Cactus Garden and the Mausoleum precinct" },
+        { "name": "oleander / photinia screen", "prim": "rounded_box", "h": 2.5, "w": 1.5, "color": "#557040", "where": "Parking lot edges and service yards" }
+      ],
+      "confidence": "est"
+    },
+    "ivy": {
+      "description": "Boston ivy and English ivy cling to parts of the older buildings. It is most visible on the Quad's outer walls and the older engineering buildings, turning red in fall (Boston ivy). Groundcover ivy grows on shady banks under oaks.",
+      "colors": { "summer": "#3f5a30", "fall_boston_ivy": "#a33b2b", "groundcover": "#36502c" },
+      "rule": "Apply to 10-20% of sandstone wall area on facades facing N/E, in vertical patches from ground to 3-6 m. Use groundcover ivy on any slope steeper than 15 deg under an oak canopy.",
+      "confidence": "low/est"
+    },
+    "other_species_quick_list": [
+      { "name": "London plane / sycamore", "where": "Escondido, Panama Mall and roadside rows", "h": 18, "spread": 14, "color": "#6f8f4a" },
+      { "name": "Coast redwood groves", "where": "Near Tresidder and Kennedy Grove (-235,386), Roble / Lagunita, Kingscote Gardens and the Medical Center", "h": 35, "spread": 8, "shape": "narrow cone", "color": "#3a4f32" },
+      { "name": "Deodar / Atlas cedar", "where": "Older lawns (Meyer Green has 1 cedar)", "h": 20, "spread": 14, "color": "#5f7a6a" },
+      { "name": "Jacaranda (purple in June)", "where": "Scattered near White Plaza and the Old Union (est)", "h": 10, "color_bloom": "#8f7ac9" },
+      { "name": "Crape myrtle / ornamental pear", "where": "Parking and newer courtyards (est)" }
+    ]
+  },
+
+  "outdoor_landmarks": {
+    "claw_fountain": {
+      "name": "White Memorial Fountain ('The Claw')",
+      "lat": 37.42497, "lon": -122.16939, "x": 72, "z": 269,
+      "osm": "natural=water w86355794, 13 x 14 m pool",
+      "facts": "Aristides Demetrios, won in competition 1963, installed 1964, restored 2011. Welded bronze and copper. 16 ft (4.9 m) tall, with 65 jets in a shallow pool. Four curved cement benches frame it. It looks different from every side. Dyed red before Big Game (the Cal bear is 'skewered' on its apex).",
+      "model": [
+        { "part": "pool", "prim": "cyl", "r": 6.8, "h": 0.45, "rim_w": 0.4, "rim_color": "#cfc8bb", "water": "#5f93a0", "water_level_y": 0.3 },
+        { "part": "base_mound", "prim": "cyl", "r": 1.6, "h": 0.6, "color": "#3d3a33" },
+        { "part": "claws", "prim": "curved_tapering_horns", "count": 5, "base_r": 0.45, "tip_r": 0.03, "height_range": [2.5, 4.9], "curl_deg": 50, "arrangement": "rising from a common base and splaying outward and upward like a bundle of talons, the tallest one central and hooked", "color": "#4a3f2e", "highlights": "#6f9a86" },
+        { "part": "jets", "prim": "particle_arcs", "count": 65, "from": "claw surfaces and base", "arc_h": 1.2, "color": "#e9f1f2" },
+        { "part": "benches", "ref": "props.bench_curved_concrete_claw" }
+      ],
+      "confidence": "high for facts, medium for form (claw count est)"
+    },
+    "white_plaza": {
+      "name": "White Plaza",
+      "centre": { "x": 60, "z": 275 },
+      "extent": "About 110 x 70 m (est), bounded by Old Union (-24,243) to the W, the Clubhouse (16,289) to the SW, Tresidder Union (-66,359) to the S/SW, the Bookstore (127,287) to the E and Lasuen Mall running N-S through its east side (x ≈ 63-77).",
+      "ground": "Mostly broad concrete and asphalt pedestrian paving (#cdc6b8 / #5d5c5a), with two grass panels (OSM 31009433 at (76,237) and 31009434 at (60,296)) and big oaks and sycamores shading the edges. A 'bicycle=dismount' zone covers the west side (OSM).",
+      "features": [
+        "The Claw fountain at (72,269)",
+        "Stanford Clock Tower, a freestanding modern concrete tower near the Bookstore/Lasuen Mall side: est (110,250), about 25 m tall. Its date (1983) and its housing of the old chimes are from memory and unverified.",
+        "Tabling rows on weekdays",
+        "Bike rack rings on every edge",
+        "Kiosk/notice pillars covered in flyers: cylinders r 0.5, h 2.4, colour #e7e3d8 with a confetti of paper",
+        "Tresidder's patio with tables and umbrellas to the south"
+      ],
+      "confidence": "medium"
+    },
+    "rodin_sculpture_garden": {
+      "name": "B. Gerald Cantor Rodin Sculpture Garden",
+      "osm": "leisure=garden w31711449, centre (-74,-555), about 96 x 84 m (≈ 1 acre)",
+      "description": "About an acre with 20 monumental bronzes, modelled on the Bagatelle gardens in Paris. Gravel paths, cypress trees and lawn panels. The Gates of Hell anchor the eastern end.",
+      "gates_of_hell": {
+        "x": -32, "z": -555,
+        "facing": "west, into the garden (est)",
+        "dims_m": { "w": 4.0, "h": 6.35, "d": 0.85 },
+        "cast": "1981, Coubertin Foundry",
+        "model": [
+          { "part": "plinth", "prim": "box", "size": [5.0, 0.5, 1.6], "color": "#cfc8bb" },
+          { "part": "frame", "prim": "box", "size": [4.0, 6.35, 0.85], "color": "#3e3528" },
+          { "part": "doors_recess", "prim": "box_inset", "size": [2.6, 4.2, 0.25], "color": "#2c261d" },
+          { "part": "tympanum_with_thinker", "prim": "box", "size": [3.6, 1.3, 0.5], "y0": 4.6, "color": "#3e3528", "figure": "small seated Thinker 0.7 m, centre" },
+          { "part": "three_shades_on_top", "prim": "figure_cluster", "count": 3, "h": 0.97, "y0": 6.35, "color": "#3e3528" }
+        ]
+      },
+      "other_bronzes": "About 19 more figures on 0.4-0.8 m stone plinths along the gravel walks. They are human-scale (1.8-2.2 m), e.g. Adam, Eve, The Walking Man and The Three Shades, plus 2 heads of the Burghers. Colour #4a3f2e with green patina highlights.",
+      "ground": "Pale gravel (#cbbd9f) walks, lawn panels and tall dark cypress/bamboo screens at the edges (est)",
+      "confidence": "high for the Gates position and dims (Cantor; Rodin standard), est for exact coordinates"
+    },
+    "burghers_of_calais": {
+      "name": "The Burghers of Calais (Rodin), Memorial Court",
+      "where": "Memorial Court, the front courtyard of the Main Quad, centred about (14,-88). OSM has 4 small leisure=garden beds about 6-7 m across at (10,-86), (17,-82), (11,-91) and (20,-91), set among grass panels.",
+      "model": "Six life-size bronze figures (about 2.0-2.2 m tall). Each stands on its own very low base, in keeping with Rodin's wish that they stand among the people at street level. Arrange them in a loose, slightly dispersed cluster on and around the 4 small central beds, facing different directions, not on one plinth. Colour #3e3528, with green streaks.",
+      "memorial_court_context": "Memorial Court is about 60 m wide x 55 m deep (est), framed on 3 sides by the Quad's arcades. It has 4 grass panels (OSM) with a paved central walk on the axis toward the Inner Quad's front arch. The great Memorial Arch over the entrance collapsed in 1906 and was never rebuilt, so the court is open to Jane Stanford Way and the Oval. Through the far arch you see the gold-and-colour mosaic facade of Memorial Church.",
+      "confidence": "high for location, medium for arrangement"
+    },
+    "red_hoop_fountain": {
+      "name": "Shumway Fountain ('Red Hoop Fountain')",
+      "where": "Outside Green Library on the Coupa Café side (Bing Wing, Lasuen/Escondido side). Est position (190, 60): the Bing Wing west entrance, bounded x 184-273, z 16-89. Built in the 1980s. People splash and swim in it.",
+      "model": [
+        { "part": "basin", "prim": "cyl", "r": 4.0, "h": 0.4, "rim_color": "#cdc6b8", "water": "#5f93a0", "note": "est" },
+        { "part": "hoop", "prim": "torus", "R": 2.0, "r": 0.15, "orientation": "vertical, standing in the basin, partly submerged at the base", "color": "#c0302a" },
+        { "part": "jets", "prim": "particle_arcs", "count": 16, "from": "the inner face of the hoop toward the centre", "color": "#e9f1f2" }
+      ],
+      "confidence": "location medium, form low/est (only 'large red hoop' is sourced)"
+    },
+    "hoover_memorial_fountain": {
+      "name": "Fountain in front of Hoover Tower, across from Memorial Auditorium",
+      "x": 305, "z": -105,
+      "osm": "circular footway ring w906388224, 17 m across, inside the roundabout ways 608784173/609390406",
+      "model": "A low circular basin (r 7.5 m) with concentric rings of jets. The centre column of jets shoots high (to about 8 m) for an iridescent display (Stanford Daily). The rim is concrete.",
+      "confidence": "medium"
+    },
+    "memorial_auditorium_front": {
+      "name": "Memorial Auditorium (MemAud) forecourt",
+      "osm_building": "w232805722 'Memorial Hall', centre (325,-175)",
+      "description": "MemAud faces south-west across a plaza toward Hoover Tower (286,-38) and the fountain at (305,-105). In front: a broad flight of steps (est 6-8 risers, 12-15 m wide) up to its arched entrance loggia, flanked by lawns and oaks. Cream stucco and red tile (building handled elsewhere). Street level: concrete plaza, the circular fountain with jets, Marguerite bus roundabout lanes, lantern lamps and a big bike rack bank on the east.",
+      "confidence": "low-medium (orientation inferred from OSM layout)"
+    },
+    "stanford_mausoleum": {
+      "lat": 37.43651, "lon": -122.16989, "x": 22, "z": -1007,
+      "osm": "w232715721, footprint about 15 x 16 m",
+      "facts": "Egyptian-revival tomb of Leland, Jane and Leland Jr. Barre (Vermont) granite and white Carrara marble. Egyptian-style male sphinxes guard the front; Greek-style female sphinxes are at the back (moved there by the Stanfords). Set in the Arboretum among oaks. Site of the annual Halloween 'Maus' party (last Fri/Sat in October).",
+      "model": [
+        { "part": "podium", "prim": "box", "size": [14, 1.2, 15], "color": "#b9b4ab" },
+        { "part": "cella", "prim": "box", "size": [10, 6.5, 11], "y0": 1.2, "color": "#c8c3b9", "note": "grey granite, slightly battered walls" },
+        { "part": "portico_columns", "prim": "cyl", "r": 0.5, "h": 5, "count": 4, "color": "#e8e4dc", "note": "est: marble lotus/papyrus columns with flared capitals" },
+        { "part": "cornice_cavetto", "prim": "box_flared", "size": [11, 1.0, 12], "y0": 7.7, "color": "#c8c3b9" },
+        { "part": "bronze_doors", "prim": "box", "size": [2.2, 3.6, 0.2], "color": "#4a3f2e" },
+        { "part": "sphinxes_front", "prim": "lion_body_head", "size": [1.0, 1.6, 3.0], "count": 2, "color": "#c8c3b9" },
+        { "part": "sphinxes_back", "prim": "lion_body_head", "size": [1.0, 1.6, 3.0], "count": 2, "color": "#c8c3b9" }
+      ],
+      "surroundings": "A gravel/DG forecourt, a low granite curb, lawn or mown grass immediately around it and the Arboretum's oaks and eucalyptus beyond. The Cactus Garden lies about 120 m to the WSW, centred (-86,-933).",
+      "confidence": "high for facts, est for dims"
+    },
+    "angel_of_grief": {
+      "name": "Angel of Grief ('Weeping Over the Dismantled Altar of Life')",
+      "where": "Tucked behind (north of) the Mausoleum in the Stanford family cemetery area. Est (15, -1045).",
+      "facts": "The 1908 replacement of a 1901 copy of W. W. Story's 1894 Rome original; the 1901 statue was destroyed in 1906. Carved by the Bernieri Brothers from a single 7-ton block of Carrara marble. Restored 2001 (a stolen forearm was replaced and the wingtips repaired). It marks Henry Clay Lathrop's grave.",
+      "model": [
+        { "part": "altar", "prim": "box", "size": [2.6, 1.2, 1.0], "color": "#e9e6df", "note": "a rectangular altar with a scattered top" },
+        { "part": "angel", "prim": "kneeling_figure_slumped_over_altar", "h": 1.8, "color": "#ecebe6", "note": "head buried in the left arm draped over the altar" },
+        { "part": "wings", "prim": "two_long_drooping_blades", "len": 2.2, "w": 0.7, "color": "#ecebe6", "note": "folded down and back, tips trailing to the ground" },
+        { "part": "plinth", "prim": "box", "size": [3.2, 0.4, 1.8], "color": "#d6d2c8" }
+      ],
+      "setting": "A small clearing with a lawn patch, ringed by dark shrubs and oaks. Sombre, cool shade.",
+      "confidence": "high for facts; dims est (7-ton block supports about 1.5-2 m figure + altar)"
+    },
+    "arizona_cactus_garden": { "ref": "plantings.arizona_cactus_garden", "x": -86, "z": -933 },
+    "papua_new_guinea_sculpture_garden": {
+      "osm": "leisure=garden tourism=gallery w26249820, centre (-303,285), about 98 x 124 m. Wikipedia: 37°25'30\"N 122°10'25\"W ≈ (-301,265).",
+      "facts": "Carved on site in 1994 by 10 Iatmul and Kwoma carvers from the Sepik River region. Wood and pumice-stone works. Roughly 4 zones: an open entrance (Sepik flood plain), a wooded sculpture grove, a riverbank and a village-plaza zone in front of an evoked men's cult house. Near the entrance a big wooden eagle sits on the shoulders of an ancestress. A cluster of about a dozen enormously tall wooden poles, plus a group of brightly painted Kwoma poles. Tours meet at Santa Teresa and Lomita Dr.",
+      "model": [
+        { "part": "tall_poles", "prim": "cyl_carved", "count": 12, "r": [0.25, 0.4], "h": [5, 8], "color": "#6b5038", "note": "est heights; stacked faces and figures; grey-weathered tops #8a7a66" },
+        { "part": "kwoma_painted_poles", "prim": "cyl_carved", "count": 6, "r": 0.25, "h": [3, 4.5], "colors": ["#b0302a", "#e9e2d0", "#2a2622", "#d9a441"], "note": "est count" },
+        { "part": "eagle_ancestress", "prim": "figure_stack", "h": 4.5, "color": "#6b5038" },
+        { "part": "pumice_sculptures", "prim": "boulder_carved", "count": 6, "size": [1.0, 1.6], "color": "#a49a8a" },
+        { "part": "ground", "note": "Open grass/dirt clearing at the entrance, then a shady grove floor of mulch and duff with ferns and palms (donor-sponsored ferns and palms) under hardwoods." }
+      ],
+      "confidence": "high for facts, est for dims"
+    },
+    "oval_red_S": {
+      "where": "Central flower bed in the Oval (the 1980 central garden). Est centre (62, -268), between the two long Oval paths (x ≈ 49 and 77), on the Palm Drive axis, in the south half toward the Quad. Rotate the bed 15 deg with the campus grid. The letter's spine runs along the Palm Drive axis so that it reads correctly from the north (from Palm Drive), with the Quad and MemChu behind it.",
+      "model": {
+        "bed": { "prim": "rounded_rect", "size": [20, 0.25, 14], "color": "#6b4a32", "note": "est; long side across the axis" },
+        "letter_S": { "prim": "extruded_glyph", "glyph": "S (block serif, Stanford-style)", "height_m": 12, "stroke_m": 2.2, "raise_m": 0.3, "color": "#c0262d", "color_shade": "#8f1c22" },
+        "surround_grass": { "prim": "dot_field", "plant": "blue fescue tufts", "r": 0.18, "spacing": 0.5, "color": "#8aa6a0" },
+        "plaque": "A small donor plaque ('Take Time to Smell the Flowers', anecdotal)"
+      },
+      "plants": "Deep-scarlet Heuchera were used so the S survives winter, swapped for red petunias in summer (Stanford Daily, Apr 2024). It is ringed by dusty blue-green fescue.",
+      "confidence": "plants high; size and position est"
+    },
+    "the_dish": {
+      "name": "The Dish (Stanford/SRI 150-ft radio telescope)",
+      "lat": 37.4083, "lon": -122.179, "x": -778, "z": 2112,
+      "ground_elev_m": 143,
+      "ground_elev_note": "Sampled from data/stanford-dem.json. It sits on a hilltop in the foothills south-west of the main campus, outside the OSM bbox but inside the DEM.",
+      "facts": "Built 1961 by Stanford Research Institute (now SRI International) for the US Air Force. 150 ft (46 m) parabolic reflector, 70 tons, with a mesh surface (SRI plans to replace it). The world's third-largest movable reflector when completed. Still active.",
+      "model": [
+        { "part": "foundation_pad", "prim": "box", "size": [26, 1.5, 26], "color": "#bfb8a8" },
+        { "part": "azimuth_base_ring", "prim": "cyl", "r": 9, "h": 1.2, "y0": 1.5, "color": "#d8d6cf", "note": "est: az track" },
+        { "part": "pedestal_yoke", "prim": "a_frame_truss_pair", "base_w": 16, "h": 19, "spacing": 14, "color": "#e3e2dc", "note": "est: two triangular steel truss towers carrying the horizontal elevation axle" },
+        { "part": "elevation_axle", "prim": "cyl", "r": 0.8, "len": 18, "y": 20.5, "axis": "horizontal", "color": "#d8d6cf" },
+        { "part": "reflector", "prim": "paraboloid", "diameter": 46, "f_over_d": 0.4, "depth_m": 7.2, "color_front": "#e8e8e3", "color_back_truss": "#cfcfc8", "note": "front reads as a pale grey mesh disc; the back is a radial truss with a central hub box" },
+        { "part": "feed_support", "prim": "quadripod", "legs": 4, "leg_r": 0.25, "apex_dist_from_vertex_m": 18.4, "feed_box": [1.5, 2.0, 1.5], "color": "#e3e2dc", "note": "est" },
+        { "part": "counterweight_hub", "prim": "box", "size": [6, 5, 6], "color": "#d0cec6" }
+      ],
+      "orientation": "Elevation-over-azimuth (alt-az) steerable mount (Wikipedia: 'steerable radio antenna'; mount details est). Default pose for the map: dish tilted about 45-60 deg up, facing roughly SE to S (azimuth 150-180), so from the campus and the Dish trail you see the bright concave face (est). Total height to the reflector's upper rim at that tilt is about 45 m (est).",
+      "surroundings": "Bare golden grass hills with scattered coast and valley oaks, cattle-fenced. The paved 'Dish loop' trail (asphalt #6a6967, about 3.7 m wide, 3.5 mi loop) has gates at Stanford Ave and at Junipero Serra and Campus Drive. Smaller antennas sit nearby (a 2nd smaller dish, est).",
+      "confidence": "diameter, mass, date and location high; mount geometry est"
+    },
+    "frost_amphitheater": {
+      "name": "Laurence Frost Amphitheater",
+      "lat": 37.43056, "lon": -122.16583, "x": 386, "z": -349,
+      "osm": "Stage roof w31705901 at (375,-340), 36 x 27 m. Grass terraces (leisure=bleachers, landuse=grass): w1302912257 at (374,-368), 59 x 28 m (lower bowl) and w1302912256 at (372,-405), 74 x 60 m (upper lawn).",
+      "facts": "Opened June 1937 (Frost family gift, memorial to John Laurence Frost). Landscape architect Leslie Kiler. A tree-lined, grassy, tiered bowl; the site is cited as 20 acres. Capacity about 8,000. Renovated 2017-2019 by CAW Architects: new bandstand, dressing rooms, a loading bay and full audio and lighting. Used for commencement until 1984. Lasuen St address.",
+      "model": {
+        "bowl": "An elliptical sunken bowl about 105 m (N-S) x 80 m, sloping down from the north rim (z ≈ -430) to the stage at the south (z ≈ -335). Total drop about 9-10 m (est). The audience faces south toward the stage.",
+        "terraces": "6-8 broad grass terraces (each 4-6 m deep, 0.8-1.2 m rise), with low concrete step-edges (#cdc6b8) and concrete aisle stairs on the radial lines.",
+        "meadow": "A flat lawn 'meadow' at the bottom in front of the stage, about 30 x 20 m.",
+        "stage": "A low, modern bandstand under a dark flat roof: box 30 x 9 x 14 m at (375,-340), with a dark grey/bronze canopy (#3b342c) and cream back wall.",
+        "ring_trees": "A dense ring of tall trees (redwoods, oaks, pines/eucalyptus, est) at h 25-35 m completely encloses the bowl, which is why it feels hidden."
+      },
+      "confidence": "location and layout high (OSM); depth and tree species est"
+    },
+    "meyer_green_and_engineering_quad_gardens": {
+      "meyer_green": { "ref": "plantings.meyer_green", "x": 244, "z": 175 },
+      "science_and_engineering_quad": {
+        "centre": { "x": -390, "z": -160, "note": "est: the courtyard bounded by Huang (-359,-67), Spilker (-345,-160), Packard (-329,-213), Shriram (-449,-174) and the Y2E2 area" },
+        "facts": "Landscape by Hargreaves Associates, with buildings by Pei Cobb Freed / Bora. It realises one of three axial quads in Olmsted's 1889 plan. It balances native, sustainable planting with paving and re-reads the historic quad's elements in a more casual way. Freestanding arcades of steel, stone and translucent fabric roofing link the 4 buildings. Light wells bring light to the lower levels.",
+        "model": "A large rectangular courtyard in the campus grid. Wide paved granite/concrete walks (#cfc8bb) in a strong cross-axis. Big lawn panels cut by diagonal paths. Clumps of oaks and olives over native-grass beds (#a7a65a, #8a9a6a) on gently raised mounds, about 1 m (est). Freestanding sandstone-and-steel arcades with fabric canopies (#e9e6dc) run along the edges. Sunken light-well gardens are railed with glass.",
+        "confidence": "designer and concept high; specific mounds, olives and lawn-panel layout est"
+      },
+      "engineering_quad_fountain": "A small modern fountain in the SEQ (Siegel photo, Sept 2013): a low rectangular basin, est 6 x 3 m"
+    },
+    "lake_lagunita": {
+      "osm": "natural=water water=basin intermittent=yes w1357657104, centre (-528,589), about 430 x 450 m bounding",
+      "facts": "A seasonal reservoir-turned-drainage basin. Not artificially filled since the late 1990s; the diversion dam on San Francisquito Creek was removed in 2019. Holds vernal pools in winter and spring. Last filled by heavy rain in January 2023. Under the HCP, depth is kept at 3-5 ft from Feb to May for California tiger salamander larvae, then allowed to dry. A 0.9-mile (1.4 km) loop trail runs around it. Neighbours: Lagunita Court, Roble Hall, EBF, Narnia, KA and Jerry.",
+      "model": {
+        "bed": "A shallow bowl, 0.5-2 m below its rim (est). Dry state (default): golden dry grass over most of it (#c9a85c), with darker silty low spots (#a89474) and cracked-mud polygons where water last stood. Wet state: a single water plane (#6f8682), <=1.5 m deep, filling the lowest 60-80% of the polygon.",
+        "rim_trail": "A DG/compacted-earth loop (#c8a678), 2.5-3 m wide, slightly raised on the old levee along the north and east sides (est).",
+        "trees": "Scattered coast live and valley oaks on the rim, a eucalyptus row on the south-west side toward Junipero Serra, and willows in the north-east inlet (est).",
+        "views": "Across the bed: Hoover Tower and MemChu to the east-northeast, and the Dish and the foothills to the south-west."
+      },
+      "confidence": "high (facts), est (rim profile)"
+    },
+    "stanford_stadium_entrance": {
+      "osm": "relation 18564360 'Stanford Stadium' (2006), bowl x 695..915, z -895..-682, centre (782,-768). Capacity 50,424.",
+      "facts": "Rebuilt in 2005-06 as a dual-deck concrete stadium on the same footprint, without the track, with natural grass. $90M; Hoover and Associates.",
+      "model": {
+        "exterior": "A grey cast-concrete bowl about 20-25 m high (est) at the rim. Exposed concrete rakers and stair towers, cardinal-red (#8c1515) panels and banners on the concourse, and a dark metal pressbox block on the west side.",
+        "main_gate": "Est on the east/Galvez St side near (900,-780), facing the Arrillaga/Galvez area. A pair of tall square piers clad in cardinal red with 'STANFORD STADIUM' letters, a row of 8-12 steel turnstile gates under a canopy and wide concrete plaza paving.",
+        "trees": "The stadium sits in eucalyptus groves (the tailgating lots). Ring it with eucalyptus, gold grass and parking under trees.",
+        "statues_or_monuments": "None sourced (est)"
+      },
+      "confidence": "medium for the bowl, low/est for gate specifics"
+    },
+    "memorial_church_terrace_and_amy_blue_garden": {
+      "where": "Behind MemChu: the Keith Memorial Terrace with roses and a fountain. Between the church and building 60: the Amy Blue Garden with benches, a sundial and a small birdbath.",
+      "model": "Small formal rose beds (#c0262d / #f2e6e0 blooms over #4f6b35), a low round fountain (r 1.5 m), a pedestal sundial (h 1.0 m, sandstone) and benches.",
+      "confidence": "high (Wikipedia)"
+    },
+    "circle_of_death": {
+      "name": "'Circle of Death' (Lasuen Mall x Escondido Mall roundabout)",
+      "osm": "w481335235 junction=roundabout, centre (107,145)",
+      "model": "A small asphalt bike roundabout around a planted island (r 5-6 m, est) with an oak or shrubs. Torrents of bikes at class change (:50 past the hour) from 5 directions. No lights; a few yield signs.",
+      "confidence": "high (location), est (island)"
+    }
+  },
+
+  "ground_rules": {
+    "principle": "Stanford's ground is a three-way contrast: (1) hard, warm sandstone-and-terracotta paving in the historic core, (2) bright irrigated lawn in a few showpiece spaces, and (3) everywhere else gold dry grass, oak leaf litter or bark mulch. Lawn is the exception, not the default.",
+    "surface_by_osm": [
+      { "match": "Inner Quad (area inside the Main Quad inner ring w27520214)", "surface": "main_quad_paving", "notes": "Wall-to-wall pavers except the 8 raised circles." },
+      { "match": "highway=pedestrian area=yes (named courtyards: Arthur Cooley, Nolop, Koret, Arnold, Alway, Pac-12 Plaza)", "surface": "concrete_walk with paving_stones accents" },
+      { "match": "highway=living_street|pedestrian name~Mall (Lasuen, Escondido, Lomita, Panama, Galvez)", "surface": "asphalt_mall", "width_m": 8, "edge": "0.3 m flush concrete band, no raised curb" },
+      { "match": "highway=cycleway (campus)", "surface": "asphalt_mall", "width_m": 3.5 },
+      { "match": "highway=footway surface=concrete or unspecified (core)", "surface": "concrete_walk", "width_m": 2.5 },
+      { "match": "highway=footway surface=paving_stones (North-South Axis, Discovery Walk, Quad)", "surface": "#c9b08d buff pavers" },
+      { "match": "highway=footway|path surface=dirt|compacted|fine_gravel|unpaved, or any footway inside natural=wood / Arboretum / Lake Lag", "surface": "dg_tan", "width_m": 2.0 },
+      { "match": "highway=steps", "surface": "concrete_walk; sandstone at the Quad" },
+      { "match": "highway=primary|secondary|tertiary|unclassified|residential|service", "surface": "asphalt_road", "curb": "0.15 m concrete curb + gutter both sides, except Palm Drive shoulders (no curb: soft dry-grass/DG edge with a painted edge line)" },
+      { "match": "landuse=grass inside the core (Oval, Memorial Court, Meyer Green, named lawns)", "surface": "lawn_irrigated" },
+      { "match": "landuse=grass|meadow / natural=grassland outside the core, or anywhere unassigned beyond 300 m of the Quad centre", "surface": "dry_grass_gold (summer) / green_winter_grass" },
+      { "match": "natural=wood", "surface": "oak_leaf_litter + dry_grass_gold patches; eucalyptus litter in eucalyptus stands" },
+      { "match": "leisure=garden", "surface": "per garden: Rodin = gravel + lawn panels; Cactus = DG; PNG = mulch/duff; community gardens = bare soil beds #6e5440 with green rows" },
+      { "match": "leisure=pitch", "surface": "pitch green #5f8f3e (natural turf) or artificial_turf #4f8a3e; tennis decoturf #3f6a8a with a green surround #4f7a4a; basketball concrete" },
+      { "match": "unassigned residual ground between buildings in the core", "surface": "mulch_bark beds 2-4 m deep along foundations, then lawn_irrigated if the residual area > 400 m2 and has no tree, else mulch / leaf litter" },
+      { "match": "under any oak canopy (drip-line radius)", "surface": "oak_leaf_litter or mulch_bark: never lawn, never paved within 2 m of the trunk" }
+    ],
+    "edges": {
+      "lawn_to_concrete_walk": "Flush. Grass grows right to the slab with no curb, maybe a 0.1 m mowing strip of the same concrete. This is typical of the Oval paths and Meyer Green.",
+      "lawn_to_asphalt_mall": "Flush or a 0.3 m concrete band. Worn dirt 'desire line' corners where bikes cut (#9a7f5e, 0.5-1.5 m wedges at intersections).",
+      "lawn_to_road": "Vertical 0.15 m concrete curb + 0.45 m gutter.",
+      "oval_lawn_to_perimeter": "The Oval is sunken. A grass bank slopes about 0.6-1.0 m (est, 1:4) from the perimeter walk down to the lawn. No curb at the top: the concrete walk edge just meets the grass.",
+      "mulch_bed_to_walk": "Flush, or a slight 0.05 m drop. In older areas the bed is edged by a low steel or concrete header strip (#8a8a80, 0.1 m wide).",
+      "quad_circles": "A 0.45 m raised sandstone curb-seat ring; the planting surface inside is mounded higher than the paving.",
+      "memorial_court_lawns": "Grass panels bordered by flush sandstone-tone edging and pavers; the Burghers stand at ground level among them.",
+      "dg_to_anything": "No curb. DG feathers into grass or duff over 0.3-0.6 m; edges are irregular.",
+      "palm_drive": "Road asphalt runs straight to a painted edge/bike line, then a dry-grass or DG shoulder with the palm row about 1.5-3 m back from the asphalt edge (est). No curbs except at the Oval end and at El Camino.",
+      "arcade_to_courtyard": "A single 0.15-0.2 m sandstone step (est) from the paved courtyard up into the arcade."
+    },
+    "seasonality": {
+      "dry_season_May_to_Nov": "Every unirrigated surface goes gold. Irrigated lawns stay green, which gives the signature contrast of emerald islands in a golden campus. Dust is on the paths.",
+      "wet_season_Dec_to_Apr": "The hills and margins flush a vivid green (#7f9e4b). Valley oaks and ginkgo/plane trees are bare. Lake Lag may hold water. Mustard and wildflowers come up in the Oval ears."
+    },
+    "density_targets_core": {
+      "lamp_per_100m_path": 5,
+      "bench_per_100m_path": 3,
+      "bin_station_per_100m_path": 1.5,
+      "bike_spaces_total_campus": "about 13,000 (official) to 18,345 (2013); render about 20% of rows full of bikes in central zones on weekdays",
+      "tree_cover_core": "30-40% canopy over non-building ground outside the Quad (est)"
+    }
+  }
+}

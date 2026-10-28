@@ -1,0 +1,14 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A · Gradient Field</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="hud.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head><body>
+<div class="hud title"><div class="kicker">Exploration A · Spring Boudoir Dream</div><h1>Gradient Field</h1><p>Pure unlit color. Form comes only from silhouette, height gradients and distance haze.</p></div>
+<div class="hud nav"><a href="index.html">Index</a><a href="a-gradient-field.html" class="on">A</a><a href="b-two-tone.html">B</a><a href="c-paper-theatre.html">C</a><a href="final.html">Final</a></div>
+<div id="play" class="play"><div><div class="k">Click to play</div><div class="s">Esc to release the mouse</div></div></div><div id="reticle" class="reticle"></div><div class="hud controls"><b>Mouse</b> look · <b>WASD</b> move · <b>Shift</b> sprint · <b>Right-click</b> aim<br><b>Q</b> swap shoulder · <b>Wheel</b> distance · <b>F</b> camera — <span id="lens"></span></div>
+<div class="hud notes"><h2>How it stays flat</h2><ul><li>Zero lights: every surface = gradient by world height</li><li>Depth = fog toward the horizon color (atmospheric perspective)</li><li>Mirror floor doubles every silhouette</li><li>Only the paper screens exceed white → only they bloom</li></ul></div>
+<script type="module">import { createApp } from './kit.js'; createApp({ floor: 'mirror', shade: 0, grain: 0.03, bloom: 0.6 });</script>
+</body></html>

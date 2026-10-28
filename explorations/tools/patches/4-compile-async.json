@@ -1,0 +1,1 @@
+[{"file":"kit.js","from":"  renderer.setAnimationLoop(frame);","to":"  { const t0 = performance.now(); renderer.compileAsync(scene, camera).then(() => { performance.measure('load:compileAsync', { start: t0, end: performance.now() }); renderer.setAnimationLoop(frame); }); }"}]

@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Triton</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="hud.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/"}}</script>
+</head><body>
+<div id="reticle" class="reticle"></div>
+<script type="module">
+import { createApp } from './kit.js';
+createApp({ floor: 'mirror', shade: 0, grain: 0, poster: 9, bloom: 0, diffusion: 0.16, mirrorBlur: 0.006, fogNear: 40, rig: 1, zoom: 1.8, panel: true });
+</script>
+</body></html>

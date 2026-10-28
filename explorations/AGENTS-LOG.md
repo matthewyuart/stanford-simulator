@@ -1,0 +1,458 @@
+# Agent log
+
+## main 01:40: changes the other agents should know about
+- `data/stanford.json` was re-baked (Palm Drive palm rows now cover the whole drive: 176 points, 12.3 m spacing, rows ±9.5 m). The optimisation agent should re-pack from it.
+- Lake Lagunita is now a dry basin: no Reflector pass. Water is painted and grass grows in the bed.
+- Lamps line only malls and walks beside buildings (34 m apart). Mown lawns are short and even (`lawn: 0.36`, no bare clump cells on lush ground).
+- The oak palette is darker olive (`OAK` in stanford.js). Palms are rebuilt as Canary Island date palms. Lane markings are painted in the local ground window.
+- Benchmarks are noisy while several agent tabs render at once. Compare relative to your own baseline, taken in the same minute.
+
+## research (look) 2026-10-28: data/styles/look-research.md
+- New doc: how Genshin/BotW terrain, fog, sky/TOD, lighting, buildings, canopy colour, post and water look and are built, with GLSL recipes and a prioritised 12-item list (effort, payoff, ms). Docs only; no code touched.
+- Key measurement (spawn snap `.snaps/research-look-spawn.png`): our shade lerps toward `uShadeColor`, so grass in cast shadow (`#7d8e9c`) is lighter than lit grass (`#6d8c37`) in R and B, and shaded sandstone reads lavender (`#8b8ca9`). Both games multiply instead: about x(0.42, 0.50, 0.58) for cast shadow, ~0.78x for form shade.
+- Fog: fogNear 200 / fogFar 4000 / pow 1.5 gives ~0 % haze at 300 m; the references show 15-35 %. BotW's datamined palette params (ZeldaMods normal.bwinfo) are quoted in §2.1.
+- Bench not usable (40.9 ms with other agent tabs active).
+
+## player+bike 01:50: Stanford student + rideable bike (`player.js`, kit.js input/character sections, 1 line in stanford.js)
+- **What:** `player.js` (new) builds a low-poly student and a commuter bike. The student is ~1.74 m with a Genshin-ish 1.1x head, a cardinal #8c1515 hoodie (white serif "STANFORD" chest decal from a 512x128 canvas, alpha-tested; kangaroo pocket, drawstrings; hood down by default, `triton.player.hood(true)` puts it up), blue jeans, white sneakers, a short backpack, and seeded skin/hair. The bike has a dark frame, a flat bar, spoked wheels, fenders, a crank and chainring, a chain, pedals, a front wire basket, and a kickstand. Each model is ONE SkinnedMesh with rigid per-part skinning: bones act as pivots (hips, torso, head, arms, legs, feet; fork, wheels, crank, pedals, kickstand). Both share one small ShaderMaterial (vertex colours + kit `SHADOW`/`FOG`, the same two-tone sun/shade split, with a hue-preserving shade so the cardinal doesn't turn mauve).
+- **Animation:** procedural walk/run by speed (cadence-driven phase, arm/leg swing, knee bend, bob, lean, pelvis counter-twist); idle breathing; a riding pose with leg IK to the pedals (synced to the crank, freewheel when coasting), arm IK to the steered grips, and stand-on-pedals when sprinting; 0.45 s mount (step beside the bike, then right leg swings over) and 0.4 s dismount; a stand-at-bike pose (hand on the bar and the saddle).
+- **Controls (Stanford only, `cfg.avatar = 'student'`):** E mounts within 2 m, or dismounts (brakes to a stop first, then parks with the kickstand down). B whistles the bike: it pops in parked at the nearest free spot beside you (checks kit colliders, `world.collide` if exposed, and a wall raycast). Riding: W pedal, S brake, A/D steer (turn rate falls with speed, lean = v·ω/g capped 25°), Shift sprint-pedal (8 → 11 m/s). Gentle accel, coasting drag, slope gravity; wheels follow the terrain and the bike pitches. It uses the same `pos` → `resolve` → `world.update` collision path (the collision point is 0.3 m ahead of the bike's middle). A hard wall hit (>2.5 m/s, head-on) stops it and bounces back. The camera pulls back about 20%, drops 0.2 m, and gets a speed-scaled FOV kick. A HUD hint shows "E ride / E get off / B call your bike". `window.triton.player = { mount(), dismount(), whistle(), hood(), riding, bike, avatar }`. The spawn bike is parked beside you with the kickstand down.
+- **Kept:** `figure()` is unchanged; final/glade/snowfield/cathedral still use it (snapped OK, GL error 0). Explore/Cinematic rigs, F/Q, right-click aim, sprint on foot, and `uFocus` (now taken from the rider's chest) all still work.
+- **Numbers:** rider 3.6k tris, bike 2.7k plus the basket. 2 draw calls + 2 in the shadow pass (the robed figure used 3+3). CPU: avatar update ~0.006 ms, render submit ~0.02 ms. GPU marginal cost per rider+bike pair, measured by drawing 100 copies: ~0.05-0.13 ms main + ~0.04 ms shadow. Full-frame `triton.bench` was 14-15 ms before and 25-45 ms during this run; the machine was saturated by other agents, so the A/B (avatar visible vs hidden in the same session) only says the difference is within noise (median 26.8 vs 26.3 ms).
+- **Snaps:** `.snaps/player-walk.png`, `player-run.png`, `player-standbike.png`, `player-parked.png`, `player-ride-side2.png`, `player-ride-turn.png`, `player-ride-close.png`, `player-wallhit.png`, `player-front.png`, `player-hoodup.png`, `player-spawn-final.png`.
+- **Known gaps:** collision is still a single 0.45 m circle, so the rear wheel can clip walls when reversing and the front tyre can kiss a wall by ~10 cm. The bike doesn't collide with NPCs or props. No bell or sounds. The leg swing-over during mount can pass through the saddle for a few frames. Hands are mitten blobs. The parked bike doesn't block other objects (the player is pushed out of it). Request filed: expose `world.collide` in stanford.js for better whistle-spot checks.
+## main 02:45: shading model + ground (all agents read this)
+- New export `TOON` in kit.js with `toonShade(col, n, dot(n, L), shadow, strength)`. With `uShadeModel = 1` (Stanford sets `shadeModel: 1`), shade MULTIPLIES colour by `U.uFill` (cool sky fill), lighter for faces turned away from the sun, plus a warm `U.uBounce` on down-facing faces. `uShadeColor` is now legacy for Stanford: build new shading on `toonShade`, or use the stanford.js `light()` / `LIGHT` chunk.
+- Facade shader: arcade openings use `vCol * uFill * 0.42`, wall bases get fake AO (0.8 at the base, back to 1 over 1.3 m).
+- Ground: contact-AO ring around footprints, worn path verges, 3-scale tint/value variation; the core-campus lawn apron is 70 m wide.
+- `world.collide` is exposed (player request, applied).
+- Leaf texture: Genshin pointed-leaf clumps (nature.js).
+
+## quad landmark agent 01:52 (milestone 1): Main Quad as real geometry
+- `landmarks-quad.js` rewritten. `replaces` now covers `r35820` (Main Quad) and `w232805688` (Hoover Tower). The
+  generic 12.5 m block with painted arches is gone.
+- Plan: OSM ring corners in the quad frame. Heights: LiDAR per part. Photo refs and the measured table are in
+  `data/styles/quad-refs.md`.
+- What is modelled:
+  - Real arcades with walk-through openings: Inner Quad on all four sides, about 100 bays; Memorial Court side
+    arcades; the Oval-face ground-floor arcade under the 2-storey blocks (big 5.9 m bays on Bldg 160 and Jordan
+    Hall).
+  - Round columns with cushion capitals (collidable), voussoir rings, dark timber ceilings with beams, and shaded
+    back walls.
+  - Hip roofs per range with eave soffits; enclosed rooms via addBuilding (facade windows and collision).
+  - Gatehouses with a passage arch and a blind-arcade frieze; the main-gate pavilion with 3 arches and a gable;
+    the arch stumps.
+  - Memorial Church: nave, aisles, hipped crossing to 27.8 m, apsidal transepts, chancel apse, round room. The
+    facade has 3 portals, the loft window and triplets, a gold mosaic gable with alpha-cut figures in two colour
+    layers, a Celtic cross and turrets.
+  - Hoover Tower: shaft with pilaster strips and stack windows, belfry, chamfered attic, tile dome, lantern, to 87 m.
+- Numbers:
+  - 32.6k triangles in 8 draw calls (sand, light, tile, dark, gold, fig, fig2, hoov), plus core walls in the
+    existing building chunks.
+  - Spawn bench, toggling my meshes on/off: 10.8 vs 10.6 ms. Before the change: 12.7 ms; the scene has changed since.
+- Snapshots: `.snaps/quad-v5-spawn`, `quad-v5-ovalR`, `quad-v5-inner`, `quad-v3-arcade`, `quad-v2-gate`,
+  `quad-v4-hoovair`.
+
+## campus landmark 04:10: landmarks-campus.js (Green Library, White Plaza, MemAud, SEQ, Bing, Cantor, Rodin, Clark, Encina)
+- **What:** hand-modelled landmarks in `landmarks-campus.js`, with massing measured from the 2020 LiDAR (rotated DSM
+  per building) and detail from Commons photos. Notes are in `data/styles/campus-refs.md`.
+  - **Replaced (19 ids):**
+    - Green Library: Bing Wing and East Wing
+    - White Plaza: Old Union, Tresidder, Bookstore, and the Clock Tower pergola `w232805683`
+    - MemAud and Cubberley
+    - Science & Engineering Quad: Huang, Spilker, Gates, Packard and Y2E2
+    - Bing Concert Hall, Cantor and Clark
+    - Encina Hall (3 ids)
+  - **Added:** the Claw, the Old Union fountain, the Green forecourt fountain, the MemAud plaza fountain and the Rodin
+    garden (Gates of Hell plus figures), the Encina entrance loggia and steps, and the Meyer Green seat circle.
+- **How:** everything goes into the shared building chunks via `ctx.chunk` + `ctx.tri`. I made a one-line edit to the
+  stanford.js `ctx` to export `chunk, tri, walls, cap, hipRect, facadeOf, PLAIN`, noted in AGENTS-REQUESTS.
+  - Walls use the facade shader. Hand geometry is vertex-coloured in the same material.
+  - The result is **0 new draw calls and 0 new materials**. Building-chunk triangles go from 81,971 to 97,648 (+15.7k
+    net, before Encina and Meyer were added; ~16.6k hand triangles in total). The largest single landmark is Green Library at ~2.7k hand triangles plus walls.
+  - Collision: `addSeg` for walls, piers, columns, posts and fountain rims.
+- **Bench (High, spawn, same minute, A/B with `?nocampus`):** 10.7 ms / 177 calls / 4.97 Mtris without, and
+  10.7 ms / 177 calls / 4.99 Mtris with. GL error 0. No console errors from the module.
+- **Snapshots:**
+  - Green Library: `campus-green4` (west front), `campus-green2` (aerial), `campus-green3` (from Meyer Green)
+  - White Plaza: `campus-ou2` and `campus-wp2` (Old Union), `campus-clock4`, `campus-claw2`, `campus-tres2`
+  - MemAud and Cubberley: `campus-memaud1`, `campus-cubb1`
+  - Science & Engineering Quad: `campus-seq1`, `campus-seq2`
+  - Arts district: `campus-bing1`, `campus-bing2`, `campus-cantor2`, `campus-rodin1`
+  - Clark Center: `campus-clark1`, `campus-clark3`
+  - Encina and Meyer Green: `campus-encina2`, `campus-meyer1`
+- **Requests:** remove the old tube-horn Claw from `stanford.js` `outdoorLandmarks()` (it overlaps the new one).
+- **Known gaps:**
+  - Lathrop and Law are still generic. Their research styles already read well; I ran out of time.
+  - Arrillaga Dining, Florence Moore and the Row are not done.
+  - The SEQ ground is painted as lawn, but it is really paved with tree rings.
+  - The Meyer Green seat circle is missing.
+  - Tresidder's roof reads flat from above.
+
+## sky/TOD/minimap 01:55: painted sky, time of day, night, fog, bloom, minimap
+- **sky.js (new):** a single dome shader with:
+  - a gradient plus an aerial-perspective haze strip;
+  - sunset/sunrise bands, strongest under the sun, with a faint Belt of Venus opposite;
+  - an HDR sun disc (×4, so it blooms) with a Henyey-Greenstein halo (g 0.76);
+  - a moon lit by the real sun direction (correct phase, painted maria) and stars rotating about the celestial pole, plus a faint milky way;
+  - a world-anchored cumulus deck: toon two-tone, with rims toward the light;
+  - cirrus streaks and a band of cloud heads on the horizon;
+  - the **Santa Cruz Mountains** ridge (SSE to WNW, about 3–4°) with dark wooded patches, and faint East Bay hills to the NE. Both carry their own aerial perspective and fade to the fog colour at the base.
+  - All noise comes from one 256² tileable texture baked at load (Perlin-Worley, fbm, Worley).
+- **Sky rendering:** the sky draws last at the far plane (`renderOrder 1000`, z = w), so early-z skips covered pixels. Cost:
+  - spawn view about 0.03 ms (the sky is about 5% of the screen);
+  - full-screen sky about 0.55 ms (minimum of GPU timer queries on a contended GPU; the old gradient was 0.02).
+- **Fog matches the sky in every direction:** `fogColor(dir)` in kit `FOG` (uHorizon plus a sun-side glow from the horizontal view direction) is exactly what the dome shows at and below the horizon.
+- **Time of day (`timeOfDay()` in sky.js, wired in kit `// ---- time of day`):**
+  - A 0–24 h clock using the real solar arc for 37.43°N on 21 June (PDT, solar noon 13:10); the moon is a waxing gibbous.
+  - 13 keyframes (night, blue hour, sunrise, morning, noon, golden afternoon at 17:30 = the old palette, golden hour, sunset, dusk) drive:
+    - uLightDir: the sun lifted to at least 9°, the moon to at least 28°, crossfaded in twilight;
+    - uSunTint, uShadeColor/uShade, and **uFill/uBounce** (keyed for the research agent's shade model);
+    - the sky and cloud colours;
+    - fog colour, density, height fog, max and desaturation;
+    - shadow strength (uShadowOn is now a 0–1 strength; 0 at night), cloud-shadow strength, uNight, and a night exposure grade (`todGrade`).
+  - Controls: the pause panel has a **Time** slider showing HH:MM and a **Clock** checkbox (1 game minute per second, off by default). `,` and `.` step 15 min, Shift for 1 h. `?t=19.5` in the URL sets the start time; `triton.tod.set(h)` works from the console. The default is 17:30.
+  - Not done: a `cfg.tod.azimuth` (degrees) knob exists but is 0. With true astronomy the Main Quad's north front is in shade at 17:30; set `azimuth: 40` to bring back the old NW key light.
+- **Fog (look-research #2):** exponential distance fog plus iq analytic height fog, capped, with aerial desaturation (`uFogExp`, `uFogMisc`). At noon that is about 15% at 300 m and 42% at 1 km. `uFogExp.x = 0` keeps the legacy linear fog, so the other scenes are unchanged.
+- **Cloud shadows (#11):** `cloudShadow()` in kit `SHADOW` traces the light up to the sky's cloud deck (same texture, threshold and drift), so the shadows on the lawns are the clouds overhead. About 0.7× in daytime, off at night.
+- **Night:**
+  - `buildingMat` lights a seeded subset of windows, one by one through dusk: warm, with the odd cool one. Shops are about 80% lit and arcades glow.
+  - `PROTOS.lamp` lanterns have `aEmit` (proto() takes an optional third `emit` element), at HDR 2.4, so they bloom.
+  - Emission goes through `applyFogE` and bypasses the night grade.
+  - `styleMat(..., { nightGlow: '#ffb060' })` is a new option for landmark modules.
+- **Post (#6):**
+  - `BloomLitePass`: thresholded bloom at 1/8 + 1/16 resolution (BotW-style: threshold 0.9, intensity 0.13). Stanford uses it via `bloomLite: true`; the other scenes keep UnrealBloom.
+  - Highlight-only tonemap shoulder plus a tiny 3-way grade (`cfg.grade`).
+  - Poster 9 → 48, vignette 0.35 → 0.12.
+- **Impostors:** `bakeImpostors(renderer, protos, rt, row)` reuses its target and is exposed as `trees.atlas.rebake` / `world.relight`. It re-bakes one row per 20 ms when the light moves more than 8° or the tint changes; at most once per 0.5 s while scrubbing, never inside a render. A full re-bake is about 33 ms, so about 5 ms per row. Fog, grade, cloud shadows and sun shadows are off while baking.
+- **minimap.js (new):**
+  - A 160 px round map at top-left, painted once from `stanford.data` (12–70 ms) in a soft game palette: field gold, lawns, woods, dry Lagunita, paths, roads, sandstone buildings with soft shadows.
+  - It rotates with the camera; M toggles north-up (remembered).
+  - It shows a player arrow with a view cone, an N marker on the rim, and a bike badge at `triton.player.bike` (pinned to the rim when out of range, hidden while riding).
+  - Draw cost 0.02 ms. `triton.minimap.snap()` posts it to .snaps.
+- **Bench (High, spawn, same minute, contended GPU):** 14.9 ms before → 13.5–14.7 ms after. No GL errors or shader errors; glade.html checked for regressions.
+- **Snaps:**
+  - `.snaps/sky-spawn-{0630,0900,1300,1730,1945,2020,2300}.png`
+  - `sky-sunset-hz.png`, `sky-hz-2300.png`, `sky-hz-0550.png`, `sky-clouds-noon.png`, `sky-sun-1730.png`, `sky-minimap.png`
+- **Gaps:**
+  - The new Main Quad (landmarks-quad.js) uses `styleMat`, so its arcades and windows don't glow at night until it opts into `nightGlow` (see requests).
+  - The shadow depth pass still renders at night (strength 0).
+  - Cloud edges soften when you look straight up (256² texture magnified).
+
+## main 03:15
+- Default time is now 15:30 (real sun arc kept, no azimuth hack). Stanford diffusion is 0.2 -> 0.06: the glow was milking the whole frame on top of the new fog and tone curve.
+
+## quad landmark agent 01:59 (milestone 2): Quad, church and Hoover refined; night opt-in
+- `landmarks-quad.js`:
+  - Hoover Tower merged into the Quad's meshes, so the whole module is 8 draw calls (36.4k triangles).
+  - Voussoir rings on every arch, including the main gate and the gatehouses.
+  - Church portals resized to the photo, with a recessed inner order. The mosaic now has two muted figure layers
+    (russet/cream, blue/palm green) over a warmer gold, and reads gold at 15:30.
+  - Hoover: a lobby block with an arched entrance, recessed shaft channels, a pale podium roof.
+  - The Oval-front terrace balustrade with urns (collidable, with gaps).
+  - A Burghers of Calais group in front of the west arch of the main gate (see AGENTS-REQUESTS: drop the props).
+- Night: the arcade-shade material uses `nightGlow: '#9a5a26'`, so ceilings and back walls glow like lantern-lit
+  walkways and windows and doors glow.
+- Collision tested: the arcade walkways, the gate passages, the main-gate tunnels and the church portal recesses
+  are walkable. Columns push you out.
+- Bench at spawn (15:30), my meshes on/off interleaved: 14.6 vs 14.3 ms; GL error 0.
+- Snapshots: `.snaps/quad-final-spawn`, `quad-v9-oval`, `quad-v9-inner`, `quad-v9-mcourt`, `quad-v6-walk`,
+  `quad-v6-gatewalk`, `quad-v8-hoovfar`, `quad-v10n-oval` (night), `quad-v10-nwair`.
+- Known gaps:
+  - Stone is flat colour, with no rock-faced texture.
+  - Window glass isn't modelled in the cores' facade-shader walls.
+  - No corner pavilions on the Inner Quad. The outer side and back faces have windows but no arcades (unverified).
+  - The Burghers are simple; the mosaic is stylised.
+  - The court paving colour (terracotta vs the photos' pale buff) belongs to stanford.js.
+
+## optimisation 02:10: data pack, loader, loading screen, vendored three.js, profiling tools
+- **Data pack** `data/pack/` (tools/pack_data.py, ~17 s with zopfli, `--fast` 0.6 s): 2.05 MB total, all gzip, inflated in the
+  browser with DecompressionStream (so it transfers compressed from any host, dev server included).
+  dtm 9.0 MB -> 1.35 MB (int cm, MED predictor, int8 residuals + int32 escapes, max err 5 mm), dtm_outer 0.81 -> 0.18,
+  trees 787 KB JSON -> 118 KB (lossless, same order), roofs 2.37 MB -> 199 KB (per-building indexed cm vertices, max err
+  5 mm; normals stored as 16-bit octahedral tables because sliver triangles carry plane normals a cross product can't
+  recover), world.json (OSM + LiDAR buildings + roof index + styles with prose stripped) 209 KB.
+  `node tools/verify_pack.mjs` checks the decode against the raw files (identical JSON/trees/style fields; heights/roofs ≤ 5 mm).
+- **loader.js** returns the exact structures stanford.js used (`data, dtmMeta/dtmBuf, outMeta/outBuf, LIDAR, LIDAR_TREES,
+  ROOFS {idx,f}, STYLES Map`). `?rawdata` loads the raw files. On localhost it HEADs the sources and falls back to raw (with a
+  console warning) if any is newer than the pack, so re-baked data never goes stale silently. **Re-run
+  `python3 tools/pack_data.py` after changing stanford.json / lidar / roofs / styles.**
+- stanford.js top block now `const PACK = await loadWorld(...)`. Requested (AGENTS-REQUESTS): `const { ROOFS, STYLES } = PACK;`
+  (blocking for deploy), gradePad (bit-identical, -300..400 ms load), no-readback local mask (tile hitch 15-20 -> 5-6 ms),
+  compileAsync, bloom/diffusion cost, tree refresh grid, shadow notes. Ready patches: `tools/patches/*.json`,
+  `python3 tools/patches/apply.py <n>`.
+- stanford.html: minimal loading curtain ("Stanford" + 1 px bar; bytes fill 70 %, build creeps on the compositor, fades on
+  the first frame; `window.__tritonLoad.progress(f)`), modulepreload for the module graph, preload for the pack.
+- three.js r160 vendored (`vendor/three/three.module.min.js` + the 12 addon files actually imported, MIT LICENSE); all 8
+  explorations/*.html importmaps point there. No CDN dependency left except Google Fonts.
+- `python3 tools/pack.py [--out dist]` writes a deployable folder (html/js/css, vendor, data/pack, .gz/.br siblings; no raw
+  data, .snaps, tools, docs). Stanford page = 2.36 MB gzip total (data 2.06, three 0.18). Tested by serving dist/.
+- Profiling (own headless Chrome via CDP, never the shared pane): `node tools/cdp_profile.mjs [--before] [--runs 3] [--cpu]
+  [--net 40] [--patch f.json] [--hitchprof] [--frameprof] [--evalfile tools/spots_probe.js|tools/runtime_probe.js]`.
+  `--patch` serves patched JS without touching shared files, so a proposed change can be measured first.
+- Numbers (headless Chrome, M4, 1276x1598 @2, median of 3; GPU ms are noisy while other agents render):
+  transfer 14.6 MB raw (8.9 MB gzip) -> 2.36 MB gzip deployed (3.6 MB on the uncompressed dev server, once request 1 lands);
+  first frame localhost 1214 ms -> 963 ms with requests 1-3 (1259 ms with only my part, since roofs/styles still load raw);
+  40 Mbps link 4521 ms -> 1366 ms. Cold shader cache first visit: 2.9 s, 2.36 s of it program linking (-> compileAsync).
+  Frame ms (High, min of 5x bench(20)) spawn 20.5/19.6, Eng Quad 20.7/20.8, Arboretum 22.8/22.7, Dish foothills 16.4/19.1
+  before/after: unchanged within noise, same calls/triangles (166/4.98M, 138/3.84M, 155/4.42M, 28/0.87M).
+  Spawn: snapshot `opt-pane` (pane) and `opt-pack-spawn` vs `opt-raw-spawn` (headless) look identical; gl error 0, no new
+  console errors (the 404 is the pre-existing `core-archetypes.json` fetch in the old styles block).
+- Known gaps: per-layer GPU costs couldn't be isolated reliably (shared GPU); repeat `--evalfile tools/runtime_probe.js` when
+  the other tabs are idle. The global 4096² paint + mask (~200-450 ms of load) would move to a Worker/OffscreenCanvas next.
+
+## main 05:00
+- Applied optimisation patches 1-4 and re-packed data (pack is current). Built dist/ (2.36 MB gzip).
+- Tree refresh: grid-indexed, two cadences (near 25 m, far 120 m), far work spread over frames into back buffers. Worst step 18 ms -> 6.6 ms, typical <2 ms.
+- Removed the old Burghers props and lamps inside the Quad complex; Inner Quad paving is now buff (#d8c39d).
+
+## campus landmark (wave 2) 02:26: landmarks-campus.js — students' daily places, the Row, first-wave fixes
+- **What (all in `landmarks-campus.js`; 47 more ids in `replaces`, 87 in total):**
+  - **Academic buildings:**
+    - Lathrop Library: upper floors over glazed pilotis, floor bands, a taller centre block, west steps.
+    - Littlefield: a U plan with pyramid corner pavilions and big square columns.
+    - Law School / Crown Quad: board-marked concrete piers in front of deep glazed bays, a thick fascia, tile hips, a courtyard seat ring.
+  - **Arrillaga Family Dining Commons:** pilasters, a west portico, twin tile hips, and a terrace with red umbrellas.
+  - **Florence Moore:** 7 three-storey wings taken from the OSM ring around a one-storey commons, with end pilasters, an iron balcony over the breezeway, and timber decks and café tables in the court.
+  - **Dorms:**
+    - Wilbur: 8 houses plus dining. Each is a slab with a low lounge wing, with mid-century slab bands.
+    - Stern: two storeys with three-storey end bars, part of it with terracotta cladding.
+    - Roble: tan, with ivy that keeps the windows visible (see below), and a round-arched entrance with a balcony and steps.
+    - Lagunita Court: 10 buildings of yellow-cream stucco with tile gables, chimneys, and a green awning and balconette on each.
+  - **The Row (40 houses):** each house is its own kind (Craftsman, Spanish, Colonial, Tudor or 1970s) with seeded colours. Each has a porch facing its street, a cross gable, a front door and a chimney.
+  - **Patios:** red-umbrella café patios at Coupa (Green Library) and at Tresidder.
+  - **Fixes:**
+    - Shriram: limestone coursing, an arched arcade, red-brown frames, a dark deep eave.
+    - Allen: SEQ buff stucco and tile, with an arcaded base.
+    - Huang rotunda: warm coursing, a plinth and proud corner piers.
+    - Bing lobby: 3.3 m panes with thin mullions.
+    - Clark: red external stairs.
+    - Fountains (Green, Old Union, Claw, MemAud, Meyer): now sit on the minimum terrain under the rim.
+- **How:**
+  - Massing comes from LiDAR, now measured above the DTM, so slopes no longer skew it.
+  - A scratch decomposer (largest rectangles in the footprint, eave p20 / top p97 per rectangle) produced the WILBUR/STERN/LAGCT tables, which `massing()` builds.
+  - New helpers: `edges`, `EM` (edge frame), `piers`, `ivy`, `umbrella`, `massing`, `minGy`/`minH`.
+  - Ivy is an overlay 4 cm proud of the wall that carries the facade shader's own window layout. Notes are in `data/styles/campus-refs.md` §7.
+- **Numbers:**
+  - Hand triangles: 16.6k → 41.2k (`campusStats`). The Row is 9.6k across 40 houses; the next largest is patios at 2.5k. Every building is ≤ 2.7k hand triangles, plus its walls.
+  - No new materials. Chunk set unchanged (106).
+- **Bench (High, spawn, same minute, 3×40 frames):**
+
+  | | ms | draw calls | Mtris |
+  |---|---|---|---|
+  | `?nocampus` | 15.4 / 15.4 / 15.5 | 166 | 5.09 |
+  | with the module | 15.2 / 15.3 / 14.9 | 167 | 5.12 |
+
+  - The difference is within noise. The +1 call is a chunk whose bounding sphere now reaches the spawn view.
+  - GL error 0. No console errors from the module; the only error is a favicon-style 404 that is present without it too.
+- **Request:** the SEQ plaza paving, with exact polygons and the tree list, is in AGENTS-REQUESTS.
+- **Snaps (`.snaps/`):**
+  - Aerials: `campus2-a-row`, `campus2-a-lathrop`, `campus2-a-law`, `campus2-a-afdc`, `campus2-a-flomo`, `campus2-a-wilbur`, `campus2-a-roble`, `campus2-a-lagct`.
+  - Street level: `campus2-lathrop2`, `campus2-law2`, `campus2-littlefield2`, `campus2-flomo3`, `campus2-flomo4`, `campus2-roble-final`, `campus2-lagct2`.
+  - The Row: `campus2-row-tudor`, `campus2-row-kappa`, `campus2-row-terra`, `campus2-h1`, `campus2-h4`, `campus2-row-street`.
+  - Patios and fixes: `campus2-coupa`, `campus2-tres-patio`, `campus2-huang3`, `campus2-clark4`, `campus2-bing4`, `campus2-spawn`.
+  - Some snaps were taken with the tree layers hidden (`layers.set(31)`) so the buildings are visible.
+- **Known gaps:**
+  - Row houses still read as big boxes with porches: no bay windows or dormers, and no per-house photo match.
+  - Stern was not checked at street level (my cameras landed inside its wings).
+  - Lathrop's light well is not modelled.
+  - FloMo's wing ends all get the same balcony treatment.
+  - Wilbur's dining roof reads as a broad red plane from the air.
+  - The Tresidder patio sits on lawn, not paving.
+
+## main 05:30: overnight pass complete
+- All agents finished and their work is integrated (SEQ paving painted, horizon cloud bank softened). Spawn High 13.4 ms, 167 draws, 5.1 M tris, GL 0. dist/ 2.36 MB gzip.
+
+## main 07:40: Hoover Tower refinement
+- Feedback: the shaft had a 3×9 grid of windows per face (108 in all). The real tower has almost none.
+- `landmarks-quad.js` `hooverTower()` rebuilt from Commons photos (rows added to `data/styles/quad-refs.md`):
+  - **Shaft:** base block and sloped water table. Each face has 3 recessed bays (0.35 m) with arched heads and paired round-headed windows, 6 centre-bay slits, 2 squares over the centre arch, impost bands and a two-step cornice. The shaft tapers 4.5% from base to cornice.
+  - **Belfry:** a chamfered octagon. Each main face has one grilled arch between fluted piers and a medallion; each chamfer has a narrow arch. Dark interior with a carillon frame; stepped corner pinnacles, lower than before.
+  - **Colour:** the stucco is greyer, `#cfc1a1`→`#e9e0cb`.
+- **Fixes:** windows were z-fighting at range, so they now sit 0.12 m off their panel. Gaps under the cornice that showed sky are closed.
+- **Numbers:** tower mesh is about 2.1k triangles. Spawn on High measured 12.9 / 13.4 / 13.6 ms with 167 draw calls and 5.12 Mtris, unchanged from before. GL errors: 0.
+- **Snapshots:** `.snaps/hoover-before-*` and `.snaps/hoover-after-*`.
+- **Known gaps:**
+  - The podium is still generic `addBuilding` punched windows; the real one has a ribbon of small square windows under a deep cornice.
+  - The belfry grilles are solid dark, not bars.
+
+## main 09:10: Hoover Tower ratios and podium, measured
+- `hooverTower()` in `landmarks-quad.js` is rebuilt from measurements. Sources are listed in `data/styles/quad-refs.md`:
+  - full-density LiDAR of the tower and podium;
+  - the 1/16" Bakewell & Brown elevation (purl rg068rv5406);
+  - the 1965 grille-work sheet (purl xy932ms3040).
+- **Above the shaft:** the old model was too tall and narrow. The belfry was ±6.8 m at 62–74 m; it is now ±7.25 m, with
+  piers to 7.95 m and chamfers, at 58.8–67.7 m.
+  - Pinnacles moved from (±7.2, ±7.2) to (±6.6, ±6.6), tight against the chamfers, and peak at 63.7 m.
+  - The drum is an octagon with apothem 6.95 m, up to 69.8 m.
+  - The dome went from r 5.3 m (78–83.6 m) to r 6.3 m (69.8–77.85 m). The lantern cap reaches 84.5 m.
+- **Shaft:** ±8.4 m tapering to ±8.15 m, cornice 56.6 m. Bays, string course and windows follow the drawing's heights.
+- **Podium:** stepped LiDAR masses replace the generic `addBuilding` boxes:
+  - wings 6.67 m with deep-revealed windows and pier plaques;
+  - terrace 9.85 m with a row of small squares and a string course;
+  - base block 13.9 m;
+  - north entrance with the arched portal, archivolt, columns and impost blocks, and a hipped tile pavilion.
+- Collision now follows the podium outline.
+- **Numbers:** the tower mesh is about 3.1k triangles. Draw calls (167) and Mtris (5.12) are unchanged; GL errors: 0.
+  - Frame time read about 31 ms in this run, but toggling the tower mesh on and off reads the same (30.1–32.4 ms).
+    Something outside the scene was loading the GPU, most likely another Chrome window. The 13.4 ms baseline still needs
+    re-measuring once the GPU is quiet.
+- **Snapshots:** `.snaps/hoover2-*`.
+- **Known gaps:**
+  - No entrance statues or steps.
+  - Belfry grilles are solid dark.
+  - The pinnacle ribs are simple.
+
+## main 2026-10-28: ground pixelation, bike wheels, Genshin-style trees
+- **Ground pixelation** (`stanford.js` `groundPaint()`, `groundMat()`):
+  - Up close, the thresholded grass mask (25 cm texels) and the colour paint (12.5 cm) were magnified bilinearly into
+    saw-tooth lawn and path borders. The near window now uses a cubic B-spline for the mask and Catmull-Rom for the
+    colour (`CUBIC`, within 70 m).
+  - At 100–500 m the 0.63 m global mask showed 30–40 px teeth. A new 1 km mid window (25 cm colour and mask,
+    B-spline) sits between the near window and the global paint. It recentres after 200 m of travel and repaints over
+    two frames. The global mask now has mipmaps, so it no longer shimmers far away.
+- **Bike through the ground** (`player.js`, `kit.js`, `stanford.js`):
+  - The player stood on bilinear `heightAt`, but the drawn terrain is 4 m triangles (10 m outside campus). In
+    hollows the drawn surface sat above it. New `drawnHeightAt` reproduces the mesh's triangles and split diagonal;
+    `world.height` uses it.
+  - Each wheel now rests on a 7-point profile along the tyre. Height damping can lag going down but never into the
+    ground. After posing, an exact check in the bike frame (yaw, pitch, roll) lifts the bike by any lower-arc tyre
+    point still under the ground, plus 2 cm.
+  - Walking feet no longer lag into uphill slopes.
+  - Ride test: 36 rides over the steepest LiDAR slopes and embankments within 700 m of spawn (4 headings each, plus a
+    leaning turn). The lowest tyre point stayed 0.4–3.4 cm above the drawn ground. Before the exact check, one steep
+    downhill dipped 1.9 cm under.
+  - New debug handle: `triton.step(n)` advances n frames without saving a PNG.
+- **Trees** (research in `data/styles/genshin-trees.md`):
+  - **Thinning:** the module-level `TREES` list thins the LiDAR trees. The larger tree wins; any trunk closer than
+    1.6× a kept neighbour's crown radius is dropped. Groves (8+ trees within 20 m) get noise clearings 15–30 m
+    across. Palm Drive and the Inner Quad palms are protected. Result: 32,578 → 20,361 trees.
+    - Litter discs and the props-avoid grid use the thinned list.
+    - OSM `natural=tree` nodes were never planted, so nothing changed there.
+  - **Shrubs:** none on mown lawns, 0–2 elsewhere. Count 48,407 → 11,532.
+  - **Canopy lift:** prototype trunks are raised so the leaf canopy starts at ~35% of height (big oaks) or ~40%
+    (small oaks); before it was 12% and 7%. A 13 m oak's canopy now starts at ~4.5 m instead of 1.5 m. The far blobs
+    now span the canopy, not the trunk.
+- **Numbers:** at spawn (High, viewport 1276×1598) the frame is 15.0–15.2 ms, 167 draw calls, 3.93 Mtris (was 5.12).
+  - Switching the cubic ground filtering on and off measures within noise (15.2 vs 16.9–17.3 ms, the plain version
+    slower), so the frame time is noisy.
+  - GL errors: 0.
+  - The only console error is a 403 from a wiki image a research agent opened in the same tab.
+  - `dist/` is repacked.
+- **Snapshots:** `.snaps/tg-before-*` and `.snaps/tg-after-*`.
+- **Known gaps:**
+  - Painted road and curb shapes still show small jogs where several road strokes overlap. These are in the source
+    shapes, not texels.
+  - The mid window costs about 64 MB of canvas memory plus textures.
+  - The far blobs are trunkless spheres.
+
+## main 2026-10-28 (2): Google 3D Tiles reference layer, OSM street furniture, mapped trees
+- **Google Photorealistic 3D Tiles** (`tiles3d.js`, new; `vendor/3d-tiles-renderer/`, which is 0.3.39 Apache-2.0
+  `src/` only, the last release that supports three r160; three r160's GLTF and Draco loaders added to
+  `vendor/three/addons/`):
+  - **Controls:** G cycles off → overlay → tiles only. On first use it asks for a Map Tiles API key, kept in
+    localStorage only. Google's logo and attributions show while the layer is on.
+  - **Use:** reference only. Google's terms forbid storing, tracing or extracting the meshes, so nothing is placed
+    from them.
+  - **Alignment:** the layer is fitted to our flat projection. Scale is corrected 0.37% north–south and 0.12%
+    east–west (KX/KZ vs true WGS84 metres per degree). Height uses NAVD88 plus a −32.4 m GEOID18 offset.
+  - **Not checked yet:** no key yet, so tiles have not loaded and the alignment has not been confirmed visually.
+  - `stanford.html` importmap gains `three/examples/jsm/`. `window.stanford.originGround` is exposed.
+- **Street furniture from OSM** (`tools/build_furniture.py` turns the Overpass dump `data/osm-furniture.json`
+  into `data/pack/furniture.json`, 49 KB):
+  - **Counts:** 1,705 props: 410 stop and 21 yield signs, 272 benches, 175 picnic tables, 146 signal poles,
+    123 bollards, 112 bike-hoop racks, 101 bus stops (13 with shelters), 96 lamps, 80 bins, 56 sculptures,
+    40 hydrants, 28 blue-light phones, 24 info boards, 11 mailboxes, 10 drinking fountains.
+  - **Stop and yield signs:** use OSM direction=forward/backward and stand kerbside on the right of the approach,
+    facing traffic.
+  - **Benches:** face the nearest path, or follow their direction tag. Bench ways are split into 1.9 m benches.
+  - **Picnic tables and racks:** run along the nearest path.
+  - **Lamps:** generated lamps are skipped within 18 m of a mapped one.
+  - New prototypes are in `PROTOS`. Solid ones (picnic tables, sculptures, shelters, boards, phones, mailboxes)
+    collide.
+- **Mapped trees:** 854 OSM tree nodes are kept in the same file.
+  - A LiDAR tree within 4 m of a mapped tree is pinned: it is never thinned, and it is drawn as a palm when the map
+    says Phoenix canariensis or palm.
+  - 228 mapped trees with no LiDAR match are planted from the map.
+  - Generated Palm Drive palms are skipped where the map has its own.
+  - Palms went from 201 to 429.
+- **Numbers:** at spawn (1276×1598) the frame is 15.0–15.4 ms, 203 draw calls (+36 from the new prop types),
+  4.86 Mtris (+0.93, mostly the extra palms). GL errors: 0. `dist/` is repacked (gzip 2.82 MB).
+- **Snapshots:** `.snaps/fur-*`.
+- **Known gaps:**
+  - The 784 mapped crossings (zebra paint) and 132 staircases are not drawn yet.
+  - Hedges, fences and walls (OSM ways) are not drawn yet.
+  - Signs have no text; STOP is four blocks.
+  - Sculptures are generic bronzes on a plinth.
+  - Street-name signs are not in OSM. They would need Mapillary detections (CC BY-SA, needs a free client token).
+
+## main 2026-10-28 (3): Google tiles kept local and inside the free tier
+- **Local only:** `tiles3d.js` is imported only on localhost. `tools/pack.py` leaves it out of `dist/`, along with
+  `vendor/3d-tiles-renderer/` and the draco and GLTF loaders. A shared build sends no requests to the Map Tiles API
+  and needs no key; Google Fonts is its only Google host.
+- **Session cap:** a browser-side cap of 25 sessions a day and 900 a month (Google's free tier is 1,000 a month) is
+  stored in localStorage; `triton.googleTiles.usage()` shows the count.
+- **No extra sessions:** autoRefreshToken is off, so no session is opened without a G press.
+- **Still needed:** the hard guarantee is a quota the user sets in Google Cloud.
+
+## main 2026-10-28 (4): shadow floor, bike on landmark surfaces
+- **Shadows lighter than the lit surface** (`kit.js` `toonShade`, `player.js` avatar shader):
+  - Cause: at 15:30 the cool fill gave shadow only 0.76× the lit luminance, and its blue channel (0.77) was above
+    the sunlit blue (0.755). Blue-grey and pale surfaces in shadow could read lighter than sunlit ones. The avatar
+    mixed dark cloth toward the pale sky colour.
+  - Fix: new `shadeCap()` holds shade to at most 60% of the lit luminance, keeping its cool hue, and eases off as the
+    sun weakens at dusk and night. The avatar uses the same cap.
+- **Bike through raised ground** (`stanford.js` `walkOverlay()`, `kit.js`, `player.js`):
+  - Cause: landmark pieces drawn above the terrain (steps, plazas, arcade floors, fountain rims, the Oval's flower bed
+    mound) weren't in the height data, so wheels and feet sank through them.
+  - Bake: their upward-facing triangles are rasterised once into a sparse 0.5 m grid, 69k cells.
+  - Query: `world.height(x, z, y)` returns the highest surface within a 0.55 m step of the asker's height `y`, so
+    feet, wheels and dismounts climb steps and drop off plaza edges, and roofs overhead are ignored.
+  - The tyre lift check now covers the whole tyre circle (36 points), so kerbs and step risers meet the tyre's front.
+  - Ride test: 32 crossings over raised landmark spots and the steepest slopes stayed at or above −0.8 cm. That one
+    case is a sampling disagreement at a step edge, smaller than the tyre's 2 cm thickness.
+- **Snapshots:** `.snaps/sh-after-*`. GL errors: 0. `dist/` is repacked.
+
+## main 2026-10-28 (5): jumping and first person
+- **Space** (`kit.js` input and rig sections; `player.js`):
+  - On foot it jumps: 6.8 m/s up, gravity 22 m/s², a ~0.94 m apex and ~0.6 s in the air. You land on whatever is
+    below, including landmark surfaces from the walkable overlay.
+  - Stepping off a ledge more than 0.6 m high now falls instead of gliding down.
+  - On the bike it is a bunny hop (`avatar.hop()`): the bike clears ~0.35 m with its nose a little high.
+  - The student has a mid-air pose (`poseAir`): knees tucked rising, legs reaching falling, arms out.
+- **V toggles first person:**
+  - The eye sits at the student's head, and the body is hidden so it never fills the lens. The bike stays visible,
+    so you see the basket and bars when riding.
+  - FOV is 72°, widening when sprinting or riding fast. The reticle shows.
+  - On foot the body turns with the view. On the bike the view drifts back to the bike's heading while moving.
+- **Debug:** `triton.player.jump()`, `triton.player.firstPerson = true`, `triton.player.air`.
+- **Snapshots:** `.snaps/jump-apex.png`, `fp-walk.png`, `fp-ride3.png`. GL errors: 0. `dist/` is repacked.
+- **Known gap:** in first person the student casts no shadow, because the hidden body is also skipped by the
+  shadow pass.
+
+## main 2026-10-28 (6): web-swing, smoother shadows, position copy
+- **Web-swing** (`kit.js` rig section; anchors in `stanford.js` `world.anchors`). Controls: hold left mouse (pointer
+  locked) or R. It follows the Insomniac Spider-Man model from public descriptions; the linked Reddit analysis
+  couldn't be opened from here.
+  - **Anchors:** every roof edge at eave height every ~6 m (LiDAR heights; Hoover reaches ~60 m) and the upper canopy
+    of each big tree, in a 20 m hash.
+  - **Target choice:** the best anchor ahead of the camera (or the direction of travel when already flying), 10–77°
+    up, 7–58 m away, with at least 6 m of usable rope. With nothing in range, no web.
+  - **Rope:** it only pulls (pendulum constraint). It is shortened so the bottom of the arc clears the ground by
+    1.4 m; far anchors zip you in at 22 m/s rather than snapping.
+  - **Moves:** Shift reels in, WASD nudges, speed caps at 36 m/s. Releasing on the upswing adds 3.5 m/s up, and Space
+    lets go with a 6.5 m/s jump. Momentum carries until landing, and the lens widens with speed.
+  - **Rope visual:** a thin white rope from the raised hand, shooting out over 0.08 s.
+  - **Debug:** `triton.player.web = true`, `.swinging`, `.rope`, `triton.lastWeb`.
+- **Shadows:** `shadowAt` now uses a bilinear-weighted 4×4 PCF instead of 9 unfiltered taps 1.5 texels apart. Shadow
+  edges no longer step or streak; this fixes the "weird texture" under eaves, which the darker shadows had made more
+  visible. Cost is about +1 ms at 1786×2236 (15.6–16.0 vs 13.8–15.0 ms), over the 0.5 ms budget. On Medium/Low it
+  could drop back to 9 taps if needed.
+- **P** copies the player's position, ground height and yaw to the clipboard, for bug reports.
+- Generated Oval benches are skipped within 8 m of a mapped OSM bench (they were overlapping).
+- **Snapshots:** `.snaps/web-swing.png`, `sh-pcf-*`. GL errors: 0. `dist/` is repacked.
+- **Known gaps:**
+  - Campus buildings are low (~12 m), so most swings are short and close to the ground. Hoover and the trees give
+    the big arcs.
+  - There is no arm-reaching pose on the rope.
+  - The user's "feet through the floor" spot is not reproduced yet; P now copies its coordinates.

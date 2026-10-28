@@ -1,0 +1,14 @@
+{
+ "x0": -1920.0,
+ "z0": -1610.0,
+ "d": 10.0,
+ "nx": 389,
+ "nz": 520,
+ "format": "float32 little-endian, row-major, rows along +z; value[j*nx+i] at (x0+i*d, z0+j*d)",
+ "min": 9.17,
+ "max": 162.6,
+ "measured_frac": 0.963,
+ "datum": "Absolute orthometric elevation in metres, NAVD88 (GEOID18), from USGS 3DEP CA_SantaClaraCounty_2020 ground returns (class 2). World coords use the build_stanford.py projection (LAT0,LON0 = 37.42740,-122.17020).",
+ "origin_ground": 27.38,
+ "note": "10 m version over the whole old-DEM bbox; same datum as dtm.bin. Cells beyond the Santa Clara County survey edge (north of San Francisquito Creek) are extrapolated (see measured_frac)."
+}

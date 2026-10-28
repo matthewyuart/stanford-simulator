@@ -1,0 +1,14 @@
+{
+ "x0": -1400.0,
+ "z0": -1600.0,
+ "d": 2.0,
+ "nx": 1501,
+ "nz": 1501,
+ "format": "float32 little-endian, row-major, rows along +z; value[j*nx+i] at (x0+i*d, z0+j*d)",
+ "min": 8.99,
+ "max": 116.28,
+ "measured_frac": 0.758,
+ "datum": "Absolute orthometric elevation in metres, NAVD88 (GEOID18), from USGS 3DEP CA_SantaClaraCounty_2020 ground returns (class 2). World coords use the build_stanford.py projection (LAT0,LON0 = 37.42740,-122.17020).",
+ "origin_ground": 27.38,
+ "note": "Elevation at world origin (Main Quad courtyard) is 27.38 m; old stanford.json ground was 32.22 m (old DEM), so new_absolute - old_absolute at the origin = -4.84 m. To use as scene heights relative to the origin, subtract origin_ground."
+}

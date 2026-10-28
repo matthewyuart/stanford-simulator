@@ -1,0 +1,14 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "explorations",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "explorations/tools/serve.py",
+        "5173"
+      ],
+      "port": 5173
+    }
+  ]
+}

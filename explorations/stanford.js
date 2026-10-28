@@ -1,0 +1,1517 @@
+// Stanford University at 1:1. Every building footprint, path, lawn, wood and mapped tree comes from
+// OpenStreetMap, laid on real elevation and simplified into the Triton paper style. Landmarks the map
+// can't describe (Hoover Tower's belfry, Memorial Church's mosaic, the Dish) are modelled by hand.
+// Data: tools/build_stanford.py (OSM -> data/stanford.json), tools/lidar_*.py (USGS 3DEP LiDAR -> ground grids,
+// measured building heights, trees), tools/roofs.py (straight-skeleton roofs), research in data/styles/.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createApp, styleMat, rng, at, segGeo, U, FOG, SHADOW, CAMFADE, TOON, makeMirror } from './kit.js';
+import { grass, fluffyTree, birds, NOISE } from './nature.js';
+
+const V3 = THREE.Vector3, V2 = THREE.Vector2;
+// Data: loader.js fetches the compact pack (data/pack/, tools/pack_data.py; ~2 MB) and decodes it into the same
+// structures the raw files gave (`?rawdata` loads the raw files). PACK.ROOFS / PACK.STYLES are the roof bake and
+// research styles. window.__tritonLoad (stanford.html) is the loading bar.
+import { loadWorld } from './loader.js';
+const PACK = await loadWorld({ onProgress: f => window.__tritonLoad?.progress(f) });
+const { data, dtmMeta, dtmBuf, outMeta, outBuf, LIDAR, LIDAR_TREES } = PACK;
+const [LAT0, LON0] = data.origin, KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KZ = 110574;
+const proj = (lat, lon) => [(lon - LON0) * KX, -(lat - LAT0) * KZ];
+const pts = a => { const o = []; for (let i = 0; i < a.length; i += 2) o.push([a[i] / 10, a[i + 1] / 10]); return o; };
+const signedArea = r => { let s = 0; for (let i = 0; i < r.length; i++) { const a = r[i], b = r[(i + 1) % r.length]; s += a[0] * b[1] - b[0] * a[1]; } return s / 2; };
+const ccw = r => signedArea(r) < 0 ? r.slice().reverse() : r;
+const centroid = r => r.reduce((s, p) => [s[0] + p[0] / r.length, s[1] + p[1] / r.length], [0, 0]);
+const inRing = (r, x, z) => { let c = false; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, zi] = r[i], [xj, zj] = r[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+
+// ---------------------------------------------------------------- terrain height (CPU + GPU, same bilinear)
+// LiDAR bare earth: a 2 m grid over campus, a 10 m grid out to the foothills. Heights are re-zeroed so the
+// Main Quad courtyard is y = 0.
+const heightGrid = (m, buf) => { const F = new Float32Array(buf); for (let i = 0; i < F.length; i++) F[i] -= m.origin_ground; return { ...m, F, x1: m.x0 + (m.nx - 1) * m.d, z1: m.z0 + (m.nz - 1) * m.d }; };
+const GI = heightGrid(dtmMeta, dtmBuf), GO = heightGrid(outMeta, outBuf);
+const within = (G, x, z, pad = 0) => x >= G.x0 + pad && z >= G.z0 + pad && x <= G.x1 - pad && z <= G.z1 - pad;
+const sample = (G, x, z) => {
+  const gx = Math.min(Math.max((x - G.x0) / G.d, 0), G.nx - 1.001), gz = Math.min(Math.max((z - G.z0) / G.d, 0), G.nz - 1.001);
+  const i = gx | 0, j = gz | 0, fx = gx - i, fz = gz - j, k = j * G.nx + i, F = G.F;
+  const a = F[k] + (F[k + 1] - F[k]) * fx, b = F[k + G.nx] + (F[k + G.nx + 1] - F[k + G.nx]) * fx;
+  return a + (b - a) * fz;
+};
+const heightAt = (x, z) => within(GI, x, z) ? sample(GI, x, z) : sample(GO, x, z);
+// Height of the ground as drawn. The terrain meshes are triangles over a coarser lattice than the bilinear grid
+// (4 m tiles on campus, 10 m outside), so between vertices the drawn surface can sit above heightAt in hollows;
+// the player and the bike's wheels stand on this, with the same split diagonal as the meshes.
+const TERRAIN_TILE = 300, TERRAIN_STEP = 4;
+const latticeAt = (x0, z0, d, x, z) => {
+  const gx = (x - x0) / d, gz = (z - z0) / d, i = Math.floor(gx), j = Math.floor(gz), fx = gx - i, fz = gz - j;
+  const X = x0 + i * d, Z = z0 + j * d, h10 = heightAt(X + d, Z), h01 = heightAt(X, Z + d);
+  if (fx + fz <= 1) { const h00 = heightAt(X, Z); return h00 + (h10 - h00) * fx + (h01 - h00) * fz; }
+  const h11 = heightAt(X + d, Z + d); return h11 + (h01 - h11) * (1 - fx) + (h10 - h11) * (1 - fz);
+};
+const TILE_X1 = GI.x0 + TERRAIN_TILE * Math.ceil((GI.x1 - 1 - GI.x0) / TERRAIN_TILE), TILE_Z1 = GI.z0 + TERRAIN_TILE * Math.ceil((GI.z1 - 1 - GI.z0) / TERRAIN_TILE);
+const drawnHeightAt = (x, z) => {
+  const tiles = x >= GI.x0 && z >= GI.z0 && x <= TILE_X1 && z <= TILE_Z1, tile = tiles ? latticeAt(GI.x0, GI.z0, TERRAIN_STEP, x, z) : -1e9;
+  return within(GI, x, z, 12) ? tile : Math.max(tile, latticeAt(GO.x0, GO.z0, 10, x, z));
+};
+const cells = (G, x0, z0, x1, z1, fn) => { // visit grid nodes inside a world-space box
+  const i0 = Math.max(0, Math.floor((x0 - G.x0) / G.d)), i1 = Math.min(G.nx - 1, Math.ceil((x1 - G.x0) / G.d));
+  const j0 = Math.max(0, Math.floor((z0 - G.z0) / G.d)), j1 = Math.min(G.nz - 1, Math.ceil((z1 - G.z0) / G.d));
+  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) fn(G.x0 + i * G.d, G.z0 + j * G.d, j * G.nx + i);
+};
+const bbox = r => [Math.min(...r.map(p => p[0])), Math.min(...r.map(p => p[1])), Math.max(...r.map(p => p[0])), Math.max(...r.map(p => p[1]))];
+
+// Landmark frames, measured from the data so they sit exactly where the map says.
+const B = data.buildings.map(b => ({ ...b, rings: b.r.map(pts) }));
+const quad = B.find(b => b.n === 'Main Quad');
+const court = quad.rings.slice(1).reduce((m, r) => Math.abs(signedArea(r)) > Math.abs(signedArea(m)) ? r : m);
+const courtC = centroid(court);
+const courtEdges = court.map((a, i) => [a, court[(i + 1) % court.length]]);
+const southEdge = courtEdges.reduce((m, e) => (e[0][1] + e[1][1]) > (m[0][1] + m[1][1]) ? e : m);
+const churchM = [(southEdge[0][0] + southEdge[1][0]) / 2, (southEdge[0][1] + southEdge[1][1]) / 2];
+const longEdge = courtEdges.reduce((m, e) => Math.hypot(e[1][0] - e[0][0], e[1][1] - e[0][1]) > Math.hypot(m[1][0] - m[0][0], m[1][1] - m[0][1]) ? e : m);
+const AXIS = Math.atan2(longEdge[1][1] - longEdge[0][1], longEdge[1][0] - longEdge[0][0]); // campus grid angle
+const courtLen = Math.hypot(longEdge[1][0] - longEdge[0][0], longEdge[1][1] - longEdge[0][1]);
+const courtWid = Math.abs(signedArea(court)) / courtLen;
+const oval = pts(data.areas.grass.find(a => a.n === 'The Oval').r[0]), ovalC = centroid(oval);
+const lake = data.areas.water.find(a => a.n === 'Lake Lagunita');
+const lakeRing = lake ? pts(lake.r[0]) : null;
+const DISH = proj(37.40864, -122.17895);
+
+const segDist = (px, pz, r) => {
+  let best = Infinity;
+  for (let i = 0; i < r.length; i++) {
+    const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length], ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez;
+    const t = L2 ? Math.min(1, Math.max(0, ((px - ax) * ex + (pz - az) * ez) / L2)) : 0;
+    best = Math.min(best, Math.hypot(px - ax - ex * t, pz - az - ez * t));
+  }
+  return best;
+};
+// Carve Lake Lagunita's basin into the height grid: a shallow dry bowl.
+let lakeLevel = 0;
+if (lakeRing) {
+  lakeLevel = Math.min(...lakeRing.map(([x, z]) => heightAt(x, z))) - 0.25;
+  const [x0, z0, x1, z1] = bbox(lakeRing);
+  cells(GI, x0, z0, x1, z1, (x, z, k) => { if (inRing(lakeRing, x, z)) GI.F[k] = Math.min(GI.F[k], lakeLevel - 0.6 - 0.6 * Math.min(1, segDist(x, z, lakeRing) / 40)); });
+}
+
+// Grade a level pad under every building (plus a 6 m ramp), the way real sites are built: floors are
+// level, so windows and arcades line up with the ground they stand on.
+const RAMP = 6;
+// Same result as the cell-by-cell inRing/segDist version (bit-identical), ~12x faster: per grid row the ring's
+// even-odd crossings are computed once, and only edges within RAMP of the row are measured for the ramp.
+function gradePad(G, r, g, ramp) {
+  const n = r.length, ax = new Float64Array(n), az = new Float64Array(n), ex = new Float64Array(n), ez = new Float64Array(n), L2 = new Float64Array(n);
+  let x0 = Infinity, z0 = Infinity, x1 = -Infinity, z1 = -Infinity;
+  for (let i = 0; i < n; i++) {
+    const a = r[i], b = r[(i + 1) % n]; ax[i] = a[0]; az[i] = a[1]; ex[i] = b[0] - a[0]; ez[i] = b[1] - a[1]; L2[i] = ex[i] * ex[i] + ez[i] * ez[i];
+    x0 = Math.min(x0, a[0]); z0 = Math.min(z0, a[1]); x1 = Math.max(x1, a[0]); z1 = Math.max(z1, a[1]);
+  }
+  const i0 = Math.max(0, Math.floor((x0 - ramp - G.x0) / G.d)), i1 = Math.min(G.nx - 1, Math.ceil((x1 + ramp - G.x0) / G.d));
+  const j0 = Math.max(0, Math.floor((z0 - ramp - G.z0) / G.d)), j1 = Math.min(G.nz - 1, Math.ceil((z1 + ramp - G.z0) / G.d));
+  const cross = new Float64Array(n), near = new Int32Array(n), F = G.F;
+  for (let j = j0; j <= j1; j++) {
+    const z = G.z0 + j * G.d;
+    let nc = 0, nn = 0;
+    for (let i = 0, k = n - 1; i < n; k = i++) { // same arithmetic as inRing (edge i -> previous vertex k)
+      const xi = r[i][0], zi = r[i][1], xj = r[k][0], zj = r[k][1];
+      if ((zi > z) !== (zj > z)) cross[nc++] = (xj - xi) * (z - zi) / (zj - zi) + xi;
+      if (Math.min(az[i], az[i] + ez[i]) - ramp <= z && Math.max(az[i], az[i] + ez[i]) + ramp >= z) near[nn++] = i;
+    }
+    for (let i = i0, k = j * G.nx + i0; i <= i1; i++, k++) {
+      const x = G.x0 + i * G.d;
+      let inside = false; for (let c = 0; c < nc; c++) if (x < cross[c]) inside = !inside;
+      let t = 0;
+      if (!inside) {
+        let best = Infinity, bx = 0, bz = 0;
+        for (let q = 0; q < nn; q++) {
+          const e = near[q], u = L2[e] ? Math.min(1, Math.max(0, ((x - ax[e]) * ex[e] + (z - az[e]) * ez[e]) / L2[e])) : 0;
+          const dx = x - ax[e] - ex[e] * u, dz = z - az[e] - ez[e] * u, d2 = dx * dx + dz * dz;
+          if (d2 < best) { best = d2; bx = dx; bz = dz; }
+        }
+        t = best === Infinity ? 1 : Math.min(1, Math.hypot(bx, bz) / ramp);
+      }
+      F[k] = g + (F[k] - g) * t * t * (3 - 2 * t);
+    }
+  }
+}
+for (const b of [...B].sort((p, q) => Math.abs(signedArea(q.rings[0])) - Math.abs(signedArea(p.rings[0])))) {
+  const r = b.rings[0], L = LIDAR?.[b.id];
+  b.g = L ? L.ground - GI.origin_ground : r.reduce((a, [x, z]) => a + heightAt(x, z), 0) / r.length;
+  gradePad(GI, r, b.g, RAMP);
+}
+
+const tex = G => { const t = new THREE.DataTexture(G.F, G.nx, G.nz, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return t; };
+const heightField = {
+  js: heightAt,
+  uniforms: {
+    uHgtI: { value: tex(GI) }, uRectI: { value: new THREE.Vector4(GI.x0, GI.z0, GI.d, 0) }, uNI: { value: new V2(GI.nx, GI.nz) },
+    uHgtO: { value: tex(GO) }, uRectO: { value: new THREE.Vector4(GO.x0, GO.z0, GO.d, 0) }, uNO: { value: new V2(GO.nx, GO.nz) },
+  },
+  glsl: name => /* glsl */`uniform sampler2D uHgtI, uHgtO; uniform vec4 uRectI, uRectO; uniform vec2 uNI, uNO;
+  float hgtSample(sampler2D T, vec4 R, vec2 N, vec2 p){
+    vec2 g = clamp((p - R.xy) / R.z, vec2(0.0), N - 1.001); ivec2 i = ivec2(floor(g)); vec2 f = g - vec2(i);
+    float a = texelFetch(T, i, 0).r, b = texelFetch(T, i + ivec2(1, 0), 0).r;
+    float c = texelFetch(T, i + ivec2(0, 1), 0).r, d = texelFetch(T, i + ivec2(1, 1), 0).r;
+    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y); }
+  float ${name}(vec2 p){
+    vec2 g = (p - uRectI.xy) / uRectI.z;
+    return all(greaterThanEqual(g, vec2(0.0))) && all(lessThanEqual(g, uNI - 1.0)) ? hgtSample(uHgtI, uRectI, uNI, p) : hgtSample(uHgtO, uRectO, uNO, p); }\n`,
+};
+
+// ---------------------------------------------------------------- ground paint (OSM land cover rasterised)
+const GX0 = -1200, GZ0 = -1400, GS = 2600; // painted rectangle; beyond it the hills are open field
+// Surface palette from the streetscape research (data/styles/streetscape.json): only watered showpiece
+// lawns stay green; everything unirrigated is California gold; oaks stand in leaf litter, never lawn.
+const FIELD = '#c9a85c', LAWN = '#6e9b45', LITTER = '#8a7350', WOODS = '#97804f', MULCH = '#6b4a32';
+const SURF = ['#cdc6b8', '#55555a', '#c8a678', '#6a6966', '#c9c2b4']; // concrete walk, road, DG path, mall, steps
+const CURB = '#d6d0c3', QUAD_PAVE = '#d8c39d', QUAD_BAND = '#e6d6b6', SAND_CURB = '#c9ad84';
+const CORE = [60, -120], CORE_R = [620, 900]; // the developed campus, where buildings get irrigated planting
+const GLOBAL = { x0: GX0, z0: GZ0, s: GS };
+function canvas(N, R = GLOBAL) {
+  const cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const c = cv.getContext('2d'); frameCanvas(c, N, R);
+  return [cv, c];
+}
+const frameCanvas = (c, N, R) => { c.setTransform(N / R.s, 0, 0, N / R.s, -R.x0 * N / R.s, -R.z0 * N / R.s); c.lineCap = 'round'; c.lineJoin = 'round'; };
+const trace = (c, rings) => { c.beginPath(); for (const r of rings) { c.moveTo(...r[0]); for (const p of r.slice(1)) c.lineTo(...p); c.closePath(); } };
+// Every painted feature carries its bounding box so a painter can skip whatever lies outside its window.
+let CULL = null; // the rect being painted, with a margin; null = paint everything
+const inView = box => !CULL || (box[0] < CULL[2] && box[2] > CULL[0] && box[1] < CULL[3] && box[3] > CULL[1]);
+const boxed = list => list.map(a => { const rings = a.r.map(pts); return { rings, box: bbox(rings[0]) }; });
+const AREAS = Object.fromEntries(Object.entries(data.areas).map(([k, list]) => [k, boxed(list)]));
+// Lake Lagunita is a seasonal lake: from late spring to the winter rains it is a dry golden basin of
+// grass and cracked clay, which is how most visitors see it. It is drawn dry (no mirror pass needed).
+const LAKE_BED = AREAS.water.filter((a, i) => data.areas.water[i].n === 'Lake Lagunita');
+AREAS.water = AREAS.water.filter(a => !LAKE_BED.includes(a));
+const ROADS = data.roads.map(r => { const p = pts(r.slice(2)); return { w: r[0], cls: r[1], p, box: bbox(p) }; });
+const fillAreas = (c, list, col) => { c.fillStyle = col; for (const a of list) if (inView(a.box)) { trace(c, a.rings); c.fill('evenodd'); } };
+const strokeRoads = (c, pick, colFn, extra = 0) => {
+  for (const { w, cls, p, box } of ROADS) {
+    if (!pick(cls) || !inView(box)) continue;
+    c.strokeStyle = colFn(cls); c.lineWidth = w + extra;
+    c.beginPath(); c.moveTo(...p[0]); for (const q of p.slice(1)) c.lineTo(...q); c.stroke();
+  }
+};
+const discs = (c, list, col) => { c.fillStyle = col; for (const [x, z, r] of list) if (inView([x - r, z - r, x + r, z + r])) { c.beginPath(); c.arc(x, z, r, 0, 7); c.fill(); } };
+// The Inner Quad's eight planted circles are mapped as gardens; fall back to a measured layout.
+const PLANTERS = (() => {
+  const mapped = data.areas.garden.map(a => pts(a.r[0])).filter(r => inRing(court, ...centroid(r))).map(centroid);
+  if (mapped.length >= 6) return mapped;
+  const out = [], t = [Math.cos(AXIS), Math.sin(AXIS)], n = [-t[1], t[0]];
+  for (const u of [-0.36, -0.13, 0.13, 0.36]) for (const v of [-0.22, 0.22])
+    out.push([courtC[0] + t[0] * u * courtLen + n[0] * v * courtWid, courtC[1] + t[1] * u * courtLen + n[1] * v * courtWid]);
+  return out;
+})();
+const stadium = data.areas.stadium.find(a => a.n === 'Stanford Stadium');
+let STADIUM_RINGS = null; // set once AREAS exists (the bowl replaces the painted stadium footprint)
+// OSM street furniture and individually mapped trees, baked by tools/build_furniture.py (missing: the scene goes without)
+const FURN = await fetch('data/pack/furniture.json').then(r => r.ok ? r.json() : null).catch(() => null);
+// Mapped trees pin the scan: a LiDAR tree within 4 m of one is kept whatever the thinning says (and is a palm if the
+// map says so); mapped trees the scan missed are planted from the map.
+const OSM_TREES = (FURN?.trees ?? []).map(([x, z, kind]) => [x / 10, z / 10, kind]);
+const PINNED = new Map(), OSM_ONLY = [];
+{
+  const g = new Map(), K = (x, z) => Math.floor(x / 5) * 100003 + Math.floor(z / 5);
+  for (const t of LIDAR_TREES ?? []) { const k = K(t[0], t[1]); g.has(k) ? g.get(k).push(t) : g.set(k, [t]); }
+  for (const o of OSM_TREES) {
+    let best = null, bd = 4;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const t of g.get(K(o[0] + i * 5, o[1] + j * 5)) ?? []) { const d = Math.hypot(t[0] - o[0], t[1] - o[1]); if (d < bd) { bd = d; best = t; } }
+    if (best) PINNED.set(best, Math.max(PINNED.get(best) ?? 0, o[2])); else OSM_ONLY.push(o);
+  }
+}
+// Trees, thinned the way Genshin plants a park (data/styles/genshin-trees.md): the scan keeps every crown it found and
+// those crowns overlap (median neighbour gap 0.75 of the two radii), which reads as a wall of green. Larger trees win:
+// any trunk closer than 1.6x a kept neighbour's crown radius goes, and inside groves (8+ trees within 20 m) a slow
+// noise opens 15-30 m clearings. Trees on Palm Drive and in the Inner Quad circles always stay.
+const TREES = (() => {
+  const all = LIDAR_TREES ?? [], K = (i, j) => i * 100003 + j, put = (g, x, z, v) => { const k = K(Math.floor(x / 10), Math.floor(z / 10)); g.has(k) ? g.get(k).push(v) : g.set(k, [v]); };
+  const around = (g, x, z, r, fn) => { const n = Math.ceil(r / 10), ci = Math.floor(x / 10), cj = Math.floor(z / 10); for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) for (const v of g.get(K(i, j)) ?? []) if (fn(v)) return true; return false; };
+  const palms = new Map(); for (const [x, z] of [...pts(data.palms), ...PLANTERS]) put(palms, x, z, [x, z]);
+  const every = new Map(); for (const t of all) put(every, t[0], t[1], t);
+  const lattice = (i, j) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }, sm = t => t * t * (3 - 2 * t);
+  const noise = (x, z) => { const u = x / 48, v = z / 48, i = Math.floor(u), j = Math.floor(v), fx = sm(u - i), fz = sm(v - j);
+    return (lattice(i, j) * (1 - fx) + lattice(i + 1, j) * fx) * (1 - fz) + (lattice(i, j + 1) * (1 - fx) + lattice(i + 1, j + 1) * fx) * fz; };
+  const kept = new Map(), out = [];
+  for (const t of all.slice().sort((a, b) => b[3] - a[3])) {
+    const [x, z] = t;
+    if (!PINNED.has(t) && !around(palms, x, z, 7.5, p => Math.hypot(p[0] - x, p[1] - z) < 7.5)) {
+      let n = 0; around(every, x, z, 20, u => (n += Math.hypot(u[0] - x, u[1] - z) < 20) >= 8);
+      if (n >= 8 && noise(x, z) < 0.32) continue;
+      if (around(kept, x, z, 20, u => Math.hypot(u[0] - x, u[1] - z) < 1.6 * Math.max(u[3], 1.5))) continue;
+    }
+    put(kept, x, z, t); out.push(t);
+  }
+  return out;
+})();
+const LITTER_DISCS = TREES.filter(t => t[3] > 2.5).map(([x, z, , cr]) => [x, z, cr * 0.72]);
+const litter = () => LITTER_DISCS;
+const apron = b => Math.hypot(b.rings[0][0][0] - CORE[0], b.rings[0][0][1] - CORE[1]) < 520 ? 70 : 24; // lawn band width (m)
+const nearCore = b => Math.hypot(b.rings[0][0][0] - CORE[0], b.rings[0][0][1] - CORE[1]) < CORE_R[1];
+
+// LiDAR trunks in a 10 m hash, for keeping props clear of trees
+const TREE_GRID = (() => {
+  const g = new Map(), key = (i, j) => i * 100000 + j;
+  for (const t of TREES) { const k = key(Math.floor(t[0] / 10), Math.floor(t[1] / 10)); if (!g.has(k)) g.set(k, []); g.get(k).push(t); }
+  return { near: (x, z, r) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const t of g.get(key(Math.floor(x / 10) + i, Math.floor(z / 10) + j)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < r + Math.min(1, t[3] * 0.1)) return true; return false; } };
+})();
+// Bike-rack pads: rows parallel to each academic building's longest wall, 5 m out, one row per ~1500 m2.
+const RACK_PADS = [];
+for (const b of B) {
+  if (b.k !== 0 || !nearCore(b)) continue;
+  const ring = ccw(b.rings[0]), area = Math.abs(signedArea(ring)); if (area < 600) continue;
+  let best = 0, ei = 0;
+  for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az); if (L > best) { best = L; ei = i; } }
+  const [ax, az] = ring[ei], [bx, bz] = ring[(ei + 1) % ring.length], tx = (bx - ax) / best, tz = (bz - az) / best, nx = tz, nz = -tx;
+  const rows = Math.min(4, Math.max(1, Math.round(area / 1500)));
+  for (let k = 0; k < rows; k++) {
+    const d = 5 + k * 2.2, x = (ax + bx) / 2 + nx * d, z = (az + bz) / 2 + nz * d;
+    if (TREE_GRID.near(x, z, 3.5) || TREE_GRID.near(x + tx * 5, z + tz * 5, 3) || TREE_GRID.near(x - tx * 5, z - tz * 5, 3)) continue; // racks never under a trunk
+    RACK_PADS.push({ x, z, tx, tz, nx, nz });
+  }
+}
+const PAD_RINGS = RACK_PADS.map(({ x, z, tx, tz, nx, nz }) => [[-6, -1.5], [6, -1.5], [6, 1.5], [-6, 1.5]].map(([u, v]) => [x + tx * u + nx * v, z + tz * u + nz * v]));
+const padRings = () => PAD_RINGS;
+const BLD = B.map(b => ({ b, box: bbox(b.rings[0]) }));
+// Science & Engineering Quad plaza: real paving between the Spilker and Huang arcades, with round planters under
+// its trees (polygon, rotunda hole and LiDAR trees from the campus agent's survey; see campus-refs.md).
+const SEQ_PLAZA = [[-395.0, -146.6], [-300.2, -121.9], [-318.0, -53.6], [-412.8, -78.4]];
+const SEQ_HOLE = [[-357.3, -95.4], [-344.0, -91.7], [-338.4, -82.3], [-341.1, -72.1], [-351.1, -66.3], [-363.4, -69.9], [-369.5, -80.0], [-366.7, -90.1]];
+const SEQ_TREES = [[-328.5, -120.5, 8.2], [-380.5, -131.5, 4.0], [-383.5, -101.5, 3.2], [-375.5, -136.5, 4.2], [-315.5, -100.5, 4.5], [-340.5, -109.5, 3.0], [-316.5, -68.5, 5.2],
+  [-398.5, -89.5, 3.2], [-308.5, -97.5, 3.2], [-329.5, -105.5, 3.8], [-318.5, -62.5, 4.8], [-397.5, -107.5, 4.2], [-382.5, -76.5, 2.8], [-327.5, -86.5, 2.5], [-322.5, -109.5, 2.5],
+  [-312.5, -82.5, 4.0], [-389.5, -96.5, 2.5], [-332.5, -65.5, 2.8], [-322.5, -84.5, 3.0], [-324.5, -58.5, 5.2], [-332.5, -61.5, 3.5], [-380.5, -120.5, 2.2]]
+  .map(([x, z, c]) => [x, z, Math.max(1.6, 0.55 * c)]);
+const PAVED = [...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA].map(r => ({ r, box: bbox(r) }));
+
+// Lane markings on car roads (only in the sharp local window, where 12 cm lines resolve): Stanford's
+// campus roads carry a double yellow centre line and, on the wider ones, white bike-lane lines.
+const offsetLine = (p, d) => p.map((q, i) => {
+  const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+  return [q[0] - dz / l * d, q[1] + dx / l * d];
+});
+function roadMarkings(c) {
+  const line = (p, col, w, dash = null) => {
+    c.strokeStyle = col; c.lineWidth = w; c.setLineDash(dash ?? []);
+    c.beginPath(); c.moveTo(...p[0]); for (const q of p.slice(1)) c.lineTo(...q); c.stroke();
+  };
+  for (const { w, cls, p, box } of ROADS) {
+    if (cls !== 1 || w < 6.5 || !inView(box)) continue;
+    for (const s of [-0.16, 0.16]) line(offsetLine(p, s), '#e3b740', 0.17);
+    if (w >= 8) for (const s of [-1, 1]) line(offsetLine(p, s * (w / 2 - 1.7)), '#efece2', 0.18);
+  }
+  c.setLineDash([]);
+}
+
+function paintGroundInto(c, R) {
+  CULL = R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + R.s + 40];
+  c.fillStyle = FIELD; c.fillRect(R.x0, R.z0, R.s, R.s);
+  fillAreas(c, AREAS.wood, WOODS);
+  // planted, watered grounds: central campus is irrigated lawn out to ~35 m around its buildings (the dry
+  // gold is the open land beyond: Lake Lag, the Arboretum edges, the foothills)
+  c.strokeStyle = LAWN; for (const { b, box } of BLD) if (inView(box) && nearCore(b) && b.k !== 3) { c.lineWidth = apron(b); trace(c, [b.rings[0]]); c.stroke(); }
+  fillAreas(c, AREAS.grass, LAWN); fillAreas(c, AREAS.garden, LAWN);
+  fillAreas(c, AREAS.pitch, '#5f9a46'); fillAreas(c, AREAS.stadium.filter(a => a.rings !== STADIUM_RINGS), '#c8baa0');
+  discs(c, litter(), LITTER);
+  fillAreas(c, AREAS.water, '#5f93a0');
+  fillAreas(c, LAKE_BED, '#c7a866'); // dry lake bed: bleached grass over clay
+  c.strokeStyle = 'rgba(40,30,20,0.16)'; c.lineWidth = 3.2; for (const { b, box } of BLD) if (inView(box)) { trace(c, [b.rings[0]]); c.stroke(); } // contact AO
+  c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
+  c.fillStyle = SURF[0]; for (const { r, box } of PAVED) if (inView(box)) { trace(c, [r]); c.fill(); }
+  strokeRoads(c, k => k === 1, () => CURB, 0.8);
+  strokeRoads(c, k => k === 0 || k === 2 || k === 3, () => 'rgba(120,96,60,0.28)', 0.7); // worn verge: paths bleed into the grass
+  for (const k of [2, 0, 4, 3, 1]) strokeRoads(c, cls => cls === k, () => SURF[k]);
+  if (R !== GLOBAL) roadMarkings(c);
+  if (inView(bbox(SEQ_PLAZA))) { // SEQ paving joints and tree planters
+    c.save(); trace(c, [SEQ_PLAZA]); c.clip(); c.strokeStyle = 'rgba(150,142,128,0.35)'; c.lineWidth = 0.06;
+    const [ax, az] = SEQ_PLAZA[0], [bx, bz] = SEQ_PLAZA[1], L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L;
+    for (let k = -120; k <= 120; k += 1.2) for (const [ux, uz] of [[tx, tz], [-tz, tx]]) {
+      c.beginPath(); c.moveTo(ax + ux * -200 + uz * k * -1 + 0, az + uz * -200 + ux * k); c.lineTo(ax + ux * 200 - uz * k, az + uz * 200 + ux * k); c.stroke();
+    }
+    c.restore();
+    discs(c, SEQ_TREES.map(([x, z, r]) => [x, z, r + 0.18]), '#bdb5a6'); discs(c, SEQ_TREES, '#6b5a45');
+  }
+  if (inView(bbox(court))) { // Inner Quad: terracotta piazza, sandstone bands at the arcade edge and on both axes, eight planted circles
+    c.fillStyle = QUAD_PAVE; trace(c, [court]); c.fill();
+    c.save(); trace(c, [court]); c.clip();
+    c.strokeStyle = QUAD_BAND; c.lineWidth = 2.4; trace(c, [court]); c.stroke();
+    const t = [Math.cos(AXIS), Math.sin(AXIS)], n = [-t[1], t[0]], L = courtLen;
+    c.lineWidth = 3; c.beginPath(); c.moveTo(courtC[0] - n[0] * L, courtC[1] - n[1] * L); c.lineTo(courtC[0] + n[0] * L, courtC[1] + n[1] * L); c.stroke();
+    c.lineWidth = 1.2; c.beginPath(); c.moveTo(courtC[0] - t[0] * L, courtC[1] - t[1] * L); c.lineTo(courtC[0] + t[0] * L, courtC[1] + t[1] * L); c.stroke();
+    c.restore();
+    discs(c, PLANTERS.map(p => [...p, 9.2]), SAND_CURB); discs(c, PLANTERS.map(p => [...p, 8.7]), LAWN);
+  }
+  CULL = null;
+}
+// Grass mask: R = blades allowed, G = lush (irrigated green) vs dry (golden). Painted as two greyscale layers.
+function paintMaskInto(p, l, R) {
+  CULL = R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + R.s + 40];
+  p.fillStyle = '#fff'; p.fillRect(R.x0, R.z0, R.s, R.s);
+  for (const k of ['water', 'pitch', 'stadium']) fillAreas(p, AREAS[k], '#000');
+  discs(p, litter().map(([x, z, r]) => [x, z, r * 0.85]), '#000');
+  p.fillStyle = '#000'; p.strokeStyle = '#000'; p.lineWidth = 2;
+  for (const { b, box } of BLD) if (inView(box)) { trace(p, b.rings); p.fill('evenodd'); p.stroke(); }
+  trace(p, [court]); p.fill();
+  discs(p, PLANTERS.map(q => [...q, 8.7]), '#fff');
+  p.fillStyle = '#000'; for (const { r, box } of PAVED) if (inView(box)) { trace(p, [r]); p.fill(); }
+  strokeRoads(p, () => true, () => '#000', 1.2);
+  l.fillStyle = '#000'; l.fillRect(R.x0, R.z0, R.s, R.s);
+  l.strokeStyle = '#fff'; for (const { b, box } of BLD) if (inView(box) && nearCore(b) && b.k !== 3) { l.lineWidth = apron(b); trace(l, [b.rings[0]]); l.stroke(); }
+  for (const k of ['grass', 'garden']) fillAreas(l, AREAS[k], '#fff');
+  discs(l, PLANTERS.map(q => [...q, 8.7]), '#fff');
+  CULL = null;
+}
+const packMask = (p, l, N, out) => { // presence -> R, lush -> G
+  const P = p.getImageData(0, 0, N, N).data, Lu = l.getImageData(0, 0, N, N).data;
+  for (let i = 0; i < N * N; i++) { out[i * 4] = P[i * 4]; out[i * 4 + 1] = Lu[i * 4]; out[i * 4 + 3] = 255; }
+};
+
+// The whole campus is painted once at 0.63 m/px; a 256 m window around the player is repainted at
+// 12.5 cm/px (mask 25 cm/px) as you travel, so path edges and lawn borders stay crisp underfoot, and a 1 km
+// window at 25 cm/px carries them out to the middle distance, where 0.63 m mask texels are
+// 30-40 px tall on screen and lawn borders turn to saw-teeth.
+const GMASK_N = 4096, LOCAL_N = 2048, LOCAL_MN = 1024, MID_N = 4096, MID_MN = 4096; // texture sizes (px)
+function groundPaint() {
+  const [gc, g] = canvas(4096); paintGroundInto(g, GLOBAL);
+  const gTex = new THREE.CanvasTexture(gc); gTex.colorSpace = THREE.SRGBColorSpace; gTex.flipY = false; gTex.anisotropy = 8;
+  const MN = GMASK_N, [, mp] = canvas(MN), [, ml] = canvas(MN); paintMaskInto(mp, ml, GLOBAL);
+  const mBuf = new Uint8Array(MN * MN * 4); packMask(mp, ml, MN, mBuf);
+  // hard surfaces (buildings, roads, paving, water) for placing shrubs: 1.3 m/px is plenty
+  const HN = 2048, [, hc] = canvas(HN); hc.fillStyle = '#fff'; hc.fillRect(GX0, GZ0, GS, GS); hc.fillStyle = hc.strokeStyle = '#000'; hc.lineWidth = 1.5;
+  fillAreas(hc, AREAS.water, '#000'); fillAreas(hc, AREAS.pitch, '#000');
+  for (const { b } of BLD) { trace(hc, b.rings); hc.fill('evenodd'); hc.stroke(); }
+  hc.fillStyle = '#000'; for (const { r } of PAVED) { trace(hc, [r]); hc.fill(); }
+  strokeRoads(hc, () => true, () => '#000', 1.5);
+  const hBuf = hc.getImageData(0, 0, HN, HN).data;
+  const px = (x, z, N) => { const i = Math.floor((x - GX0) / GS * N), j = Math.floor((z - GZ0) / GS * N); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; };
+  const soft = (x, z) => { const k = px(x, z, HN); return k < 0 || hBuf[k * 4] > 128; };
+  const lushAt = (x, z) => { const k = px(x, z, MN); return k < 0 ? 0 : mBuf[k * 4 + 1] / 255; };
+  const mTex = new THREE.DataTexture(mBuf, MN, MN); mTex.magFilter = THREE.LinearFilter; mTex.minFilter = THREE.LinearMipmapLinearFilter; mTex.generateMipmaps = true; mTex.needsUpdate = true; // mips: no far shimmer
+
+  const LS = 256, LN = LOCAL_N, LM = LOCAL_MN, rectL = new V3(1e6, 1e6, LS);
+  const [lgc, lg] = canvas(LN), [, lp] = canvas(LM), [, ll] = canvas(LM);
+  const lgTex = new THREE.CanvasTexture(lgc); lgTex.colorSpace = THREE.SRGBColorSpace; lgTex.flipY = false; lgTex.anisotropy = 8;
+  // local mask: presence (R) and lush (G) are merged on the canvas itself (multiply each layer to its channel, add),
+  // so the texture uploads straight from the canvas with no getImageData readback; bit-identical to packMask.
+  const lmTex = new THREE.CanvasTexture(lp.canvas); lmTex.flipY = false; lmTex.generateMipmaps = false; lmTex.magFilter = lmTex.minFilter = THREE.LinearFilter;
+  const mergeMask = (p, l, N) => {
+    for (const [c, col] of [[p, '#f00'], [l, '#0f0']]) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.fillStyle = col; c.fillRect(0, 0, N, N); c.restore(); }
+    p.save(); p.setTransform(1, 0, 0, 1, 0, 0); p.globalCompositeOperation = 'lighter'; p.drawImage(l.canvas, 0, 0); p.restore();
+  };
+  const MS = 1024, rectM = new V3(1e6, 1e6, MS);
+  const [mgc, mg] = canvas(MID_N), [, mmp] = canvas(MID_MN), [, mml] = canvas(MID_MN);
+  const mgTex = new THREE.CanvasTexture(mgc); mgTex.colorSpace = THREE.SRGBColorSpace; mgTex.flipY = false; mgTex.anisotropy = 8;
+  const mmTex = new THREE.CanvasTexture(mmp.canvas); mmTex.flipY = false; mmTex.anisotropy = 8; mmTex.minFilter = THREE.LinearMipmapLinearFilter;
+  let mx = 1e9, mz = 1e9, midJob = null;
+  const midStep = () => { // the 1 km window repaints over two frames (colour, then mask) and swaps in at once
+    const R = midJob;
+    if (!R.painted) { frameCanvas(mg, MID_N, R); paintGroundInto(mg, R); R.painted = true; return; }
+    frameCanvas(mmp, MID_MN, R); frameCanvas(mml, MID_MN, R); paintMaskInto(mmp, mml, R); mergeMask(mmp, mml, MID_MN);
+    mgTex.needsUpdate = mmTex.needsUpdate = true; rectM.set(R.x0, R.z0, MS); midJob = null;
+  };
+  let cx = 1e9, cz = 1e9;
+  const update = pos => {
+    if (midJob) midStep();
+    else if (Math.hypot(pos.x - mx, pos.z - mz) > 200) { mx = Math.round(pos.x / 64) * 64; mz = Math.round(pos.z / 64) * 64; midJob = { x0: mx - MS / 2, z0: mz - MS / 2, s: MS }; if (rectM.x > 1e5) while (midJob) midStep(); }
+    if (Math.hypot(pos.x - cx, pos.z - cz) < 56) return;
+    cx = Math.round(pos.x / 32) * 32; cz = Math.round(pos.z / 32) * 32;
+    const R = { x0: cx - LS / 2, z0: cz - LS / 2, s: LS };
+    frameCanvas(lg, LN, R); paintGroundInto(lg, R); lgTex.needsUpdate = true;
+    frameCanvas(lp, LM, R); frameCanvas(ll, LM, R); paintMaskInto(lp, ll, R); mergeMask(lp, ll, LM); lmTex.needsUpdate = true;
+    rectL.set(R.x0, R.z0, LS);
+  };
+  return { gTex, mTex, lgTex, lmTex, rectL, mgTex, mmTex, rectM, update, soft, lushAt };
+}
+
+// ---------------------------------------------------------------- materials
+const PAINT_VS = /* glsl */`
+attribute vec3 aCol; attribute vec4 aWall; attribute vec2 aSpan;
+varying vec3 vWorld, vN, vCol; varying vec4 vWall; varying vec2 vSpan;
+void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; vN = normalize(mat3(modelMatrix) * normal);
+  vCol = aCol; vWall = aWall; vSpan = aSpan; gl_Position = projectionMatrix * viewMatrix * wp; }`;
+const LIGHT = /* glsl */`${TOON}
+vec3 light(vec3 col, vec3 n, float open){
+  return toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.12) * (1.0 - open), uShade);
+}`;
+// Buildings: everything is vertex data, one material for the whole campus. Each wall vertex carries its
+// facade "grammar" (window type/size/rhythm, floor height, ground-floor treatment, trim and glass colours),
+// so a fragment shader draws windows, frames, arcades and storefronts with no textures and no extra geometry.
+const FACADE_VS = /* glsl */`
+attribute vec3 aCol, aTrim, aGlass; attribute vec4 aWall, aWin, aWin2; attribute vec2 aGround;
+varying vec3 vWorld, vN, vCol, vTrim, vGlass; varying vec4 vWall, vWin, vWin2; varying vec2 vGround;
+void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; vN = normalize(mat3(modelMatrix) * normal);
+  vCol = aCol; vTrim = aTrim; vGlass = aGlass; vWall = aWall; vWin = aWin; vWin2 = aWin2; vGround = aGround;
+  gl_Position = projectionMatrix * viewMatrix * wp; }`;
+function buildingMat() {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: { ...U },
+    vertexShader: FACADE_VS,
+    fragmentShader: /* glsl */`${FOG}${SHADOW}
+    uniform vec3 uLightDir, uShadeColor, uSunTint, uSkyMid; uniform float uShade, uNight;
+    varying vec3 vWorld, vN, vCol, vTrim, vGlass; varying vec4 vWall, vWin, vWin2; varying vec2 vGround;
+    ${LIGHT}
+    float box(vec2 p, vec2 h){ vec2 q = step(abs(p), h); return q.x * q.y; }
+    void main(){
+      vec3 col = vCol, n = normalize(vN), em = vec3(0.0); float open = 0.0;
+      float type = vWin.x, gmode = vGround.x;
+      if (type > 0.5 || gmode > 0.5) {
+        float u = vWall.x, v = vWall.y, top = vWall.z, span = vWall.w;
+        float ww = vWin.y, wh = vWin.z, sp = vWin.w, sill = vWin2.x, fh = vWin2.y, aspan = vWin2.z, spring = vWin2.w;
+        float detail = 1.0 - smoothstep(0.25, 1.0, max(fwidth(u), fwidth(v)));
+        float inSpan = step(0.0, u) * step(u, span);
+        float cx = (fract(u / sp) - 0.5) * sp;
+        float first = gmode > 0.5 && gmode < 3.5 ? fh : 0.0;            // ground floor drawn by its own rule
+        if (gmode > 0.5 && gmode < 1.5) first = max(fh, spring + aspan * 0.5 + 0.7);
+        float fl = floor(max(v, 0.0) / fh), fy = v - fl * fh;
+        float glass = 0.0, frameM = 0.0, recess = 0.0, arch = 0.0;
+        if (v > first + 0.2 && v > 0.6 && v < top - vGround.y - 0.35) {
+          if (type < 1.5 || (type > 4.5 && type < 5.5)) {                 // punched (or gridded) windows
+            vec2 p = vec2(cx, fy - sill - wh * 0.5);
+            float i = box(p, vec2(ww * 0.5, wh * 0.5)), o = box(p, vec2(ww * 0.5 + 0.1, wh * 0.5 + 0.1));
+            if (type > 4.5) i *= 1.0 - box(p, vec2(0.04, wh)) * 1.0 - box(p, vec2(ww, 0.04));
+            glass = i * inSpan; frameM = (o - i) * inSpan; recess = i * step(wh * 0.5 - 0.22, p.y);
+          } else if (type < 2.5) {                                        // round-arched windows
+            float r = ww * 0.5, yb = fy - sill, yc = wh - r;
+            float i = max(box(vec2(cx, yb - yc * 0.5), vec2(r, yc * 0.5)), step(length(vec2(cx, yb - yc)), r) * step(yc, yb));
+            float o = max(box(vec2(cx, yb - yc * 0.5), vec2(r + 0.12, yc * 0.5 + 0.12)), step(length(vec2(cx, yb - yc)), r + 0.12) * step(yc, yb));
+            glass = i * inSpan; frameM = (o - i) * inSpan; recess = i * step(yc + r * 0.35, yb);
+          } else if (type < 3.5) {                                        // ribbon windows, mullion at each bay
+            float yb = fy - sill, i = step(0.0, yb) * step(yb, wh) * inSpan;
+            frameM = max(step(abs(cx), 0.06), step(abs(yb - wh), 0.08) + step(abs(yb), 0.08)) * i;
+            glass = i - frameM; recess = i * step(wh - 0.25, yb);
+          } else if (type < 4.5) {                                        // curtain wall: glass with slab + mullion lines
+            float slab = step(fy, 0.5), mull = max(step(abs(cx), 0.05), step(abs(fract(u / (sp * 0.5)) - 0.5) * sp * 0.5, 0.025));
+            glass = (1.0 - slab) * (1.0 - mull); frameM = (1.0 - glass) * 0.7;
+          } else {                                                        // slits
+            vec2 p = vec2(cx, fy - sill - wh * 0.5); glass = box(p, vec2(ww * 0.22, wh * 0.5)) * inSpan;
+          }
+        }
+        if (gmode > 0.5 && gmode < 1.5 && aspan > 0.0) {                  // Romanesque arcade on piers
+          float ax = (fract(u / aspan) - 0.5) * aspan, hw = aspan * 0.5 - 0.6;
+          arch = step(abs(ax), hw) * step(v, spring + sqrt(max(hw * hw - ax * ax, 0.0))) * step(-1.0, v);
+          float hr = hw + 0.4, ring = step(abs(ax), hr) * step(v, spring + sqrt(max(hr * hr - ax * ax, 0.0))) * step(spring, v);
+          frameM = max(frameM, (ring - arch * step(spring, v)) * 0.55);
+        } else if (gmode > 1.5 && gmode < 3.5) {                          // storefront / full-height glass
+          float g = step(0.3, v) * step(v, first - 0.45) * inSpan;
+          float m = step(abs(cx), gmode < 2.5 ? 0.1 : 0.05);
+          glass = max(glass, g * (1.0 - m)); frameM = max(frameM, g * m);
+        }
+        float avg = type > 3.5 && type < 4.5 ? 0.75 : 0.2;
+        glass = mix(avg * step(0.8, v) * step(v, top - vGround.y), glass, detail);
+        arch = mix(gmode > 0.5 && gmode < 1.5 ? 0.45 * step(v, spring + 1.0) : 0.0, arch, detail);
+        frameM *= detail; recess *= detail;
+        if (uNight > 0.0) { // night: a seeded subset of windows lights up, one by one through dusk; shops and arcades glow
+          float wid = floor(u / sp) + fl * 37.0 + dot(vCol, vec3(113.0, 271.0, 397.0)) * 7.0 + floor(atan(n.z, n.x) * 2.0 + 4.0) * 11.0;
+          float r = fract(sin(wid * 12.9898) * 43758.5453), r2 = fract(r * 91.7);
+          float shop = gmode > 1.5 && gmode < 3.5 && v < first ? 1.0 : 0.0;
+          float on = step(r, uNight * mix(0.42, 0.8, shop));
+          vec3 wc = mix(vec3(1.0, 0.6, 0.25), vec3(1.0, 0.85, 0.58), r2);
+          wc = mix(wc, vec3(0.72, 0.84, 1.0), step(0.94, r2));      // the odd cool screen-lit room
+          em = wc * glass * mix(0.4 * uNight, on, detail) * 1.25 * smoothstep(0.0, 0.3, uNight);
+          em += vec3(1.0, 0.58, 0.26) * arch * 0.3 * uNight * smoothstep(-0.5, spring + 1.0, v);
+        }
+        vec3 gl = mix(vGlass, uSkyMid, 0.18 + 0.3 * clamp(fy / max(fh, 1.0), 0.0, 1.0)) * (1.0 - 0.28 * recess);
+        col = mix(col, vTrim, frameM);
+        col = mix(col, gl, glass);
+        col = mix(col, mix(uShadeColor * 0.5, vCol * uFill * 0.42, uShadeModel), arch); // deep arcade shadow
+        open = max(glass * 0.5, arch * 0.92);
+      }
+      if (abs(n.y) < 0.5) col *= mix(0.8, 1.0, smoothstep(-0.2, 1.3, vWall.y)); // contact darkening at wall bases (fake AO)
+      if (n.y > 0.25 && n.y < 0.985 && col.r > col.g * 1.3) { // clay barrel-tile roofs: ridges run downslope, courses along the contour
+        vec2 dn = normalize(n.xz + 1e-5), across = vec2(-dn.y, dn.x);
+        float tu = dot(vWorld.xz, across) / 0.24, tv = vWorld.y / 0.11;
+        float k = 1.0 - smoothstep(0.35, 0.9, max(fwidth(tu), fwidth(tv)));
+        float barrel = 0.5 + 0.5 * cos(tu * 6.2831853), course = smoothstep(0.82, 1.0, fract(tv));
+        col *= mix(0.97, 0.84 + 0.2 * barrel - 0.1 * course, k);
+      }
+      gl_FragColor = vec4(applyFogE(light(col, n, open), em, vWorld), 1.0);
+    }`,
+  });
+}
+// Grass blade colours, shared by the blades and the ground beneath them so gaps never show "floor".
+const LUSH = ['#557d36', '#86ad55', '#d6ea9a'], DRY = ['#a8884a', '#dcc07a', '#f6e6b4'];
+// GLSL: blend weight of the high-res local window (fades out over its outer 8%).
+const LOCAL_W = /* glsl */`float localW(vec2 u){ vec2 e = min(u, 1.0 - u); return smoothstep(0.0, 0.08, min(e.x, e.y)); }`;
+// GLSL: smooth reconstruction of the painted ground up close. Plain bilinear turns each texel into a visible
+// facet once it covers 20+ px (saw-tooth path and lawn edges); a cubic B-spline (4 taps, for the thresholded
+// masks: smooth curved borders that stay crisp) and Catmull-Rom (9 taps, for colour: keeps it sharp) do not.
+const CUBIC = /* glsl */`
+vec4 cubicW(float v){ vec4 n = vec4(1.0, 2.0, 3.0, 4.0) - v, s = n * n * n; float x = s.x, y = s.y - 4.0 * s.x, z = s.z - 4.0 * s.y + 6.0 * s.x; return vec4(x, y, z, 6.0 - x - y - z) / 6.0; }
+vec4 texBspline(sampler2D t, vec2 uv, float N){
+  uv = uv * N - 0.5; vec2 f = fract(uv); uv -= f;
+  vec4 xc = cubicW(f.x), yc = cubicW(f.y), c = uv.xxyy + vec2(-0.5, 1.5).xyxy, s = vec4(xc.xz + xc.yw, yc.xz + yc.yw);
+  vec4 o = (c + vec4(xc.yw, yc.yw) / s) / N; float sx = s.x / (s.x + s.y), sy = s.z / (s.z + s.w);
+  return mix(mix(texture2D(t, o.yw), texture2D(t, o.xw), sx), mix(texture2D(t, o.yz), texture2D(t, o.xz), sx), sy); }
+vec4 texCatrom(sampler2D t, vec2 uv, float N){
+  vec2 sp = uv * N, tp = floor(sp - 0.5) + 0.5, f = sp - tp;
+  vec2 w0 = f * (-0.5 + f * (1.0 - 0.5 * f)), w1 = 1.0 + f * f * (-2.5 + 1.5 * f), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (-0.5 + 0.5 * f);
+  vec2 w12 = w1 + w2, a = (tp - 1.0) / N, b = (tp + w2 / w12) / N, d = (tp + 2.0) / N;
+  vec4 r = (texture2D(t, vec2(a.x, a.y)) * w0.x + texture2D(t, vec2(b.x, a.y)) * w12.x + texture2D(t, vec2(d.x, a.y)) * w3.x) * w0.y
+         + (texture2D(t, vec2(a.x, b.y)) * w0.x + texture2D(t, vec2(b.x, b.y)) * w12.x + texture2D(t, vec2(d.x, b.y)) * w3.x) * w12.y
+         + (texture2D(t, vec2(a.x, d.y)) * w0.x + texture2D(t, vec2(b.x, d.y)) * w12.x + texture2D(t, vec2(d.x, d.y)) * w3.x) * w3.y;
+  return clamp(r, 0.0, 1.0); }`;
+function groundMat(gp) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...U, uGround: { value: gp.gTex }, uMaskTex: { value: gp.mTex }, uGroundL: { value: gp.lgTex }, uMaskL: { value: gp.lmTex }, uRectL: { value: gp.rectL },
+      uGroundM: { value: gp.mgTex }, uMaskM: { value: gp.mmTex }, uRectM: { value: gp.rectM },
+      uRect: { value: new THREE.Vector3(GX0, GZ0, GS) }, uField: { value: new THREE.Color(FIELD) },
+      uLushA: { value: new THREE.Color(LUSH[0]) }, uLushB: { value: new THREE.Color(LUSH[1]) }, uDryA: { value: new THREE.Color(DRY[0]) }, uDryB: { value: new THREE.Color(DRY[1]) } },
+    vertexShader: /* glsl */`varying vec3 vWorld, vN;
+      void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; vN = normal; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    fragmentShader: /* glsl */`${FOG}${SHADOW}
+    uniform vec3 uLightDir, uShadeColor, uSunTint, uField, uLushA, uLushB, uDryA, uDryB; uniform float uShade, uTime;
+    uniform sampler2D uGround, uMaskTex, uGroundL, uMaskL, uGroundM, uMaskM; uniform vec3 uRect, uRectL, uRectM; uniform vec2 uWind;
+    varying vec3 vWorld, vN;
+    ${LIGHT}
+    ${LOCAL_W}
+    ${CUBIC}
+    ${NOISE}
+    void main(){
+      vec2 uv = (vWorld.xz - uRect.xy) / uRect.z;
+      bool inside = all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
+      float cd = distance(vWorld, cameraPosition); bool near = cd < 70.0;   // cubic only where texels get big on screen
+      vec2 um = (vWorld.xz - uRectM.xy) / uRectM.z; float wm = localW(um);
+      vec3 col = inside ? texture2D(uGround, uv).rgb : uField;
+      vec4 m = inside ? (wm < 1.0 && cd < 900.0 ? texBspline(uMaskTex, uv, ${GMASK_N}.0) : texture2D(uMaskTex, uv)) : vec4(1.0, 0.0, 0.0, 1.0);
+      if (wm > 0.0) { col = mix(col, cd < 400.0 ? texBspline(uGroundM, um, ${MID_N}.0).rgb : texture2D(uGroundM, um).rgb, wm); m = mix(m, cd < 600.0 ? texBspline(uMaskM, um, ${MID_MN}.0) : texture2D(uMaskM, um), wm); }
+      vec2 ul = (vWorld.xz - uRectL.xy) / uRectL.z; float wl = localW(ul);
+      if (wl > 0.0) {
+        col = mix(col, near ? texCatrom(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl);
+        m = mix(m, near ? texBspline(uMaskL, ul, ${LOCAL_MN}.0) : texture2D(uMaskL, ul), wl);
+      }
+      // Grassy ground is painted in the blades' own colours, brighter where the clumps are thick and a little
+      // earthier in the clearings between them, so it matches the blades up close and replaces them far away.
+      vec2 wd = normalize(uWind), p = vWorld.xz;
+      float clumps = smoothstep(0.25, 0.6, grassPatch(p)), hue = vnoise(p * 0.05 + 3.0);
+      float gust = pow(sin(dot(p, wd) * 0.16 - uTime * 0.8 + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5, 3.0);
+      vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.2 + clumps * 0.45 + gust * 0.12, 0.0, 1.0));
+      turf *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), hue);
+      col = mix(col, turf, smoothstep(0.42, 0.58, m.r));
+      float p120 = vnoise(vWorld.xz / 120.0), p45 = vnoise(vWorld.xz / 45.0 + 7.0), p12 = vnoise(vWorld.xz / 12.0 + 3.0);
+      col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // warm/cool tint drift
+      col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // value blotches
+      gl_FragColor = vec4(applyFog(light(col, normalize(vN), 0.0), vWorld), 1.0);
+    }`,
+  });
+}
+
+// ---------------------------------------------------------------- building geometry
+// Walls are one quad per footprint edge; plinths and cornices are thin offset bands so they catch light;
+// roofs come from the baked straight-skeleton meshes (or an eave slab / parapet). Everything is batched
+// into 250 m chunks (one draw call each) so they frustum-cull and camera raycasts stay cheap.
+const CH = 250, chunks = new Map();
+const ATTRS = { P: 3, N: 3, C: 3, T: 3, Q: 3, W: 4, F: 4, G: 4, D: 2 };
+const chunk = (x, z) => {
+  const k = `${Math.floor(x / CH)},${Math.floor(z / CH)}`;
+  if (!chunks.has(k)) chunks.set(k, Object.fromEntries(Object.keys(ATTRS).map(a => [a, []])));
+  return chunks.get(k);
+};
+const col3 = hex => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+const PLAIN = { trim: [0, 0, 0], glass: [0, 0, 0], F: [0, 0, 0, 1], G: [0, 3.9, 0, 0], D: [0, 0] };
+function tri(ch, verts, n, col, wall = [0, 0, 0, 0], fx = PLAIN) {
+  for (const [v, w] of verts) {
+    ch.P.push(...v); ch.N.push(...n); ch.C.push(...col); ch.T.push(...fx.trim); ch.Q.push(...fx.glass);
+    ch.W.push(w?.[0] ?? wall[0], w?.[1] ?? wall[1], wall[2], wall[3]); ch.F.push(...fx.F); ch.G.push(...fx.G); ch.D.push(...fx.D);
+  }
+}
+function offsetRing(r, d, sign) { // miter offset of a CCW ring, away from the solid
+  return r.map((p, i) => {
+    const a = r[(i - 1 + r.length) % r.length], b = r[(i + 1) % r.length];
+    const e1 = [p[0] - a[0], p[1] - a[1]], e2 = [b[0] - p[0], b[1] - p[1]];
+    const l1 = Math.hypot(...e1) || 1, l2 = Math.hypot(...e2) || 1;
+    const n1 = [sign * e1[1] / l1, -sign * e1[0] / l1], n2 = [sign * e2[1] / l2, -sign * e2[0] / l2];
+    let m = [n1[0] + n2[0], n1[1] + n2[1]]; const ml = Math.hypot(...m) || 1; m = [m[0] / ml, m[1] / ml];
+    const k = d / Math.max(0.4, m[0] * n1[0] + m[1] * n1[1]);
+    return [p[0] + m[0] * k, p[1] + m[1] * k];
+  });
+}
+// fx: facade attributes from a style (or PLAIN). Window bays are centred on each wall edge.
+function walls(ch, r, sign, y0, y1, ground, col, fx = PLAIN) {
+  const sp = fx.F[3] || 1;
+  for (let i = 0; i < r.length; i++) {
+    const a = r[i], b = r[(i + 1) % r.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (L < 0.05) continue;
+    const n = [sign * (b[1] - a[1]) / L, 0, -sign * (b[0] - a[0]) / L];
+    const count = Math.max(0, Math.floor((L - 1.0) / sp)), o = (L - count * sp) / 2;
+    const v0 = y0 - ground, v1 = y1 - ground;
+    const A0 = [[a[0], y0, a[1]], [-o, v0]], B0 = [[b[0], y0, b[1]], [L - o, v0]], B1 = [[b[0], y1, b[1]], [L - o, v1]], A1 = [[a[0], y1, a[1]], [-o, v1]];
+    const e = count >= 1 || fx === PLAIN ? fx : { ...fx, F: [0, 0, 0, sp], D: [fx.D[0] === 1 ? 0 : fx.D[0], fx.D[1]] };
+    tri(ch, [A0, B0, B1, A0, B1, A1], n, col, [0, 0, v1, count * sp], e);
+  }
+}
+function cap(ch, rings, y, col) {
+  const contour = rings[0].map(p => new V2(p[0], p[1])), holes = rings.slice(1).map(r => r.map(p => new V2(p[0], p[1])));
+  const all = [contour, ...holes].flat();
+  for (const f of THREE.ShapeUtils.triangulateShape(contour, holes)) tri(ch, f.map(i => [[all[i].x, y, all[i].y]]), [0, 1, 0], col);
+}
+
+// ---------------------------------------------------------------- building styles
+// Research descriptors (data/styles/*.json, see SCHEMA.md) override a deterministic per-building default
+// drawn from Stanford's palette, so even unresearched buildings differ from their neighbours.
+const WIN_TYPES = { none: 0, punched: 1, arched: 2, ribbon: 3, curtain_wall: 4, grid: 5, slit: 6 };
+const GROUND_MODES = { same: 0, arcade: 1, storefront: 2, glass: 3, none: 4 };
+const hashOf = id => { let h = 2166136261; for (const c of String(id)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return (h >>> 0) / 4294967296; };
+const pick = (r, list) => list[Math.floor(r * list.length) % list.length];
+const shade = (hex, k) => '#' + new THREE.Color(hex).multiplyScalar(k).getHexString();
+function defaultStyle(b) {
+  const r = hashOf(b.id ?? b.n), r2 = hashOf((b.id ?? '') + 'w'), r3 = hashOf((b.id ?? '') + 'r');
+  const S = { roofShape: 'hip', eave: 0.7, base: null, cornice: null, ground: 'same', arcade: null, floors: null };
+  if (b.k === 1) Object.assign(S, { // faculty / row houses
+    wall: pick(r, ['#efe6d6', '#e8dcc6', '#dfe2dc', '#f1e6d2', '#d9cbb3', '#e9d9c0', '#cfd6d2']), roof: pick(r3, ['#6f625c', '#7a5a4a', '#a14d36', '#5e6366', '#8a5a3e']),
+    trim: '#f6f1e6', glass: '#4f5a6e', win: { type: 'punched', w: 1.2, h: 1.4, sp: pick(r2, [2.8, 3.2, 3.6]), sill: 0.9 }, floorH: 3.0, eave: 0.6, roofShape: r2 < 0.3 ? 'gable' : 'hip' });
+  else if (b.k === 2) Object.assign(S, { // hospital: white, banded glass
+    wall: pick(r, ['#ecebe6', '#e4e2da', '#f2f0ea']), roof: '#c6c2ba', trim: '#d8d8d2', glass: '#5c6f88', roofShape: 'flat',
+    win: r2 < 0.5 ? { type: 'ribbon', w: 1.5, h: 1.6, sp: 3.0, sill: 1.0 } : { type: 'curtain_wall', w: 1.5, h: 3, sp: 3.0, sill: 0 }, floorH: 4.2, ground: 'glass' });
+  else if (b.k === 3) Object.assign(S, { // garages, utilities
+    wall: pick(r, ['#bdb7ab', '#c8c2b5', '#b0ab9f']), roof: '#a49e94', trim: '#d2ccbf', glass: '#4d5566', roofShape: 'flat', eave: 0.2,
+    win: r2 < 0.5 ? { type: 'ribbon', w: 1, h: 0.9, sp: 4, sill: 1.6 } : { type: 'none', w: 1, h: 1, sp: 4, sill: 1 }, floorH: 3.2 });
+  else { // academic / residential sandstone-and-tile, the Stanford default
+    const modern = r2 > 0.78, sand = pick(r, ['#d3b68a', '#dcc59c', '#e3d0ad', '#cfae84', '#d8bf98', '#e6d6b6']);
+    Object.assign(S, {
+      wall: sand, roof: pick(r3, ['#b4573a', '#a94c33', '#bf6343', '#ad5236']), trim: pick(r3, ['#efe4cc', '#e9dcc0', '#f2e9d6']), glass: pick(r2, ['#4f5d78', '#56617c', '#4a5a70']),
+      win: modern ? { type: 'ribbon', w: 1.6, h: 1.7, sp: 3.2, sill: 0.9 }
+        : r < 0.3 ? { type: 'arched', w: 1.3, h: 2.3, sp: pick(r2, [3.6, 4.0, 4.4]), sill: 0.9 }
+        : { type: 'punched', w: pick(r3, [1.1, 1.3, 1.5]), h: pick(r, [1.7, 2.0, 2.2]), sp: pick(r2, [2.9, 3.3, 3.8]), sill: 0.9 },
+      floorH: 3.9, base: { h: 0.9, col: shade(sand, 0.88) }, cornice: { h: 0.5, col: '#efe4cc' },
+      ground: modern && r3 < 0.5 ? 'glass' : 'same',
+    });
+  }
+  if (b.k === 4) Object.assign(S, { // Main Quad: rusticated sandstone arcades, arched upper windows
+    wall: '#d1ae7e', roof: '#b04f33', trim: '#e2c89a', base: { h: 1.0, col: '#c09a6c' }, cornice: { h: 0.6, col: '#e2c89a' },
+    win: { type: 'arched', w: 1.2, h: 2.3, sp: 4.6, sill: 1.0 }, floorH: 4.4, ground: 'arcade', arcade: { span: 4.6, spring: 3.0 } });
+  return S;
+}
+function mergeResearch(S, R) {
+  if (!R) return S;
+  const o = { ...S, win: { ...S.win } };
+  if (R.walls?.color) o.wall = R.walls.color;
+  if (R.roof?.color) o.roof = R.roof.color;
+  if (R.roof?.shape) o.roofShape = R.roof.shape;
+  if (R.roof?.overhang_m != null) o.eave = R.roof.overhang_m;
+  if (R.base !== undefined) o.base = R.base ? { h: R.base.height_m ?? 1, col: R.base.color ?? shade(o.wall, 0.88) } : null;
+  if (R.cornice !== undefined) o.cornice = R.cornice ? { h: R.cornice.height_m ?? 0.5, col: R.cornice.color ?? o.trim } : null;
+  const W = R.windows;
+  if (W) {
+    if (W.type) o.win.type = W.type;
+    if (W.width_m) o.win.w = W.width_m; if (W.height_m) o.win.h = W.height_m; if (W.spacing_m) o.win.sp = W.spacing_m; if (W.sill_m != null) o.win.sill = W.sill_m;
+    if (W.color) o.glass = W.color; if (W.frame) o.trim = W.frame;
+    if (W.ground_floor) o.ground = W.ground_floor;
+  }
+  if (R.arcade) { o.arcade = { span: R.arcade.span_m ?? 4.6, spring: R.arcade.spring_m ?? 3.0 }; if (!W?.ground_floor) o.ground = 'arcade'; }
+  if (R.floors) o.floors = R.floors;
+  return o;
+}
+function facadeOf(S, h) {
+  const fh = S.floors ? Math.max(2.6, (h - (S.cornice?.h ?? 0)) / S.floors) : S.floorH;
+  const w = S.win, arc = S.arcade ?? { span: 0, spring: 0 };
+  return {
+    trim: col3(S.trim), glass: col3(S.glass),
+    F: [WIN_TYPES[w.type] ?? 1, w.w, Math.min(w.h, fh - 0.8), Math.max(w.sp, w.w + 0.4)],
+    G: [Math.min(w.sill, fh - w.h - 0.2), fh, arc.span, arc.spring],
+    D: [GROUND_MODES[S.ground] ?? 0, S.cornice?.h ?? 0],
+  };
+}
+
+// Optional baked roofs (tools/roofs.py): per-id triangle ranges with y relative to the wall top.
+// Baked roofs (tools/roofs.py) and research styles (data/styles/) come decoded from loader.js.
+const { ROOFS, STYLES } = PACK;
+
+function addBuilding(rings, h, S, { id = null, idx = null, base = null, ground = null, roof = null } = {}) {
+  const [cx, cz] = centroid(rings[0]), ch = chunk(cx, cz);
+  const gs = rings[0].map(([x, z]) => heightAt(x, z));
+  const g = ground ?? gs.reduce((a, b) => a + b, 0) / gs.length, y0 = base ?? Math.min(...gs) - 1, y1 = g + h;
+  const outer = ccw(rings[0]), holes = rings.slice(1).map(ccw);
+  const wc = col3(S.wall), rc = col3(S.roof), fx = facadeOf(S, h);
+  walls(ch, outer, 1, y0, y1, g, wc, fx);
+  for (const hr of holes) walls(ch, hr, -1, y0, y1, g, wc, fx);
+  if (S.base && h > 3) { // plinth band
+    const bc = col3(S.base.col), top = Math.min(g + S.base.h, y1 - 1);
+    walls(ch, offsetRing(outer, 0.14, 1), 1, y0, top, g, bc);
+    for (const hr of holes) walls(ch, offsetRing(hr, 0.14, -1), -1, y0, top, g, bc);
+  }
+  if (S.cornice && h > 4) { // cornice band just under the eave
+    const cc = col3(S.cornice.col);
+    walls(ch, offsetRing(outer, 0.2, 1), 1, y1 - S.cornice.h, y1, g, cc);
+    for (const hr of holes) walls(ch, offsetRing(hr, 0.2, -1), -1, y1 - S.cornice.h, y1, g, cc);
+  }
+  const baked = roof !== 'none' && !S.roofShape?.startsWith('flat') && (idx != null ? ROOFS?.idx.meta?.by_index?.[idx] : id && ROOFS?.idx[id]);
+  if (roof === 'none') {}
+  else if (baked) {
+    const [first, count] = baked, f = ROOFS.f;
+    for (let v = first; v < first + count; v += 3) {
+      const tv = [0, 1, 2].map(k => { const o = (v + k) * 6; return [[f[o], y1 + f[o + 1], f[o + 2]]]; });
+      const o = v * 6; tri(ch, tv, [f[o + 3], f[o + 4], f[o + 5]], rc);
+    }
+  } else if (roof?.hip) { // hand-modelled rectangular part: hipped (or gabled) tile roof with an eave
+    hipRect(ch, offsetRing(outer, 0.6, 1), y1 - 0.25, roof.hip, rc, roof.gable);
+  } else if (S.roofShape?.startsWith('flat') || roof === 'flat') { // parapet + flat membrane
+    walls(ch, outer, 1, y1, y1 + 0.9, g, wc);
+    walls(ch, offsetRing(outer, -0.35, 1), -1, y1 + 0.2, y1 + 0.9, g, wc);
+    cap(ch, [outer, ...holes.map(r => r.slice().reverse())], y1 + 0.2, rc);
+  } else {
+    const ev = S.eave ?? 0.7, eo = offsetRing(outer, ev, 1), eh = holes.map(hr => offsetRing(hr, ev, -1));
+    walls(ch, eo, 1, y1 - 0.35, y1 + 0.5, g, rc);
+    for (const r of eh) walls(ch, r, -1, y1 - 0.35, y1 + 0.5, g, rc);
+    cap(ch, [eo, ...eh.map(r => r.slice().reverse())], y1 + 0.5, rc);
+  }
+  for (const r of [outer, ...holes]) for (let i = 0; i < r.length; i++) addSeg(...r[i], ...r[(i + 1) % r.length]);
+  return y1;
+}
+
+// ---------------------------------------------------------------- collisions (spatial hash of wall edges + trunks)
+const CELL = 16, grid = new Map(), cellKey = (i, j) => (i + 4096) * 8192 + (j + 4096);
+function addSeg(ax, az, bx, bz, r = 0) {
+  const i0 = Math.floor((Math.min(ax, bx) - r - 1) / CELL), i1 = Math.floor((Math.max(ax, bx) + r + 1) / CELL);
+  const j0 = Math.floor((Math.min(az, bz) - r - 1) / CELL), j1 = Math.floor((Math.max(az, bz) + r + 1) / CELL);
+  for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+    const k = cellKey(i, j); if (!grid.has(k)) grid.set(k, []); grid.get(k).push([ax, az, bx, bz, r]);
+  }
+}
+function collide(pos, rad = 0.45) {
+  for (let pass = 0; pass < 2; pass++) for (const [ax, az, bx, bz, r] of grid.get(cellKey(Math.floor(pos.x / CELL), Math.floor(pos.z / CELL))) ?? []) {
+    const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez;
+    const t = L2 > 0 ? Math.min(1, Math.max(0, ((pos.x - ax) * ex + (pos.z - az) * ez) / L2)) : 0;
+    const dx = pos.x - (ax + ex * t), dz = pos.z - (az + ez * t), d = Math.hypot(dx, dz), m = rad + r;
+    if (d < m && d > 1e-5) { pos.x += dx / d * (m - d); pos.z += dz / d * (m - d); }
+  }
+}
+
+// ---------------------------------------------------------------- landmarks
+function frame(origin, along, y) { // local basis: x along the facade, z out of it
+  const t = new V3(Math.cos(along), 0, Math.sin(along)), up = new V3(0, 1, 0), n = new V3().crossVectors(t, up);
+  return new THREE.Matrix4().makeBasis(t, up, n).setPosition(origin[0], y, origin[1]);
+}
+const rect = (c, w, d, ang) => [[-w, -d], [w, -d], [w, d], [-w, d]].map(([u, v]) => [c[0] + u * Math.cos(ang) - v * Math.sin(ang), c[1] + u * Math.sin(ang) + v * Math.cos(ang)]);
+
+// Hip roof over a 4-corner ring: ridge along the long axis, inset by half the short side (or full length = gable).
+function hipRect(ch, r, y, rise, col, gable = false) {
+  const [a, b, c, d] = r, len = (p, q) => Math.hypot(q[0] - p[0], q[1] - p[1]);
+  const [p0, p1, p2, p3] = len(a, b) >= len(b, c) ? [a, b, c, d] : [b, c, d, a]; // p0-p1 is a long side
+  const L = len(p0, p1), W = len(p1, p2), k = gable ? 0 : Math.min(0.5, (W / 2) / L);
+  const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], m0 = mid(p0, p3), m1 = mid(p1, p2);
+  const r0 = [m0[0] + (m1[0] - m0[0]) * k, m0[1] + (m1[1] - m0[1]) * k], r1 = [m1[0] + (m0[0] - m1[0]) * k, m1[1] + (m0[1] - m1[1]) * k];
+  const V = (p, h) => [p[0], y + h, p[1]];
+  const face = p3 => {
+    const [A, B, C] = p3.map(p => new V3(...p)), n = new V3().crossVectors(B.clone().sub(A), C.clone().sub(A)).normalize();
+    if (n.y < 0) n.negate();
+    tri(ch, p3.map(p => [p]), n.toArray(), col);
+  };
+  face([V(p0, 0), V(p1, 0), V(r1, rise)]); face([V(p0, 0), V(r1, rise), V(r0, rise)]);
+  face([V(p2, 0), V(p3, 0), V(r0, rise)]); face([V(p2, 0), V(r0, rise), V(r1, rise)]);
+  face([V(p1, 0), V(p2, 0), V(r1, rise)]); face([V(p3, 0), V(p0, 0), V(r0, rise)]);
+}
+
+// The Main Quad's own frame (from data/styles/core.json parts_frame): E = quad-east, N = toward the Oval.
+const Q = (E, N) => [-5.55 + 0.9664 * E + 0.2571 * N, -9.5 + 0.2571 * E - 0.9664 * N];
+const qRect = (E0, E1, N0, N1) => [Q(E0, N0), Q(E1, N0), Q(E1, N1), Q(E0, N1)];
+function theDish(scene) {
+  const [x, z] = DISH, g = heightAt(x, z), white = styleMat('#d9dee2', '#ffffff', g, g + 60, { side: THREE.DoubleSide }), steel = styleMat('#9aa3ad', '#d5dbe0', g, g + 30);
+  const R = 44, cap = new THREE.SphereGeometry(R, 40, 8, 0, Math.PI * 2, Math.PI - 0.55, 0.55); cap.translate(0, R, 0);
+  const legs = [];
+  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) legs.push(segGeo(new V3(x + sx * 11, g - 1, z + sz * 7), new V3(x + sx * 2.5, g + 22, z + sz * 2.5), 0.6, 0.45, 6));
+  legs.push(at(new THREE.BoxGeometry(9, 4, 6), x, g + 22, z));
+  scene.add(new THREE.Mesh(mergeGeometries(legs), steel));
+  const dish = new THREE.Group(); dish.position.set(x, g + 24, z); dish.rotation.set(0.75, 0.6, 0, 'YXZ');
+  dish.add(new THREE.Mesh(cap, white));
+  const feed = [];
+  for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.4; feed.push(segGeo(new V3(Math.cos(a) * 22, 4.5, Math.sin(a) * 22), new V3(0, 19, 0), 0.25, 0.2, 5)); }
+  feed.push(at(new THREE.CylinderGeometry(1.2, 1.4, 3.2, 10), 0, 19.5, 0));
+  dish.add(new THREE.Mesh(mergeGeometries(feed), steel));
+  scene.add(dish);
+}
+
+function stadiumBowl(a) { // tiers rising from the field to a rim, cardinal seats inside, concrete outside
+  const outer = ccw(pts(a.r[0])), c = centroid(outer), g = Math.min(...outer.map(p => heightAt(...p)));
+  const inner = outer.map(([x, z]) => [c[0] + (x - c[0]) * 0.66, c[1] + (z - c[1]) * 0.66]);
+  const ch = chunk(...c), seat = col3('#a8392f'), seatTop = col3('#c7584b'), conc = col3('#d6cdbd');
+  const rim = g + 15, floor = g + 1;
+  for (let i = 0; i < outer.length; i++) {
+    const j = (i + 1) % outer.length, o0 = outer[i], o1 = outer[j], i0 = inner[i], i1 = inner[j];
+    const A = [o0[0], rim, o0[1]], Bv = [o1[0], rim, o1[1]], C = [i1[0], floor, i1[1]], D = [i0[0], floor, i0[1]];
+    const e = new V3(Bv[0] - A[0], 0, Bv[2] - A[2]), dn = new V3(D[0] - A[0], D[1] - A[1], D[2] - A[2]), n = new V3().crossVectors(e, dn).normalize();
+    if (n.y < 0) n.negate();
+    tri(ch, [[A], [Bv], [C], [A], [C], [D]], n.toArray(), i % 2 ? seat : seatTop);
+    addSeg(o0[0], o0[1], o1[0], o1[1]);
+  }
+  walls(ch, outer, 1, g - 1, rim, g, conc);
+  walls(ch, offsetRing(outer, 0.6, 1), 1, rim, rim + 1.2, g, conc);
+}
+
+// ---------------------------------------------------------------- vegetation
+const OAK = ['#263f1d', '#4d7a29', '#a6c85e'] /* coast live oak: dark olive, warm lit side */, EUC = ['#33503e', '#6c9566', '#c9ddaa'];
+const SHRUB = [['#29401f', '#4f7a31', '#a3c35a'], ['#3a4426', '#6c7a3c', '#b8bf6c']];
+// Canary Island date palm (Palm Drive): a thick, straight trunk with a diamond leaf-base pattern and a
+// ~10 m crown of ~40 arching, feathery fronds (two rings: upper ones rise, lower ones droop), with a
+// "pineapple" knob of leaf bases where the crown meets the trunk.
+function palmProto(r) {
+  const trunkH = 13 + r() * 3, wood = [segGeo(new V3(0, -0.5, 0), new V3(0.15, trunkH, 0.08), 0.62, 0.5, 10)];
+  wood.push(at(new THREE.SphereGeometry(1.15, 12, 9), 0.15, trunkH + 0.1, 0.08, 1, 1.15, 1));
+  for (let k = 0; k < 9; k++) wood.push(at(new THREE.CylinderGeometry(0.65, 0.63, 0.1, 10), 0.15 * k / 9, 1.8 + k * (trunkH - 3) / 9 + r() * 0.6, 0.08 * k / 9)); // leaf-base scars
+  const fr = [];
+  for (let k = 0; k < 40; k++) {
+    const ring = k % 2, a = k / 40 * Math.PI * 2 + r() * 0.15, up = ring ? 0.75 + r() * 0.2 : 0.15 - r() * 0.35;
+    const L = (ring ? 5.2 : 6.2) + r() * 1.4, segs = 10, P = [], I = [];
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs, dist = t * L * Math.cos(up * (1 - t * 0.9)), y = trunkH + 0.6 + t * L * Math.sin(up) - t * t * (ring ? 2.4 : 3.4);
+      const w = 0.95 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.6 * (s % 2 ? 1 : 0.62) + 0.05; // serrated: leaflets
+      const cx = Math.cos(a) * dist, cz = Math.sin(a) * dist, sx = -Math.sin(a) * w, sz = Math.cos(a) * w, fold = 0.18 * w;
+      P.push(cx + sx, y - fold, cz + sz, cx, y + fold * 0.5, cz, cx - sx, y - fold, cz - sz); // V-folded frond
+      if (s) { const q = (s - 1) * 3; I.push(q, q + 3, q + 1, q + 1, q + 3, q + 4, q + 1, q + 4, q + 2, q + 2, q + 4, q + 5); }
+    }
+    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setIndex(I); geo.computeVertexNormals();
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2));
+    fr.push(geo);
+  }
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(mergeGeometries(wood), styleMat('#7a6550', '#b49b78', 0, trunkH, { local: true, camFade: true, shadeScale: 0.65 })));
+  // fronds are thin and translucent: they shade only lightly (no deep violet in backlight)
+  g.add(new THREE.Mesh(mergeGeometries(fr), styleMat('#456b2a', '#a9c459', trunkH - 3, trunkH + 3.5, { side: THREE.DoubleSide, local: true, sway: 0.8, camFade: true, tintVar: 0.6, shadeScale: 0.35 })));
+  return g;
+}
+
+// Trees draw in three tiers, re-picked every 25 m of travel, each handing over with a dithered crossfade:
+//   full Genshin canopies (instanced cards) within LOD.full,
+//   8-view baked impostors (one billboard each, the two nearest views blended) out to LOD.imp,
+//   one cheap canopy blob each, sized from the LiDAR crown, out to LOD.far.
+// Shrub sets (`bush`) only draw up close, within LOD.bush.
+const stanfordDebugLayers = {}; // named scene layers, for profiling from the console
+const LOD = { full: 220, imp: 650, far: 1500, bush: 130, props: 1 }, BAND = 0.8, IMP_BAND = 0.88, LEAF_R = 340;
+const MAX_INST = 2500, MAX_IMP = 16000, MAX_FAR = 18000, MAX_BUSH = 6000;
+
+// ---- impostor atlas: each prototype rendered from 8 azimuths (horizontal, orthographic) into one row
+const IMP_VIEWS = 8, IMP_CELL = 256;
+// Called again (with the previous target, reused in place) when the time of day moves the sun; lighting only:
+// the night grade, fog and sun shadows are switched off while baking (impostors get them at draw time).
+function bakeImpostors(renderer, protos, rt = null, only = null) { // only: re-bake just that row (spreads the cost)
+  const baked = protos.map((p, i) => ({ p, i })).filter(({ p }) => !p.always && !p.bush);
+  if (!rt) {
+    rt = new THREE.WebGLRenderTarget(IMP_VIEWS * IMP_CELL, baked.length * IMP_CELL, { type: THREE.HalfFloatType });
+    rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter; rt.texture.magFilter = THREE.LinearFilter;
+  }
+  const saved = ['uGradeAmt', 'uFogNear', 'uFogFar', 'uShadowOn', 'uCloudShadow'].map(k => [k, U[k].value]), fogX = U.uFogExp.value.x;
+  U.uGradeAmt.value = 0; U.uFogNear.value = 1e6; U.uFogFar.value = 2e6; U.uShadowOn.value = 0; U.uCloudShadow.value = 0; U.uFogExp.value.x = 0;
+  const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
+  const prevClear = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha(), prevFocus = U.uFocus.value.clone();
+  renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); if (only === null) renderer.clear();
+  const info = new Map();
+  baked.forEach(({ p, i }, row) => {
+    if (only !== null && row !== only) return;
+    const box = new THREE.Box3().setFromObject(p.group), leaf = p.leaves?.material.uniforms.uLeaf.value ?? 0;
+    const R = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) + leaf, y0 = Math.min(box.min.y, 0) - 0.3, H = box.max.y + leaf - y0;
+    const pad = 1.06, D = R * 2 + 30;
+    const tints = p.group.children.map(m => m.material.uniforms).map(u => [u, u.uTint?.value, u.uTintVar?.value, u.uLodFade?.value.clone()]);
+    for (const [u] of tints) { if (u.uTint) u.uTint.value = 0; if (u.uTintVar) u.uTintVar.value = 0; if (u.uLodFade) u.uLodFade.value.set(0, 0, 0); }
+    scene.add(p.group);
+    for (let v = 0; v < IMP_VIEWS; v++) {
+      const th = v / IMP_VIEWS * Math.PI * 2;
+      cam.left = -R * pad; cam.right = R * pad; cam.bottom = y0; cam.top = y0 + H * pad; cam.updateProjectionMatrix();
+      cam.position.set(Math.sin(th) * D, 0, Math.cos(th) * D); cam.lookAt(0, 0, 0);
+      U.uFocus.value.copy(cam.position).multiplyScalar(3); // "character" behind the lens: no camera-clearing fades
+      rt.viewport.set(v * IMP_CELL, row * IMP_CELL, IMP_CELL, IMP_CELL); rt.scissor.copy(rt.viewport); rt.scissorTest = true;
+      renderer.setRenderTarget(rt); if (only !== null) renderer.clear(); renderer.render(scene, cam);
+    }
+    scene.remove(p.group);
+    for (const [u, t, tv, lf] of tints) { if (u.uTint) u.uTint.value = t; if (u.uTintVar) u.uTintVar.value = tv; if (lf) u.uLodFade.value.copy(lf); }
+    info.set(i, { row, R: R * pad, y0, H: H * pad });
+  });
+  rt.scissorTest = false; rt.viewport.set(0, 0, rt.width, rt.height);
+  renderer.setRenderTarget(null); renderer.setClearColor(prevClear, prevAlpha); U.uFocus.value.copy(prevFocus);
+  for (const [k, v] of saved) U[k].value = v; U.uFogExp.value.x = fogX;
+  return { tex: rt.texture, rows: baked.length, info, rt };
+}
+// One camera-facing (around Y) quad per tree; blends the two baked views nearest the viewing azimuth, applies
+// the per-tree hue the full trees use, and dithers in/out over the full->impostor and impostor->blob bands.
+function impostorMat(atlas, row, { R, y0, H }) {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...U, uAtlas: { value: atlas.tex }, uRow: { value: row }, uRows: { value: atlas.rows }, uDim: { value: new THREE.Vector3(R, y0, H) },
+      uBand: { value: new THREE.Vector4() }, uLodFade: { value: new THREE.Vector3() } },
+    vertexShader: /* glsl */`
+      uniform vec3 uDim; varying vec2 vUv; varying float vF; varying vec3 vWorld, vOrigin;
+      void main(){
+        vec3 o = instanceMatrix[3].xyz; float sxz = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
+        vec2 dh = normalize(cameraPosition.xz - o.xz + 1e-4);
+        vec3 wp = o + vec3(dh.y, 0.0, -dh.x) * position.x * uDim.x * sxz + vec3(0.0, (uDim.y + position.y * uDim.z) * sy, 0.0);
+        vF = mod(atan(dh.x, dh.y) / (6.2831853 / ${IMP_VIEWS}.0) + ${IMP_VIEWS}.0, ${IMP_VIEWS}.0);
+        vUv = vec2(position.x * 0.5 + 0.5, position.y); vWorld = wp; vOrigin = o;
+        gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+      }`,
+    fragmentShader: /* glsl */`${FOG}${CAMFADE}
+      uniform sampler2D uAtlas; uniform float uRow, uRows; uniform vec4 uBand;
+      varying vec2 vUv; varying float vF; varying vec3 vWorld, vOrigin;
+      vec4 view(float i){ return texture2D(uAtlas, vec2((mod(i, ${IMP_VIEWS}.0) + clamp(vUv.x, 0.004, 0.996)) / ${IMP_VIEWS}.0, (uRow + clamp(vUv.y, 0.004, 0.996)) / uRows)); }
+      void main(){
+        float i0 = floor(vF), t = vF - i0; vec4 c = mix(view(i0), view(i0 + 1.0), t);
+        if (c.a < 0.4) discard;
+        float d = distance(vOrigin.xz, uFocus.xz), b = bayer4(gl_FragCoord.xy);
+        if (1.0 - smoothstep(uBand.x, uBand.y, d) >= b || smoothstep(uBand.z, uBand.w, d) > b) discard; // in from full trees, out to blobs
+        vec3 col = c.rgb / c.a;
+        float th = fract(sin(dot(vOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453);
+        col *= mix(vec3(1.06, 1.03, 0.86), vec3(0.88, 0.98, 1.05), th) * (0.92 + 0.14 * fract(th * 7.3));
+        gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+      }`,
+  });
+}
+
+function forest(scene, protos, noCast, renderer) {
+  const atlas = bakeImpostors(renderer, protos);
+  atlas.rebake = (row = null) => bakeImpostors(renderer, protos, atlas.rt, row); // time of day: same target, same rows
+  const quad = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0);
+  const sets = protos.map(({ group, leaves, always, bush }, k) => {
+    const cap = bush ? MAX_BUSH : MAX_INST;
+    const parts = group.children.map(m => {
+      const im = new THREE.InstancedMesh(m.geometry, m.material, cap);
+      im.frustumCulled = false; im.count = 0; im.isLeaves = m === leaves; scene.add(im);
+      if (im.isLeaves) im.renderOrder = 2; // alpha-tested cards after all plain opaques (cheaper on tile GPUs)
+      (stanfordDebugLayers[bush ? 'bushes' : im.isLeaves ? 'leaves' : 'treeBodies'] ??= []).push(im);
+      if (im.isLeaves || bush) noCast.push(im);
+      return im;
+    });
+    let imp = null;
+    if (atlas.info.has(k)) {
+      const inf = atlas.info.get(k);
+      imp = new THREE.InstancedMesh(quad, impostorMat(atlas, inf.row, inf), MAX_IMP);
+      imp.frustumCulled = false; imp.count = 0; imp.renderOrder = 1; scene.add(imp); noCast.push(imp);
+      (stanfordDebugLayers.impostors ??= []).push(imp);
+    }
+    return { items: [], always, bush, parts, imp };
+  });
+  // Canopy blobs with smooth sphere normals: rounder (80 faces) out to MID_R, 20 faces beyond, where they are a
+  // few pixels across. Both share one material, so the near/far switch is invisible.
+  const blobMat = styleMat(OAK[1], '#8fb24f', -0.9, 0.7, { shadeScale: 0.55, local: true, tintVar: 1 });
+  const blobMesh = detail => {
+    const g = new THREE.IcosahedronGeometry(1, detail), bp = g.attributes.position, bn = g.attributes.normal;
+    for (let i = 0; i < bp.count; i++) { const l = Math.hypot(bp.getX(i), bp.getY(i), bp.getZ(i)); bn.setXYZ(i, bp.getX(i) / l, bp.getY(i) / l, bp.getZ(i) / l); }
+    const m = new THREE.InstancedMesh(g, blobMat, MAX_FAR); m.frustumCulled = false; m.count = 0; scene.add(m); noCast.push(m); return m;
+  };
+  const blobs = [blobMesh(1), blobMesh(0)];
+  stanfordDebugLayers.blobs = blobs;
+  const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new V3(), p = new V3();
+  const plant = (k, x, z, sxz, sy, rot, h = 1, crown = 1) => {
+    const y = heightAt(x, z) - 0.2;
+    const m = mtx.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(sxz, sy, sxz)).toArray();
+    const vr = Math.min(crown * 0.85, h * 0.33), bm = sets[k].bush ? null : mtx.compose(p.set(x, y + h - vr, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(crown, vr, crown)).toArray(); // blob spans the canopy, not the trunk
+    const it = { x, z, m, bm }, S = sets[k]; S.items.push(it);
+    const key = (Math.floor(x / 100) + 500) * 1000 + Math.floor(z / 100) + 500; (S.cells ??= new Map()).has(key) ? S.cells.get(key).push(it) : S.cells.set(key, [it]);
+  };
+  // Two cadences: full trees/shrubs re-pick every 25 m (they only touch nearby grid cells). Impostors and blobs
+  // span hundreds of metres, so they re-pick every 120 m, and that work is spread over a few frames (one tree
+  // set per frame, into back buffers, swapped in together) so no single frame hitches.
+  let last = null, lastFar = null, farJob = null;
+  const cellsAround = (s, pos, R, fn) => {
+    const ci = Math.floor(pos.x / 100), cj = Math.floor(pos.z / 100), cr = Math.ceil(R / 100);
+    for (let i = ci - cr; i <= ci + cr; i++) for (let j = cj - cr; j <= cj + cr; j++)
+      for (const it of s.cells?.get((i + 500) * 1000 + j + 500) ?? []) fn(it, Math.hypot(it.x - pos.x, it.z - pos.z));
+  };
+  const impSets = sets.filter(s => s.imp);
+  for (const s of impSets) s.impBack = new Float32Array(s.imp.instanceMatrix.array.length);
+  const blobBack = blobs.map(b => new Float32Array(b.instanceMatrix.array.length));
+  const farStep = () => { // impostors one set per call, then blobs one set per call, then swap everything in
+    const { pos, k } = farJob, K = impSets.length;
+    if (k < K) {
+      const s = impSets[k]; let ni = 0;
+      cellsAround(s, pos, LOD.imp + 130, (it, d) => {
+        if (d >= LOD.full * BAND - 130 && d < LOD.imp + 130 && ni < MAX_IMP) s.impBack.set(it.m, 16 * ni++); // overlap band, padded for travel
+      });
+      s.impN = ni; farJob.k++; return;
+    }
+    const nb = farJob.nb ??= [0, 0];
+    if (k < 2 * K) {
+      cellsAround(impSets[k - K], pos, LOD.far, (it, d) => {
+        if (d >= LOD.imp * IMP_BAND - 130 && d < LOD.far) { const t = d < LOD.imp * 1.4 ? 0 : 1; if (nb[t] < MAX_FAR) blobBack[t].set(it.bm, 16 * nb[t]++); }
+      });
+      farJob.k++; return;
+    }
+    for (const s of impSets) {
+      s.imp.instanceMatrix.array.set(s.impBack.subarray(0, s.impN * 16)); s.imp.count = s.impN; s.imp.instanceMatrix.needsUpdate = true;
+      s.imp.material.uniforms.uBand.value.set(LOD.full * BAND, LOD.full, LOD.imp * IMP_BAND, LOD.imp);
+      for (const im of s.parts) im.material.uniforms.uLodFade.value.set(LOD.full * BAND, LOD.full, 1); // full trees dissolve out
+    }
+    blobs.forEach((b, t) => { b.instanceMatrix.array.set(blobBack[t].subarray(0, nb[t] * 16)); b.count = nb[t]; b.instanceMatrix.needsUpdate = true; });
+    blobMat.uniforms.uLodFade.value.set(LOD.imp * IMP_BAND, LOD.imp, -1); // blobs dissolve in as impostors leave
+    farJob = null;
+  };
+  const refresh = (pos, force = false) => {
+    if (farJob && !force) farStep();
+    if (force || !lastFar || Math.hypot(pos.x - lastFar.x, pos.z - lastFar.z) >= 120) {
+      lastFar = { x: pos.x, z: pos.z }; farJob = { pos: { x: pos.x, z: pos.z }, k: 0 };
+      if (force) while (farJob) farStep(); // forced (load, quality change): do it all now
+    }
+    if (!force && last && Math.hypot(pos.x - last.x, pos.z - last.z) < 25) return;
+    last = { x: pos.x, z: pos.z };
+    for (const s of sets) {
+      const near = [], fullR = s.always ? LOD.far : s.bush ? LOD.bush : LOD.full;
+      cellsAround(s, pos, fullR, (it, d) => { if (d < fullR) near.push([d, it]); });
+      near.sort((a, b) => a[0] - b[0]);
+      const n = Math.min(near.length, s.bush ? MAX_BUSH : MAX_INST);
+      for (let i = 0; i < n; i++) for (const im of s.parts) im.instanceMatrix.array.set(near[i][1].m, i * 16);
+      for (const im of s.parts) { im.count = n; im.instanceMatrix.needsUpdate = true; }
+    }
+  };
+  const leafMats = protos.filter(p => !p.bush).map(p => p.leaves?.material).filter(Boolean);
+  return { plant, refresh, sets, leafMats, atlas };
+}
+
+// ---------------------------------------------------------------- street furniture
+// Props are tiny vertex-coloured prototypes (dimensions from data/styles/streetscape.json), instanced per
+// 150 m cell so only the cells around the player draw. Bike frames take a per-instance colour.
+function propMat() {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...U },
+    vertexShader: /* glsl */`attribute vec3 aCol; attribute float aEmit; varying vec3 vWorld, vN, vCol; varying float vEmit;
+      void main(){ mat4 m = modelMatrix; vEmit = aEmit;
+        #ifdef USE_INSTANCING
+        m = modelMatrix * instanceMatrix;
+        #endif
+        vec4 wp = m * vec4(position, 1.0); vWorld = wp.xyz; vN = normalize(mat3(m) * normal); vCol = aCol;
+        #ifdef USE_INSTANCING_COLOR
+        if (aCol.r < 0.0) vCol = instanceColor;
+        #endif
+        gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    fragmentShader: /* glsl */`${FOG}${SHADOW}
+      uniform vec3 uLightDir, uShadeColor, uSunTint; uniform float uShade, uNight; varying vec3 vWorld, vN, vCol; varying float vEmit;
+      ${LIGHT}
+      void main(){ // lanterns (aEmit) glow warm at night, bright enough for a touch of bloom
+        vec3 e = vEmit * smoothstep(0.05, 0.5, uNight) * vec3(2.4, 1.55, 0.7) * (0.85 + 0.15 * normalize(vN).y);
+        gl_FragColor = vec4(applyFogE(light(vCol, normalize(vN), 0.0), e, vWorld), 1.0); }`,
+  });
+}
+const PROP_MAT = propMat();
+function proto(parts) { // [[geometry, hex | null (instance colour), emissive?], ...] -> one geometry with aCol, aEmit
+  return mergeGeometries(parts.map(([g, hex, emit = 0]) => {
+    g = g.index ? g.toNonIndexed() : g; for (const k of Object.keys(g.attributes)) if (!['position', 'normal'].includes(k)) g.deleteAttribute(k);
+    const c = hex ? col3(hex) : [-1, -1, -1], n = g.attributes.position.count;
+    g.setAttribute('aCol', new THREE.Float32BufferAttribute(Array.from({ length: n }, () => c).flat(), 3));
+    g.setAttribute('aEmit', new THREE.Float32BufferAttribute(new Float32Array(n).fill(emit), 1));
+    return g;
+  }));
+}
+const DARK = '#2f2b26', STEEL = '#9a9fa3';
+const plate = (r, n, spin) => new THREE.CylinderGeometry(r, r, 0.02, n).rotateY(spin).rotateX(Math.PI / 2); // flat sign facing +z
+const PROTOS = {
+  lamp: proto([[at(new THREE.CylinderGeometry(0.16, 0.16, 0.45, 8), 0, 0.22, 0), DARK], [at(new THREE.CylinderGeometry(0.05, 0.06, 3.3, 6), 0, 2.1, 0), DARK],
+    [at(new THREE.CylinderGeometry(0.1, 0.1, 0.12, 8), 0, 3.81, 0), DARK], [at(new THREE.CylinderGeometry(0.25, 0.18, 0.55, 4, 1, false, Math.PI / 4), 0, 4.15, 0), '#f3ead2', 1],
+    [at(new THREE.ConeGeometry(0.32, 0.3, 4, 1, false, Math.PI / 4), 0, 4.57, 0), DARK]]),
+  bike: proto([[at(new THREE.TorusGeometry(0.34, 0.03, 4, 14), -0.52, 0.34, 0), '#1d1d1d'], [at(new THREE.TorusGeometry(0.34, 0.03, 4, 14), 0.52, 0.34, 0), '#1d1d1d'],
+    [segGeo(new V3(-0.52, 0.34, 0), new V3(0.05, 0.36, 0), 0.025, 0.025, 4), null], [segGeo(new V3(0.05, 0.36, 0), new V3(-0.12, 0.9, 0), 0.025, 0.025, 4), null],
+    [segGeo(new V3(-0.12, 0.88, 0), new V3(0.42, 0.88, 0), 0.025, 0.025, 4), null], [segGeo(new V3(0.42, 0.95, 0), new V3(0.52, 0.34, 0), 0.025, 0.025, 4), null],
+    [segGeo(new V3(0.05, 0.36, 0), new V3(0.44, 0.86, 0), 0.025, 0.025, 4), null],
+    [at(new THREE.BoxGeometry(0.06, 0.05, 0.55), 0.44, 1.0, 0), '#1d1d1d'], [at(new THREE.BoxGeometry(0.25, 0.05, 0.12), -0.14, 0.94, 0), '#1d1d1d']]),
+  rack: proto([[at(new THREE.BoxGeometry(10, 0.05, 0.06), 0, 0.03, -0.25), '#a6a9a8'], [at(new THREE.BoxGeometry(10, 0.05, 0.06), 0, 0.03, 0.25), '#a6a9a8'],
+    ...Array.from({ length: 13 }, (_, i) => [[-0.22, 0.22].map(dz => at(new THREE.BoxGeometry(0.045, 0.85, 0.045), -4.5 + i * 0.75, 0.43, dz)), at(new THREE.BoxGeometry(0.045, 0.045, 0.49), -4.5 + i * 0.75, 0.85, 0)]).flat(2).map(g => [g, '#a6a9a8'])]),
+  bench: proto([[at(new THREE.BoxGeometry(1.8, 0.06, 0.45), 0, 0.44, 0), '#9a7552'], [at(new THREE.BoxGeometry(1.8, 0.4, 0.05), 0, 0.72, -0.24), '#9a7552'],
+    [at(new THREE.BoxGeometry(0.06, 0.8, 0.6), -0.85, 0.4, -0.03), DARK], [at(new THREE.BoxGeometry(0.06, 0.8, 0.6), 0.85, 0.4, -0.03), DARK]]),
+  burgher: proto([[at(new THREE.CylinderGeometry(0.26, 0.34, 1.7, 7), 0, 0.85, 0), '#3e3528'], [at(new THREE.SphereGeometry(0.15, 8, 6), 0, 1.86, 0.03), '#3e3528'],
+    [at(new THREE.BoxGeometry(0.7, 0.12, 0.6), 0, 0.06, 0), '#4a4034']]),
+  // street furniture mapped in OSM (tools/build_furniture.py): faces +z, origin on the ground
+  stop: proto([[at(new THREE.CylinderGeometry(0.035, 0.035, 2.4, 6), 0, 1.2, 0), STEEL],
+    [at(plate(0.4, 8, Math.PI / 8), 0, 2.15, -0.01), '#f4f1ea'], [at(plate(0.37, 8, Math.PI / 8), 0, 2.15, 0.006), '#b8262c'],
+    ...[-0.135, -0.045, 0.045, 0.135].map(x => [at(new THREE.BoxGeometry(0.065, 0.13, 0.01), x, 2.15, 0.024), '#f4f1ea'])]), // S T O P, as four letter blocks
+  yield: proto([[at(new THREE.CylinderGeometry(0.035, 0.035, 2.3, 6), 0, 1.15, 0), STEEL],
+    [at(plate(0.5, 3, Math.PI / 2), 0, 2.05, -0.005), '#b8262c'], [at(plate(0.3, 3, Math.PI / 2), 0, 2.07, 0.012), '#f4f1ea']]),
+  signal: proto([[at(new THREE.CylinderGeometry(0.08, 0.1, 3.4, 8), 0, 1.7, 0), '#43474a'], [at(new THREE.BoxGeometry(0.34, 0.95, 0.24), 0, 3.0, 0.05), '#2c2f31'],
+    ...[['#d8352a', 3.28], ['#e2a52a', 3.0], ['#3fae6a', 2.72]].map(([c, y]) => [at(plate(0.09, 10, 0), 0, y, 0.18), c, 0.6])]),
+  picnic: proto([[at(new THREE.BoxGeometry(1.8, 0.05, 0.76), 0, 0.75, 0), '#94704c'], ...[-0.62, 0.62].map(z => [at(new THREE.BoxGeometry(1.8, 0.045, 0.28), 0, 0.45, z), '#94704c']),
+    ...[-0.7, 0.7].flatMap(x => [[at(new THREE.BoxGeometry(0.06, 0.06, 1.55), x, 0.4, 0), '#7d5d3e'], [at(new THREE.BoxGeometry(0.06, 0.78, 0.06), x, 0.38, -0.2), '#7d5d3e'], [at(new THREE.BoxGeometry(0.06, 0.78, 0.06), x, 0.38, 0.2), '#7d5d3e']])]),
+  bollard: proto([[at(new THREE.CylinderGeometry(0.1, 0.11, 0.9, 8), 0, 0.45, 0), '#55595c'], [at(new THREE.SphereGeometry(0.1, 8, 4, 0, 6.3, 0, 1.6), 0, 0.9, 0), '#55595c']]),
+  hoop: proto([[at(new THREE.BoxGeometry(0.045, 0.82, 0.045), -0.3, 0.41, 0), STEEL], [at(new THREE.BoxGeometry(0.045, 0.82, 0.045), 0.3, 0.41, 0), STEEL],
+    [at(new THREE.BoxGeometry(0.645, 0.045, 0.045), 0, 0.82, 0), STEEL]]),
+  busstop: proto([[at(new THREE.CylinderGeometry(0.04, 0.04, 2.7, 6), 0, 1.35, 0), STEEL], [at(new THREE.BoxGeometry(0.46, 0.34, 0.03), 0, 2.45, 0), '#8c1515'],
+    [at(new THREE.BoxGeometry(0.4, 0.06, 0.035), 0, 2.5, 0), '#f4f1ea']]),
+  shelter: proto([[at(new THREE.BoxGeometry(3.2, 0.08, 1.5), 0, 2.45, 0), '#4b4f52'], [at(new THREE.BoxGeometry(3.2, 1.9, 0.04), 0, 1.35, -0.7), '#a9c3cf'],
+    ...[-1.55, 1.55].map(x => [at(new THREE.BoxGeometry(0.07, 2.45, 0.07), x, 1.22, -0.7), '#4b4f52']), [at(new THREE.BoxGeometry(2.2, 0.05, 0.35), 0, 0.46, -0.48), '#94704c']]),
+  bin: proto([[at(new THREE.CylinderGeometry(0.27, 0.25, 0.92, 10), 0, 0.46, 0), '#3e4a42'], [at(new THREE.CylinderGeometry(0.3, 0.3, 0.08, 10), 0, 0.96, 0), '#2f3833']]),
+  hydrant: proto([[at(new THREE.CylinderGeometry(0.13, 0.15, 0.62, 8), 0, 0.31, 0), '#c9a227'], [at(new THREE.SphereGeometry(0.14, 8, 4, 0, 6.3, 0, 1.6), 0, 0.62, 0), '#c9a227'],
+    [at(new THREE.CylinderGeometry(0.06, 0.06, 0.42, 6).rotateZ(Math.PI / 2), 0, 0.42, 0), '#c9a227']]),
+  bluephone: proto([[at(new THREE.BoxGeometry(0.32, 2.5, 0.32), 0, 1.25, 0), '#1f4fa8'], [at(new THREE.BoxGeometry(0.26, 0.4, 0.04), 0, 1.35, 0.17), '#e9ecef'],
+    [at(new THREE.CylinderGeometry(0.14, 0.14, 0.32, 8), 0, 2.66, 0), '#7fb6ff', 1], [at(new THREE.ConeGeometry(0.2, 0.12, 8), 0, 2.88, 0), '#1f4fa8']]),
+  infoboard: proto([...[-0.65, 0.65].map(x => [at(new THREE.BoxGeometry(0.08, 1.8, 0.08), x, 0.9, 0), '#3d3a33']), [at(new THREE.BoxGeometry(1.3, 0.9, 0.06), 0, 1.35, 0), '#2f4a3a'],
+    [at(new THREE.BoxGeometry(1.15, 0.75, 0.01), 0, 1.35, 0.035), '#e9e2cf']]),
+  postbox: proto([[at(new THREE.BoxGeometry(0.5, 0.95, 0.5), 0, 0.6, 0), '#24467e'], [at(new THREE.CylinderGeometry(0.25, 0.25, 0.5, 10, 1, false, 0, Math.PI).rotateZ(Math.PI / 2).rotateY(Math.PI / 2), 0, 1.07, 0), '#24467e'],
+    ...[-0.2, 0.2].map(x => [at(new THREE.BoxGeometry(0.05, 0.14, 0.4), x, 0.07, 0), '#1d2d4d'])]),
+  drinking: proto([[at(new THREE.CylinderGeometry(0.16, 0.2, 0.85, 8), 0, 0.42, 0), '#9a9890'], [at(new THREE.CylinderGeometry(0.24, 0.16, 0.1, 10), 0, 0.88, 0), '#b9b7ae']]),
+  sculpture: proto([[at(new THREE.BoxGeometry(1.3, 0.8, 1.3), 0, 0.4, 0), '#c7b08a'], [at(new THREE.IcosahedronGeometry(0.62, 0), 0, 1.45, 0, 0.8, 1.2, 0.7), '#5b4a36'],
+    [at(new THREE.IcosahedronGeometry(0.35, 0), 0.25, 2.15, 0.1), '#5b4a36']]),
+};
+const BIKE_COLS = ['#2b2b2b', '#e9e7e1', '#8c1515', '#2f5d8c', '#6f7a72', '#c8c3b5', '#3b5f3f', '#b8862f'].map(h => new THREE.Color(h));
+function streetProps(scene) {
+  const PC = 150, cellsMap = new Map(), r = rng(77), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new V3(1, 1, 1), p = new V3();
+  const put = (type, x, z, rot, y = null, col = null) => {
+    const k = `${Math.floor(x / PC)},${Math.floor(z / PC)}`;
+    if (!cellsMap.has(k)) cellsMap.set(k, { cx: (Math.floor(x / PC) + 0.5) * PC, cz: (Math.floor(z / PC) + 0.5) * PC, items: {} });
+    const it = cellsMap.get(k).items; (it[type] ??= []).push([m.compose(p.set(x, y ?? heightAt(x, z), z), q.setFromEuler(e.set(0, rot, 0)), one).toArray(), col]);
+  };
+  const inCore = (x, z) => Math.hypot(x - CORE[0], z - CORE[1]) < CORE_R[1];
+  // lanterns along malls, and along walks only where they run between buildings (open lawns like the Oval
+  // have few), ~34 m apart on alternating sides
+  const nearBld = new Set(), NB = 20;
+  for (const { box } of BLD) for (let i = Math.floor((box[0] - 22) / NB); i <= Math.floor((box[2] + 22) / NB); i++)
+    for (let j = Math.floor((box[1] - 22) / NB); j <= Math.floor((box[3] + 22) / NB); j++) nearBld.add(i * 100000 + j);
+  const besideBuilding = (x, z) => nearBld.has(Math.floor(x / NB) * 100000 + Math.floor(z / NB));
+  const mappedLamps = (FURN?.items ?? []).filter(i => FURN.types[i[0]] === 'lamp').map(i => [i[1] / 10, i[2] / 10]);
+  const nearMappedLamp = (x, z) => mappedLamps.some(([lx, lz]) => Math.abs(lx - x) < 18 && Math.abs(lz - z) < 18);
+  for (const rd of data.roads) {
+    const [w, cls] = rd; if (cls !== 0 && cls !== 3) continue;
+    const P = pts(rd.slice(2)); let carry = 10, side = 1;
+    for (let i = 0; i + 1 < P.length; i++) {
+      const [ax, az] = P[i], [bx, bz] = P[i + 1], L = Math.hypot(bx - ax, bz - az); if (L < 0.1) continue;
+      for (let t = carry; t < L; t += 34) {
+        const x = ax + (bx - ax) * t / L, z = az + (bz - az) * t / L, o = w / 2 + 0.7;
+        const lx = x - (bz - az) / L * o * side, lz = z + (bx - ax) / L * o * side; side = -side;
+        if (inCore(lx, lz) && !inRing(quad.rings[0], lx, lz) && (cls === 3 || besideBuilding(lx, lz)) && !nearMappedLamp(lx, lz)) put('lamp', lx, lz, 0);
+      }
+      carry = (carry - L) % 34; if (carry < 0) carry += 34;
+    }
+  }
+  // bike racks on their concrete pads, bikes parked nose-in from both sides
+  for (const { x, z, tx, tz, nx, nz } of RACK_PADS) {
+    const rot = -Math.atan2(tz, tx);
+    put('rack', x, z, rot); addSeg(x - tx * 5, z - tz * 5, x + tx * 5, z + tz * 5, 0.6);
+    for (let i = 0; i < 13; i++) for (const s of [-1, 1]) if (r() < 0.82) {
+      const u = -4.5 + i * 0.75 + (s > 0 ? 0.37 : 0);
+      put('bike', x + tx * u + nx * s * 0.75, z + tz * u + nz * s * 0.75, rot + Math.PI / 2 + (r() - 0.5) * 0.12, null, pick(r(), BIKE_COLS));
+    }
+  }
+  // benches around the Oval, backs to the planting, facing the lawn
+  const ring = ccw(oval); let acc = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
+    for (let t = (30 - acc) % 30; t < L; t += 30) {
+      const x = ax + (bx - ax) * t / L - (bz - az) / L * 2.5, z = az + (bz - az) * t / L + (bx - ax) / L * 2.5;
+      if (!(FURN?.items ?? []).some(i => FURN.types[i[0]] === 'bench' && Math.hypot(i[1] / 10 - x, i[2] / 10 - z) < 8)) put('bench', x, z, Math.atan2(ovalC[0] - x, ovalC[1] - z)); // a mapped bench wins
+    }
+    acc = (acc + L) % 30;
+  }
+  // Everything OSM maps (tools/build_furniture.py): 1,700 benches, picnic tables, stop signs, signals, lamps, bins,
+  // bollards, bike hoops, bus stops, hydrants, blue-light phones, boards and sculptures, where they really stand.
+  if (FURN) {
+    const SOLID = { picnic: 0.9, sculpture: 0.95, shelter: 0, infoboard: 0.5, bluephone: 0.25, postbox: 0.3 };
+    for (const [ti, xd, zd, mr, size] of FURN.items) {
+      const type = FURN.types[ti], x = xd / 10, z = zd / 10, rot = mr / 1000;
+      if (type === 'hoops') { // one hoop per two bikes, 0.75 m apart along the rack line
+        const n = Math.max(1, Math.round(size / 2)), tx = Math.cos(rot), tz = -Math.sin(rot);
+        for (let k = 0; k < n; k++) { const u = (k - (n - 1) / 2) * 0.75; put('hoop', x + tx * u, z + tz * u, rot + Math.PI / 2); }
+        continue;
+      }
+      if (type === 'busstop' && size) { put('shelter', x, z, rot); const c = Math.cos(rot), s = Math.sin(rot); addSeg(x - c * 1.6 - s * 0.7, z + s * 1.6 - c * 0.7, x + c * 1.6 - s * 0.7, z - s * 1.6 - c * 0.7, 0.2); }
+      put(type, x, z, rot);
+      if (SOLID[type]) addSeg(x, z, x, z, SOLID[type]);
+    }
+  }
+  // the Burghers of Calais: six figures at street level among Memorial Court's beds
+  // (the Burghers of Calais are modelled in landmarks-quad.js)
+
+  const cells = [];
+  for (const cell of cellsMap.values()) {
+    const g = new THREE.Group(); g.visible = false; scene.add(g); cells.push({ ...cell, g }); (stanfordDebugLayers.props ??= []).push(g);
+    for (const [type, list] of Object.entries(cell.items)) {
+      const im = new THREE.InstancedMesh(PROTOS[type], PROP_MAT, list.length);
+      list.forEach(([mm, col], i) => { im.instanceMatrix.array.set(mm, i * 16); if (col) im.setColorAt(i, col); });
+      if (type === 'bike' && !im.instanceColor) im.setColorAt(0, BIKE_COLS[0]);
+      im.computeBoundingSphere(); im.userData.type = type; g.add(im);
+    }
+  }
+  const RANGE = { lamp: 340, burgher: 300, bench: 220, rack: 170, bike: 150, signal: 300, sculpture: 300, shelter: 240, stop: 200, yield: 200, busstop: 200,
+    bluephone: 220, picnic: 200, infoboard: 160, postbox: 140, bin: 130, hoop: 130, hydrant: 120, bollard: 120, drinking: 110 };
+  return pos => {
+    for (const c of cells) {
+      const d = Math.hypot(c.cx - pos.x, c.cz - pos.z) - PC * 0.7; // nearest-edge distance of the cell, roughly
+      c.g.visible = d < 340 * LOD.props;
+      if (c.g.visible) for (const im of c.g.children) im.visible = d < RANGE[im.userData.type] * LOD.props;
+    }
+  };
+}
+
+// Hand-built outdoor landmarks the research located precisely.
+function outdoorLandmarks(scene) {
+  // (the Claw is modelled in landmarks-campus.js)
+  // The Oval's flower bed: a broad oval of white begonias with a big block "S" of dark-red ones,
+  // gently mounded, edged with a thin sandstone curb, read from Palm Drive (north) with the Quad behind.
+  const [sx, sz] = [64.5, -271], sg = heightAt(sx, sz), BW = 27, BD = 23; // fills the ring of paths at the Oval's centre
+  const fc = document.createElement('canvas'); fc.width = 512; fc.height = 352;
+  const f2 = fc.getContext('2d'), hx = (u) => u * fc.width;
+  f2.fillStyle = '#6b8a46'; f2.fillRect(0, 0, fc.width, fc.height);
+  f2.fillStyle = '#f4f1e6'; f2.beginPath(); f2.ellipse(256, 176, 250, 172, 0, 0, 7); f2.fill();
+  for (let i = 0; i < 2600; i++) { // flower speckle so it reads as blooms, not paint
+    const a = Math.random() * 7, d = Math.sqrt(Math.random()), x = 256 + Math.cos(a) * d * 248, y = 176 + Math.sin(a) * d * 170;
+    f2.fillStyle = Math.random() < 0.5 ? '#e4dfcf' : '#ffffff'; f2.fillRect(x, y, 3, 3);
+  }
+  const sc = document.createElement('canvas'); sc.width = 512; sc.height = 352; const s2 = sc.getContext('2d'); // the S on its own layer
+  s2.font = 'bold 330px Georgia, serif'; s2.textAlign = 'center'; s2.textBaseline = 'middle';
+  s2.fillStyle = '#8f1c22'; s2.fillText('S', 256, 192);
+  s2.globalCompositeOperation = 'source-atop';
+  for (let i = 0; i < 1500; i++) { s2.fillStyle = Math.random() < 0.5 ? '#a8232a' : '#701519'; s2.fillRect(Math.random() * 512, Math.random() * 352, 4, 4); }
+  f2.drawImage(sc, 0, 0);
+  const fTex = new THREE.CanvasTexture(fc); fTex.colorSpace = THREE.SRGBColorSpace; fTex.anisotropy = 8;
+  const bedGeo = new THREE.CircleGeometry(1, 48); const bp = bedGeo.attributes.position;
+  for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), y = bp.getY(i); bp.setZ(i, 0.35 * (1 - (x * x + y * y))); } // mound
+  bedGeo.scale(BW / 2, BD / 2, 1); bedGeo.computeVertexNormals();
+  const bed = new THREE.Mesh(bedGeo, new THREE.MeshBasicMaterial({ map: fTex }));
+  bed.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= 0.92;'); };
+  const curb = new THREE.Mesh(new THREE.TorusGeometry(1, 0.03, 4, 64).scale(BW / 2 + 0.2, BD / 2 + 0.2, 4), styleMat('#cdb68f', '#ddc8a2', sg, sg + 0.3));
+  for (const o of [bed, curb]) { o.rotation.set(-Math.PI / 2, 0, -AXIS - Math.PI); o.position.set(sx, sg + 0.06, sz); scene.add(o); }
+}
+
+// ---------------------------------------------------------------- walkable overlay
+// Landmark pieces drawn above the terrain (steps, plazas, arcade floors, fountain rims, decks, the Oval's flower bed)
+// are not in the height grid, so feet and the bike's wheels sank through them. Their upward-facing triangles are
+// rasterised once into a sparse 0.5 m grid of surface heights; a query takes the highest surface no more than a
+// step (0.55 m) above the asker's current height, so stairs climb, plaza edges drop, and roofs overhead are ignored.
+function walkOverlay(roots) {
+  const C = 0.5, cells = new Map(), K = (i, j) => i * 1000003 + j, STEP = 0.55;
+  const a = new V3(), b = new V3(), c = new V3(), e1 = new V3(), e2 = new V3(), nm = new V3();
+  for (const root of roots) root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || !o.geometry?.attributes?.position) return;
+    o.updateMatrixWorld(true);
+    const P = o.geometry.attributes.position, I = o.geometry.index, n = I ? I.count : P.count, M = o.matrixWorld;
+    for (let t = 0; t + 2 < n; t += 3) {
+      a.fromBufferAttribute(P, I ? I.getX(t) : t).applyMatrix4(M); b.fromBufferAttribute(P, I ? I.getX(t + 1) : t + 1).applyMatrix4(M);
+      c.fromBufferAttribute(P, I ? I.getX(t + 2) : t + 2).applyMatrix4(M);
+      nm.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a)); const L = nm.length();
+      if (L < 1e-8 || Math.abs(nm.y) < 0.6 * L) continue; // tops (and undersides) only, no walls
+      const det = e1.x * e2.z - e2.x * e1.z; if (Math.abs(det) < 1e-9) continue;
+      const i0 = Math.floor(Math.min(a.x, b.x, c.x) / C), i1 = Math.floor(Math.max(a.x, b.x, c.x) / C);
+      const j0 = Math.floor(Math.min(a.z, b.z, c.z) / C), j1 = Math.floor(Math.max(a.z, b.z, c.z) / C);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        const px = (i + 0.5) * C - a.x, pz = (j + 0.5) * C - a.z, u = (px * e2.z - e2.x * pz) / det, v = (e1.x * pz - px * e1.z) / det;
+        if (u < -1e-4 || v < -1e-4 || u + v > 1.0001) continue;
+        const y = a.y + e1.y * u + e2.y * v, dh = y - drawnHeightAt((i + 0.5) * C, (j + 0.5) * C);
+        if (dh < 0.03 || dh > 8) continue;
+        const k = K(i, j), l = cells.get(k);
+        if (!l) cells.set(k, [y]);
+        else { const m = l.findIndex(h => Math.abs(h - y) < 0.08); if (m >= 0) l[m] = Math.max(l[m], y); else if (l.length < 6) l.push(y); }
+      }
+    }
+  });
+  return { cells: cells.size, at(x, z, y) {
+    const l = cells.get(K(Math.floor(x / C), Math.floor(z / C))); if (!l) return -Infinity;
+    let best = -Infinity; for (const h of l) if (h <= y + STEP && h > best) best = h; return best;
+  } };
+}
+
+// ---------------------------------------------------------------- landmark modules
+const LANDMARKS = (await Promise.all(['landmarks-quad', 'landmarks-campus'].map(n =>
+  import(`./${n}.js`).then(m => ({ name: n, ...m })).catch(e => { console.warn('landmark module missing', n, e.message); return null; })))).filter(Boolean);
+
+// ---------------------------------------------------------------- the app
+const start = (() => { // Palm Drive, just past the Oval, looking down the axis to the church
+  const d = [ovalC[0] - churchM[0], ovalC[1] - churchM[1]], L = Math.hypot(...d);
+  const p = [ovalC[0] + d[0] / L * 120, ovalC[1] + d[1] / L * 120];
+  return { x: p[0], z: p[1], yaw: Math.atan2(d[0], d[1]) };
+})();
+
+createApp({
+  floor: 'none', shade: 0.58, shadeModel: 1, grain: 0, poster: 48, bloom: 0.13, bloomLite: true, diffusion: 0.06, vignette: 0.12,
+  grade: { lift: [0, 0.005, 0.02], gain: [0.02, 0.008, 0], sat: 1.05 }, // highlight shoulder + tiny 3-way grade (look-research #6)
+  fogNear: 200, fogFar: 4000, fogPow: 1.5,
+  rig: 1, zoom: 1.8, panel: true, bounds: 2400, start, sprintSpeed: 16, avatar: 'student', wind: [0.8, 0.5],
+  sun: { dir: [-0.5, 0.55, -0.5], extent: 150 },
+  tod: { hour: 15.5 }, // sky.js: the sun/palette follow a 0-24 h clock (real arc, 21 June); 15:30 = clear, warm afternoon
+  palette: { skyTop: '#3b78cc', skyMid: '#8db6e4', horizon: '#efe0c9', floor: '#ffffff', shade: '#7f86bd', sun: '#fff0d6' },
+  build({ scene, camera, renderer }) {
+    const r = rng(1891);
+    const world = { colliders: [], solids: [], noCast: [], height: drawnHeightAt };
+
+    // ground
+    // ground: 300 m tiles over the LiDAR campus grid, each with a 4 m and a 16 m mesh (skirted so LOD seams
+    // never gap), swapped by distance; the 10 m foothills mesh is tucked underneath.
+    const TILE = TERRAIN_TILE;
+    const tileGeo = (x0, z0, approx) => {
+      const n = Math.round(TILE / approx), step = TILE / n, N = n + 3; // whole cells only (+ skirt ring)
+      const P = new Float32Array(N * N * 3), Nn = new Float32Array(N * N * 3), I = [];
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const ci = Math.min(n, Math.max(0, i - 1)), cj = Math.min(n, Math.max(0, j - 1)), x = x0 + ci * step, z = z0 + cj * step;
+        const skirt = i === 0 || j === 0 || i === N - 1 || j === N - 1, k = (j * N + i) * 3;
+        P[k] = x; P[k + 1] = heightAt(x, z) - (skirt ? 4 : 0); P[k + 2] = z;
+        const e = 2, nx = heightAt(x - e, z) - heightAt(x + e, z), nz = heightAt(x, z - e) - heightAt(x, z + e), l = Math.hypot(nx, 2 * e, nz);
+        Nn[k] = nx / l; Nn[k + 1] = 2 * e / l; Nn[k + 2] = nz / l;
+      }
+      for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i; I.push(a, a + N, a + 1, a + 1, a + N, a + N + 1); }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(Nn, 3)); g.setIndex(I);
+      g.computeBoundingSphere(); return g;
+    };
+    const terrainMesh = (G, step, sink) => {
+      const nx = Math.round((G.x1 - G.x0) / step), nz = Math.round((G.z1 - G.z0) / step);
+      const geo = new THREE.PlaneGeometry(nx * step, nz * step, nx, nz); geo.rotateX(-Math.PI / 2);
+      geo.translate(G.x0 + nx * step / 2, 0, G.z0 + nz * step / 2);
+      const gp = geo.attributes.position;
+      for (let i = 0; i < gp.count; i++) { const x = gp.getX(i), z = gp.getZ(i); gp.setY(i, heightAt(x, z) - (sink && within(GI, x, z, 12) ? 3 : 0)); }
+      geo.computeVertexNormals();
+      return geo;
+    };
+    STADIUM_RINGS = AREAS.stadium[data.areas.stadium.indexOf(stadium)]?.rings ?? null;
+    const gp = groundPaint(), gm = groundMat(gp), mask = { tex: gp.mTex };
+    stanfordDebugLayers.ground = [];
+    const outer = new THREE.Mesh(terrainMesh(GO, 10, true), gm); scene.add(outer); world.noCast.push(outer); stanfordDebugLayers.ground.push(outer);
+    const tiles = [];
+    for (let z0 = GI.z0; z0 < GI.z1 - 1; z0 += TILE) for (let x0 = GI.x0; x0 < GI.x1 - 1; x0 += TILE) {
+      const hi = new THREE.Mesh(tileGeo(x0, z0, TERRAIN_STEP), gm), lo = new THREE.Mesh(tileGeo(x0, z0, 16), gm);
+      hi.visible = false; scene.add(hi, lo); world.noCast.push(hi, lo); stanfordDebugLayers.ground.push(hi, lo);
+      tiles.push({ cx: x0 + TILE / 2, cz: z0 + TILE / 2, hi, lo });
+    }
+    const terrainLOD = pos => { for (const t of tiles) { const near = Math.hypot(t.cx - pos.x, t.cz - pos.z) < 480; t.hi.visible = near; t.lo.visible = !near; } };
+
+    // buildings from the map, plus the landmarks it can't describe
+    B.forEach((b, idx) => b.idx = idx);
+    // Landmark modules (landmarks-*.js) model buildings by hand. Each exports `replaces` (OSM ids whose footprints
+    // it takes over; those are not extruded) and `build(ctx)` (may return { solids, update(dt, t, st) }).
+    const ctx = { THREE, scene, U, FOG, SHADOW, CAMFADE, styleMat, mergeGeometries, at, segGeo, heightAt, proj, pts, centroid, signedArea, ccw, inRing,
+      bbox, rect, Q, qRect, AXIS, quad, court, courtC, courtLen, courtWid, churchM, B, LIDAR, STYLES, defaultStyle, mergeResearch, addBuilding, offsetRing,
+      addSeg, hashOf, col3, world, camera, rng, chunk, tri, walls, cap, hipRect, facadeOf, PLAIN };
+    const replaced = new Set(LANDMARKS.flatMap(m => m.replaces ?? []));
+    // Footprints that aren't buildings to extrude (research flags): the stadium (drawn as a bowl), Avery's
+    // outdoor competition pool, and a co-op mapped twice.
+    const SKIP = new Set(['r18564360', 'w232715573', 'r10248811']);
+    for (const b of B) {
+      if (SKIP.has(b.id) || replaced.has(b.id)) continue;
+      const R = STYLES.get(b.id), L = LIDAR?.[b.id];
+      const measured = L && L.n_pts > 15 ? (L.roof === 'pitched' ? Math.max(L.h_eave, 3) : L.h_median) : null;
+      const S = mergeResearch(defaultStyle(b), R);
+      if (L && !R?.roof?.shape) S.roofShape = L.roof === 'flat' ? 'flat' : S.roofShape === 'flat' && L.roof === 'pitched' ? 'hip' : S.roofShape;
+      addBuilding(b.rings, b.k === 4 ? (R?.height_m ?? b.h) : measured ?? R?.height_m ?? b.h, S, { id: b.id, idx: b.idx, ground: b.g, base: b.g - 1.5 });
+    }
+    const lmUpdates = [], lmFrom = scene.children.length; // everything added from here to the building chunks is walkable-checked
+    for (const m of LANDMARKS) {
+      try { const r = m.build(ctx); if (r?.solids) world.solids.push(...r.solids); if (r?.update) lmUpdates.push(r.update); }
+      catch (e) { console.error('landmark module failed', m.name, e); }
+    }
+    if (stadium) stadiumBowl(stadium);
+    theDish(scene);
+    const lmRoots = scene.children.slice(lmFrom);
+    const mat = buildingMat();
+    for (const ch of chunks.values()) {
+      const g = new THREE.BufferGeometry();
+      const names = { P: 'position', N: 'normal', C: 'aCol', T: 'aTrim', Q: 'aGlass', W: 'aWall', F: 'aWin', G: 'aWin2', D: 'aGround' };
+      for (const [k, n] of Object.entries(ATTRS)) g.setAttribute(names[k], new THREE.Float32BufferAttribute(ch[k], n));
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, mat); scene.add(m); world.solids.push(m); (stanfordDebugLayers.buildings ??= []).push(m);
+    }
+
+
+    // trees: every tree the LiDAR saw (position, height, crown), with Palm Drive's and the inner quad's
+    // palms snapped onto their real trunks.
+    // Clear trunks as in Genshin's parks (data/styles/genshin-trees.md): canopy bottoms at ~35% of the height for the
+    // big oaks and ~40% for the small ones, so you see under and between them instead of into a hedge.
+    const protos = [ // [total height, crown radius] of each prototype at scale 1
+      { ...fluffyTree(r, { trunkH: 8.4, R: 6.5, clusters: 8, leaf: OAK, trunk: ['#3d342a', '#6d604c'], density: 0.8, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [17.4, 7.5] },
+      { ...fluffyTree(r, { trunkH: 6.2, R: 4.6, clusters: 6, leaf: OAK, trunk: ['#3d342a', '#6d604c'], density: 0.85, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [12.6, 5.3] },
+      { ...fluffyTree(r, { trunkH: 13, R: 4.8, clusters: 6, leaf: EUC, trunk: ['#8a8070', '#ddd5c4'], density: 0.8, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [19.7, 5.5] },
+      { group: palmProto(r), leaves: null, always: true, size: [17, 6] },
+      // extra canopy layouts of the two oaks, so neighbouring trees never read as clones
+      { ...fluffyTree(r, { trunkH: 7.1, R: 6.2, clusters: 9, leaf: OAK, trunk: ['#3d342a', '#6d604c'], density: 0.8, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [15.6, 7.2] },
+      { ...fluffyTree(r, { trunkH: 6.9, R: 4.9, clusters: 5, leaf: OAK, trunk: ['#3d342a', '#6d604c'], density: 0.85, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [13.8, 5.6] },
+      // undergrowth: low shrubs (toyon / coyote brush greens) that ring trunks and fill wood edges
+      { ...fluffyTree(r, { trunkH: 0, R: 1.3, clusters: 3, leaf: SHRUB[0], density: 1.1, leafSize: 0.85, sphereSeg: [7, 5], fadeFar: 160 }), bush: true },
+      { ...fluffyTree(r, { trunkH: 0, R: 1.0, clusters: 2, leaf: SHRUB[1], density: 1.1, leafSize: 0.85, sphereSeg: [7, 5], fadeFar: 160 }), bush: true },
+    ];
+    const trees = forest(scene, protos, world.noCast, renderer);
+    const lidarTrees = TREES;
+    const cellOf = (x, z) => `${Math.floor(x / 10)},${Math.floor(z / 10)}`, byCell = new Map();
+    lidarTrees.forEach((t, i) => { const k = cellOf(t[0], t[1]); if (!byCell.has(k)) byCell.set(k, []); byCell.get(k).push(i); });
+    // Palm Drive (and the Inner Quad circles) are palms: every scanned tree within 7 m of a palm-row point
+    // becomes a palm; rows with no scanned tree nearby get a planted one.
+    const palmAt = new Set();
+    for (const [px, pz] of [...pts(data.palms), ...PLANTERS]) {
+      let found = false;
+      for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const i of byCell.get(cellOf(px + dx * 10, pz + dz * 10)) ?? [])
+        if (Math.hypot(lidarTrees[i][0] - px, lidarTrees[i][1] - pz) < 7) { palmAt.add(i); found = true; }
+      if (!found && !OSM_TREES.some(o => Math.hypot(o[0] - px, o[1] - pz) < 7)) { trees.plant(3, px, pz, 1, 1, r() * 6.28, 17, 5); addSeg(px, pz, px, pz, 0.6); } // the map's own palm wins
+    }
+    lidarTrees.forEach(([x, z, h, crown], i) => {
+      const v = hashOf(i + 0.5) < 0.5, k = palmAt.has(i) || PINNED.get(lidarTrees[i]) === 2 ? 3 : h > 22 && crown / h < 0.3 ? 2 : crown > 5 ? (v ? 0 : 4) : (v ? 1 : 5), [ph, pc] = protos[k].size;
+      const sxz = Math.min(3, Math.max(0.4, k === 3 ? 1 : crown / pc)), sy = Math.min(3, Math.max(0.4, h / ph));
+      trees.plant(k, x, z, sxz, sy, hashOf(i) * 6.28, h, Math.max(crown, 1.5));
+      addSeg(x, z, x, z, Math.min(1.2, 0.3 + crown * 0.06));
+      // undergrowth: none on mown lawns, 0-2 at the canopy edge elsewhere (no continuous shrub layer under trees)
+      if (k === 3 || crown < 2.5) return;
+      const lawn = gp.lushAt(x, z) > 0.5, u = hashOf(i + 0.3), n = lawn ? 0 : u < 0.35 ? 0 : u < 0.8 ? 1 : 2;
+      for (let j = 0; j < n; j++) {
+        const a = hashOf(i * 7 + j) * 6.28, dd = crown * (0.45 + 0.45 * hashOf(i * 13 + j)), bx = x + Math.cos(a) * dd, bz = z + Math.sin(a) * dd;
+        if (!gp.soft(bx, bz)) continue;
+        const s = 0.7 + 0.7 * hashOf(i * 3 + j);
+        trees.plant(hashOf(i * 5 + j) < 0.6 ? 6 : 7, bx, bz, s * 1.2, s, a);
+      }
+    });
+
+    // mapped trees the scan missed (often palms, whose narrow crowns the crown finder skips): typical sizes per kind
+    OSM_ONLY.forEach(([x, z, kind], i) => {
+      const [k, h, crown] = kind === 2 ? [3, 13, 4] : kind === 1 ? [2, 14, 3.2] : [hashOf(i + 0.7) < 0.5 ? 1 : 5, 8, 3.6], [ph, pc] = protos[k].size;
+      trees.plant(k, x, z, k === 3 ? 1 : crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown); addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5);
+    });
+
+    // grass everywhere the map says is open ground: green on irrigated lawns, gold on the hills
+    const maskU = { uMaskTex: { value: gp.mTex }, uMaskRect: { value: new V3(GX0, GZ0, GS) }, uMaskL: { value: gp.lmTex }, uRectL: { value: gp.rectL } };
+    const maskField = {
+      uniforms: maskU,
+      glsl: name => /* glsl */`uniform sampler2D uMaskTex, uMaskL; uniform vec3 uMaskRect, uRectL;
+        ${LOCAL_W}
+        vec4 maskSample(vec2 p){ vec2 uv = (p - uMaskRect.xy) / uMaskRect.z;
+          vec4 m = any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec4(1.0, 0.0, 0.0, 1.0) : texture2D(uMaskTex, uv);
+          vec2 ul = (p - uRectL.xy) / uRectL.z; float wl = localW(ul);
+          return wl > 0.0 ? mix(m, texture2D(uMaskL, ul), wl) : m; }
+        float ${name}(vec2 p){ return smoothstep(0.35, 0.7, maskSample(p).r); }\n`,
+    };
+    const lushField = { glsl: name => `float ${name}(vec2 p){ return maskSample(p).g; }\n` };
+    const turf = { height: heightField, mask: maskField, lush: lushField, colors: LUSH, dry: DRY };
+    // Genshin/BotW read: patchy clumps with clearings, blades standing with a soft lean, flowers on lawns.
+    // Per the foliage research (data/styles/foliage-research.md): upright tufts of 7 on a 0.42 m jittered grid,
+    // Voronoi clump cells with ~40% bare, mown lawns at ~0.2 m and meadows ~0.5 m, roots coloured like the
+    // ground, calm 5 m/s gusts. Near tufts reach 18 m; a sparse, wider ring carries the field to ~45 m.
+    const calm = { rootMatch: true, gust: 0.8, sheen: 0.3, lawn: 0.36, clump: 0.4 }; // mown lawns ~18 cm and even
+    const blades = grass({ ...turf, ...calm, segs: 3, tufts: { spacing: 0.42, blades: 7 }, radius: 18, bladeH: 0.5, bladeW: 0.055, lean: 0.12, push: 1.4, flowers: 0.35 });
+    const far = grass({ ...turf, ...calm, segs: 2, tufts: { spacing: 0.95, blades: 3 }, radius: 46, inner: 14, bladeH: 0.5, bladeW: 0.13, lean: 0.15 });
+    scene.add(blades, far); world.noCast.push(blades, far);
+    stanfordDebugLayers.grass = [blades, far];
+
+    const propsUpdate = streetProps(scene);
+    const odFrom = scene.children.length; outdoorLandmarks(scene);
+    const walk = walkOverlay([...lmRoots, ...scene.children.slice(odFrom)]);
+    // feet and wheels pass their current height (y): they stand on landmark surfaces within a step of it
+    world.height = (x, z, y) => { const g = drawnHeightAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y)); };
+    scene.add(birds({ count: 40, center: [courtC[0], courtC[1]], spread: 500, y: [30, 75], radius: [20, 70] }));
+
+    world.collide = collide; // player.js: checks the called bike's parking spot against walls and trunks
+    // Web-swing anchors (kit.js grapple): every roof edge at eave height, every ~6 m, and the upper canopy of each
+    // big tree, in a 20 m hash. Buildings use the LiDAR height where it has one (Hoover Tower's comes out ~60 m).
+    const ANCH = new Map(), AK = (i, j) => i * 100003 + j;
+    const anchorAt = (x, y, z) => { const k = AK(Math.floor(x / 20), Math.floor(z / 20)); ANCH.has(k) ? ANCH.get(k).push([x, y, z]) : ANCH.set(k, [[x, y, z]]); };
+    for (const b of B) {
+      const L = LIDAR?.[b.id], h = b.k === 4 ? 12.5 : L && L.n_pts > 15 ? Math.max(L.h_median, b.h * 0.6) : b.h;
+      if (h < 6 || SKIP.has(b.id)) continue;
+      const r = b.rings[0], top = b.g + h;
+      for (let i = 0; i < r.length; i++) {
+        const [ax, az] = r[i], [bx, bz] = r[(i + 1) % r.length], n = Math.max(1, Math.round(Math.hypot(bx - ax, bz - az) / 6));
+        for (let k = 0; k < n; k++) anchorAt(ax + (bx - ax) * k / n, top, az + (bz - az) * k / n);
+      }
+    }
+    for (const s of trees.sets) if (!s.bush) for (const it of s.items) if (it.bm && it.bm[5] > 2.5) anchorAt(it.x, it.bm[13] + it.bm[5] * 0.4, it.z);
+    world.anchors = (x, z, r) => {
+      const out = [], n = Math.ceil(r / 20), ci = Math.floor(x / 20), cj = Math.floor(z / 20);
+      for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) for (const a of ANCH.get(AK(i, j)) ?? []) out.push(a);
+      return out;
+    };
+    const look = new V3(), nearAhead = new V3(), farAhead = new V3(), nearC = new V3();
+    world.update = (dt, t, st) => {
+      stanfordDebug.pos = st.pos;
+      collide(st.pos);
+      camera.getWorldDirection(look); look.y = 0; look.normalize();
+      nearAhead.copy(look).multiplyScalar(6); farAhead.copy(look).multiplyScalar(30); nearC.copy(st.pos).add(nearAhead);
+      blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC);
+      trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos);
+      for (const u of lmUpdates) u(dt, t, st);
+    };
+    // Quality detail (0.45 low .. 1 high): grass density, full-tree and far-blob ranges, prop draw distances.
+    world.setDetail = k => {
+      blades.userData.density(0.35 + 0.65 * k); far.userData.density(0.3 + 0.7 * k);
+      LOD.full = 220 * (0.55 + 0.45 * k); LOD.imp = 650 * (0.6 + 0.4 * k); LOD.far = 1500 * (0.55 + 0.45 * k); LOD.bush = 130 * (0.5 + 0.5 * k); LOD.props = 0.5 + 0.5 * k;
+      for (const m of trees.leafMats) m.uniforms.uFadeFar.value = LOD.full * 1.06;
+      if (stanfordDebug.pos) trees.refresh(stanfordDebug.pos, true);
+    };
+    world.relight = () => { for (let i = 0; i < trees.atlas.rows; i++) setTimeout(() => trees.atlas.rebake(i), i * 20); }; // time of day: impostors re-baked a row at a time when the sun moves
+    const stanfordDebug = window.stanford = { layers: stanfordDebugLayers, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, proj, pos: null, courtC, churchM, DISH, ovalC,
+      go(lat, lon) { const [x, z] = proj(lat, lon); this.pos.set(x, heightAt(x, z), z); } };
+    return world;
+  },
+});
+// minimap (minimap.js): painted once from the OSM data, top-left; M toggles north-up
+import('./minimap.js').then(m => m.minimap(window.stanford, window.triton)).catch(e => console.warn('minimap failed', e));
+// Google Photorealistic 3D Tiles reference layer (tiles3d.js): local tuning aid only, never in the shared build
+// (tools/pack.py leaves it out). G toggles; it loads nothing until first switched on.
+if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) import('./tiles3d.js').then(m => m.googleTiles(window.stanford, window.triton)).catch(e => console.warn('3d tiles failed', e));

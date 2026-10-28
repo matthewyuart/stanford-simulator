@@ -1,0 +1,399 @@
+// Nature kit for the sunlit practice scenes: terrain, wind grass, fluffy trees,
+// birds and footprints. Everything shares the kit's fog, sun and shadow uniforms.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { U, FOG, SHADOW, CAMFADE, TOON, segGeo, at, styleMat } from './kit.js';
+
+const V3 = THREE.Vector3;
+
+// A scalar field written once as an expression and compiled for both JS and GLSL,
+// so terrain height and grass masks agree on the CPU (walking) and GPU (blades).
+// Use float literals (2.0, not 2) so the GLSL side compiles.
+const GLSL_LIB = 'float length2(float x, float z){ return length(vec2(x, z)); }\n';
+// Shared value noise for patchy foliage (same function in the grass, the ground under it, and JS if needed).
+export const NOISE = /* glsl */`
+float nhash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(nhash(i), nhash(i + vec2(1, 0)), f.x), mix(nhash(i + vec2(0, 1)), nhash(i + vec2(1, 1)), f.x), f.y); }
+// Voronoi clump cells ~2.6 m: x = distance to the cell's seed (0 centre .. ~1 border), y/z = cell randoms.
+vec3 clumpCell(vec2 p){
+  vec2 q = p / 2.6, i = floor(q), f = fract(q); float best = 9.0; vec2 id = vec2(0.0);
+  for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+    vec2 o = vec2(x, y), s = o + vec2(nhash(i + o), nhash(i + o + 31.7)) * 0.8 + 0.1; float d = length(s - f);
+    if (d < best) { best = d; id = i + o; } }
+  return vec3(best / 0.85, nhash(id + 5.3), nhash(id + 71.1));
+}
+float grassPatch(vec2 p){ return vnoise(p * 0.21) * 0.6 + vnoise(p * 0.73 + 17.0) * 0.4; } // where clumps grow (~3-5 m tufts)
+`;
+export function field(expr) {
+  const js = new Function('x', 'z', `const {sin,cos,exp,sqrt,min,max,abs,pow,floor}=Math;
+    const clamp=(v,a,b)=>min(max(v,a),b), mix=(a,b,t)=>a+(b-a)*t, length2=(x,z)=>Math.hypot(x,z);
+    const smoothstep=(a,b,v)=>{const t=clamp((v-a)/(b-a),0,1);return t*t*(3-2*t);};
+    return ${expr};`);
+  return { js, glsl: name => `float ${name}(vec2 p){ float x = p.x, z = p.y; return ${expr}; }\n` };
+}
+
+export function terrain(h, colors, { size = 800, seg = 240, y0 = -2, y1 = 10 } = {}) {
+  const g = new THREE.PlaneGeometry(size, size, seg, seg); g.rotateX(-Math.PI / 2);
+  const p = g.attributes.position;
+  for (let i = 0; i < p.count; i++) p.setY(i, h.js(p.getX(i), p.getZ(i)));
+  g.computeVertexNormals();
+  return new THREE.Mesh(g, styleMat(colors[0], colors[1], y0, y1));
+}
+
+// ---------------------------------------------------------------- grass
+// One tile of instanced blades that wraps around the player, so the field is
+// endless at a fixed cost. Rolling gust fronts bend blades and brighten their
+// tips, which reads as wind ripples moving across the meadow.
+// Optional `lush` field (0..1) blends from `dry` colors to `colors`; fields may carry their own uniforms.
+// `lean` lays blades over toward the ground (radians at the tip) so short grass reads as a carpet;
+// `inner` hollows the tile so a coarse far ring can sit around a dense near one.
+// `clump` (0..1) is the share of Voronoi clump cells left bare (BotW/Genshin read as clumps, not carpet);
+// `push` bends blades away from the character (uFocus); `flowers` is the share of blades inside flower
+// patches that carry a head. `tufts: { spacing, blades }` plants blades in fanned tufts on a jittered grid
+// (Genshin's grass is tufts, not single blades); `lawn` scales height where lush (mown lawns vs meadow);
+// `rootMatch` colours each blade's root like the painted ground under it; `gust`/`sheen` set wind speed
+// (blade ripples move at gust / 0.16 m/s) and how much the gust brightens tips.
+export function grass({ height, mask, colors, lush = null, dry = null, count = 90000, radius = 40, bladeH = 0.8, bladeW = 0.12, lean = 0, inner = 0, segs = 4,
+  clump = 0, push = 0, flowers = 0, tufts = null, lawn = 1, rootMatch = false, gust = 2.0, sheen = 0.75 }) {
+  const pos = [], uv = [], idx = [];
+  for (let i = 0; i < segs; i++) { const y = i / segs, w = (1 - y) ** 0.8 * 0.5; pos.push(-w, y, 0, w, y, 0); uv.push(0, y, 1, y); }
+  pos.push(0, 1, 0); uv.push(0.5, 1);
+  for (let i = 0; i < segs - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  idx.push((segs - 1) * 2, (segs - 1) * 2 + 1, segs * 2);
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  if (tufts) count = Math.round(2 * radius / tufts.spacing) ** 2 * tufts.blades; // exactly one tuft per grid cell
+  const off = new Float32Array(count * 2), rnd = new Float32Array(count * 4);
+  if (tufts) { // jittered grid of tufts; blades of a tuft fan out from one root and share its keep/height rank (w)
+    const n = Math.round(2 * radius / tufts.spacing), s = tufts.spacing; let i = 0;
+    const cells = Array.from({ length: n * n }, (_, k) => k); // shuffled, so dropping the tail (lower quality) thins evenly
+    for (let k = cells.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [cells[k], cells[j]] = [cells[j], cells[k]]; }
+    for (const cell of cells) {
+      if (i >= count) break;
+      const gx = cell % n, gy = Math.floor(cell / n);
+      const cx = -radius + (gx + 0.15 + Math.random() * 0.7) * s, cz = -radius + (gy + 0.15 + Math.random() * 0.7) * s;
+      const face = Math.random(), tw = Math.random(), th = Math.random();
+      for (let b = 0; b < tufts.blades && i < count; b++, i++) {
+        const a = Math.random() * 6.2831, d = Math.random() * 0.09;
+        off[i * 2] = cx + Math.cos(a) * d; off[i * 2 + 1] = cz + Math.sin(a) * d;
+        rnd.set([(face + b / tufts.blades) % 1, Math.min(0.999, th * 0.6 + Math.random() * 0.4), Math.random(), tw], i * 4);
+      }
+    }
+  } else for (let i = 0; i < count; i++) {
+    off[i * 2] = (Math.random() * 2 - 1) * radius; off[i * 2 + 1] = (Math.random() * 2 - 1) * radius;
+    for (let k = 0; k < 4; k++) rnd[i * 4 + k] = Math.random();
+  }
+  geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(off, 2));
+  geo.setAttribute('aRand', new THREE.InstancedBufferAttribute(rnd, 4));
+  geo.instanceCount = count;
+
+  const mat = new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: {
+      ...U, ...height.uniforms, ...mask.uniforms, uCenter: { value: new V3() }, uHole: { value: new V3() }, uRadius: { value: radius }, uLean: { value: lean }, uInner: { value: inner }, uClump: { value: clump }, uPush: { value: push }, uFlowers: { value: flowers }, uLawn: { value: lawn }, uRootMatch: { value: rootMatch ? 1 : 0 }, uGust: { value: gust }, uSheenAmt: { value: sheen }, uTufted: { value: tufts ? 1 : 0 }, uBladeH: { value: bladeH }, uBladeW: { value: bladeW },
+      uBase: { value: new THREE.Color(colors[0]) }, uTip: { value: new THREE.Color(colors[1]) }, uSheen: { value: new THREE.Color(colors[2]) },
+      uDryBase: { value: new THREE.Color((dry ?? colors)[0]) }, uDryTip: { value: new THREE.Color((dry ?? colors)[1]) }, uDrySheen: { value: new THREE.Color((dry ?? colors)[2]) },
+    },
+    vertexShader: /* glsl */`
+    uniform float uTime, uRadius, uBladeH, uBladeW, uLean, uInner, uClump, uPush, uFlowers, uLawn, uGust, uTufted; uniform vec3 uCenter, uHole, uFocus; uniform vec2 uWind;
+    attribute vec2 aOffset; attribute vec4 aRand;
+    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix;
+    ${GLSL_LIB}${NOISE}${height.glsl('terrainH')}${mask.glsl('grassMask')}${lush ? lush.glsl('grassLush') : 'float grassLush(vec2 p){ return 1.0; }\n'}
+    void main(){
+      float span = 2.0 * uRadius;
+      vec2 wxz = aOffset + span * floor((uCenter.xz - aOffset) / span + 0.5);
+      float d = length(wxz - uCenter.xz);
+      float h = uBladeH * (0.55 + 0.9 * aRand.y) * grassMask(wxz) * (1.0 - smoothstep(uRadius * 0.65, uRadius * 0.98, d));
+      if (uInner > 0.) h *= smoothstep(uInner * 0.85, uInner * 1.15, length(wxz - uHole.xz));
+      float patchN = grassPatch(wxz); vHue = vnoise(wxz * 0.05 + 3.0);
+      if (uClump > 0. && uTufted > 0.5) { // Voronoi clump cells 1.5-4 m: some full, some bare, feathered edges
+        vec3 c = clumpCell(wxz);
+        float mown = smoothstep(0.5, 0.9, grassLush(wxz)); // watered lawns are mown even: no bare cells
+        float full = max(step(uClump, c.y), mown), edge = mix(1.0 - smoothstep(0.55, 0.98, c.x), 1.0, mown);
+        float keep = mix(0.03, 1.0, full * edge);
+        h *= step(aRand.w, keep) * mix(0.75, 1.2, c.z);
+      } else if (uClump > 0.) { // keep a blade only where the patch field is high enough for its random rank
+        float tuft = smoothstep(uClump - 0.15, uClump + 0.15, patchN), keep = 0.3 + 0.7 * tuft; // clearings keep sparse short grass
+        h *= step(fract(aRand.x * 13.7) * 0.999, keep) * mix(0.5, 1.12, tuft);
+      }
+      h *= mix(1.0, uLawn, grassLush(wxz)); // mown lawns are short, meadows long
+      h *= smoothstep(0.5, 1.8, distance(vec3(wxz.x, uFocus.y, wxz.y), cameraPosition) + max(cameraPosition.y - uFocus.y, 0.0)); // no giant blades in the lens
+      vRootMix = 0.2 + 0.45 * smoothstep(0.25, 0.6, patchN);
+      vec2 wd = normalize(uWind); float ws = length(uWind);
+      float g = sin(dot(wxz, wd) * 0.16 - uTime * uGust + sin(dot(wxz, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5;
+      g = g * g * g;
+      float bend = ws * (0.2 + 0.85 * g) + sin(uTime * 4.0 + aRand.x * 30.0) * 0.06;
+      float y = position.y, ang = aRand.x * 6.2831;
+      vec2 side = vec2(cos(ang), sin(ang));
+      vec3 wp = vec3(wxz.x, terrainH(wxz), wxz.y);
+      if (uLean > 0.) { // lying blades: lean away from a random heading, mostly downwind, curling at the tip
+        vec2 ld = normalize(mix(vec2(cos(ang * 1.7), sin(ang * 1.7)), wd, 0.35));
+        side = vec2(-ld.y, ld.x);
+        float th = uLean * (0.65 + 0.35 * aRand.w) * (0.45 + 0.55 * y) + bend * 0.35 * y;
+        wp.xz += side * position.x * uBladeW * (0.7 + 0.6 * aRand.z);
+        wp.xz += ld * h * y * sin(th);
+        wp.y += h * y * cos(th);
+      } else {
+        wp.xz += side * position.x * uBladeW * (0.7 + 0.6 * aRand.z);
+        wp.xz += (wd * bend + side.yx * (aRand.w - 0.5) * 0.5) * y * y * h;
+        wp.y += y * h * (1.0 - 0.3 * bend * y);
+      }
+      if (uPush > 0.) { // walk-through: blades lean out of the character's way and flatten a little
+        vec2 away = wp.xz - uFocus.xz; float dd = length(away), k = (1.0 - smoothstep(0.3, uPush, dd)) * step(abs(uFocus.y - 1.2 - wp.y), 1.5);
+        wp.xz += away / max(dd, 1e-3) * k * y * h * 0.9; wp.y -= k * y * h * 0.45;
+      }
+      vLush = grassLush(wxz);
+      vFlower = step(1.0 - uFlowers, fract(aRand.z * 37.0)) * step(0.5, vLush) * step(0.74, vnoise(wxz * 0.5 + 9.0)); // flowers grow in patches
+      vWorld = wp; vH = y; vGust = g; vRand = aRand.z;
+      gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+    }`,
+    fragmentShader: /* glsl */`${FOG}${SHADOW}
+    uniform vec3 uBase, uTip, uSheen, uDryBase, uDryTip, uDrySheen, uShadeColor, uSunTint; uniform float uShade, uRootMatch, uSheenAmt;
+    ${TOON}
+    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix;
+    void main(){
+      vec3 col;
+      vec3 hueT = mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), vHue); // patch-scale hue drift: warmer / cooler greens
+      if (uRootMatch > 0.5) { // root = the ground's own colour at this spot; tip 16% lighter, a touch yellower
+        vec3 root = mix(mix(uDryBase, uBase, vLush), mix(uDryTip, uTip, vLush), vRootMix) * hueT;
+        vec3 tip = root * vec3(1.17, 1.17, 1.0) + vec3(0.03, 0.025, -0.01);
+        col = mix(root, tip, smoothstep(0.2, 1.0, vH)) * (0.95 + 0.1 * vRand);
+      } else {
+        col = mix(mix(uDryBase, uBase, vLush), mix(uDryTip, uTip, vLush), smoothstep(0.0, 1.0, vH));
+        col *= (0.88 + 0.24 * vRand) * hueT;
+      }
+      col = mix(col, mix(uDrySheen, uSheen, vLush), vGust * vH * uSheenAmt);
+      if (vFlower > 0.5 && vH > 0.82) col = vRand > 0.5 ? vec3(0.97, 0.95, 0.88) : vec3(0.98, 0.84, 0.36);
+      float lit = shadowAt(vWorld + vec3(0.0, 0.05, 0.0));
+      col = toonShade(col, vec3(0.0, 1.0, 0.0), 1.0, lit, uShade * 0.8);
+      gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+    }`,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  // follow(p): centre the tile on p. `ahead` pushes it along the view so few blades sit behind the camera;
+  // `hole` is where an inner ring (a denser tile) is centred, when this tile is the coarse outer one.
+  mesh.userData.follow = (p, ahead = null, hole = null) => {
+    mat.uniforms.uCenter.value.copy(p); if (ahead) mat.uniforms.uCenter.value.add(ahead);
+    mat.uniforms.uHole.value.copy(hole ?? mat.uniforms.uCenter.value);
+  };
+  mesh.userData.density = k => { geo.instanceCount = Math.max(1, Math.round(count * k)); };
+  return mesh;
+}
+
+// ---------------------------------------------------------------- fluffy trees
+let leafTex = null;
+// Leaf-clump card, painted the Genshin way: a rounded clump outline built from many small pointed
+// leaves (almond shapes fanned outward), each lit on its upper-outer edge and darker toward the clump's
+// heart. Red = shading term the canopy shader reads; alpha = silhouette (scalloped leaf tips).
+function leafTexture() {
+  if (leafTex) return leafTex;
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d'), rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+  const leaf = (px, py, ang, len, wid, v) => {
+    x.save(); x.translate(px, py); x.rotate(ang);
+    x.fillStyle = `rgb(${v},${v},${v})`;
+    x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(len * 0.5, -wid, len, 0); x.quadraticCurveTo(len * 0.5, wid, 0, 0); x.fill();
+    x.fillStyle = `rgb(${Math.min(255, v + 40)},${Math.min(255, v + 40)},${Math.min(255, v + 40)})`; // lit upper edge
+    x.beginPath(); x.moveTo(len * 0.15, -wid * 0.15); x.quadraticCurveTo(len * 0.5, -wid * 0.95, len * 0.95, -wid * 0.05); x.quadraticCurveTo(len * 0.5, -wid * 0.45, len * 0.15, -wid * 0.15); x.fill();
+    x.restore();
+  };
+  // inner fill so the clump never shows holes at its heart
+  x.fillStyle = 'rgb(140,140,140)'; x.beginPath(); x.arc(S / 2, S / 2, S * 0.3, 0, 7); x.fill();
+  for (let i = 0; i < 150; i++) { // back to front: inner, darker leaves first; rim leaves last and brightest
+    const t = i / 150, a = rnd() * Math.PI * 2, d = S * (0.06 + 0.3 * Math.sqrt(t) * (0.75 + 0.25 * rnd()));
+    const px = S / 2 + Math.cos(a) * d, py = S / 2 + Math.sin(a) * d * 0.92;
+    const up = Math.max(0, -Math.sin(a)) * 30; // top of the clump catches more light
+    leaf(px, py, a + (rnd() - 0.5) * (1.8 - t), S * (0.08 + 0.05 * rnd()), S * (0.032 + 0.016 * rnd()), (150 + 60 * t + up + rnd() * 25) | 0); // gentle core-to-rim ramp
+  }
+  leafTex = new THREE.CanvasTexture(c);
+  leafTex.generateMipmaps = true; leafTex.minFilter = THREE.LinearMipmapLinearFilter; leafTex.anisotropy = 4;
+  return leafTex;
+}
+
+// Genshin/BotW-style canopy: camera-facing leaf cards scattered on cluster
+// surfaces with normals borrowed from the cluster spheres, so the canopy
+// shades like a few big soft volumes (shadow / mid / lit) instead of noise.
+// Dark inner spheres fill the gaps and cast the canopy's shadow.
+export function fluffyTree(r, { trunkH = 5, R = 4, clusters = 6, leaf, trunk = ['#3b3328', '#6a5a48'], leafSize = 1, density = 1, sphereSeg = [14, 10], fadeFar = 0 } = {}) {
+  const g = new THREE.Group();
+  const centers = [{ c: new V3(0, trunkH + R * 0.35, 0), r: R * 0.75 }];
+  for (let i = 0; i < clusters; i++) {
+    const a = r() * Math.PI * 2, el = r() * 0.9;
+    centers.push({
+      c: new V3(Math.cos(a) * R * 0.75 * Math.cos(el), trunkH + R * 0.2 + Math.sin(el) * R * 0.6, Math.sin(a) * R * 0.75 * Math.cos(el)),
+      r: R * (0.42 + r() * 0.25),
+    });
+  }
+  if (trunkH > 0) {
+    const top = new V3(0, trunkH, 0), mid = new V3((r() - 0.5) * R * 0.15, trunkH * 0.55, (r() - 0.5) * R * 0.15);
+    const wood = [segGeo(new V3(), mid, R * 0.11, R * 0.09), segGeo(mid, top, R * 0.09, R * 0.07),
+      at(new THREE.SphereGeometry(R * 0.09, 8, 6), mid.x, mid.y, mid.z)];
+    for (const { c } of centers.slice(1)) wood.push(segGeo(top.clone().lerp(mid, r() * 0.5), c.clone().lerp(top, 0.3), R * 0.06, R * 0.025, 5));
+    g.add(new THREE.Mesh(mergeGeometries(wood), styleMat(trunk[0], trunk[1], 0, trunkH + R, { local: true, camFade: true })));
+  }
+  const inner = centers.map(({ c, r: cr }) => at(new THREE.SphereGeometry(1, ...sphereSeg), c.x, c.y, c.z, cr * 0.82, cr * 0.72, cr * 0.82));
+  g.add(new THREE.Mesh(mergeGeometries(inner), styleMat(leaf[0], leaf[1], trunkH - R * 0.3, trunkH + R * 1.4, { shadeScale: 0.7, local: true, camFade: true, tintVar: 1 })));
+
+  const P = [], N = [], C = [], UV = [], RA = [], I = [];
+  const tc = new V3(0, trunkH + R * 0.3, 0), d = new V3();
+  let q = 0;
+  for (const { c, r: cr } of centers) {
+    const n = Math.round(44 * density * (cr / 2) ** 2 + 14);
+    for (let k = 0; k < n; k++) {
+      do d.set(r() * 2 - 1, r() * 2 - 1, r() * 2 - 1); while (d.lengthSq() > 1 || d.lengthSq() < 0.02);
+      d.normalize();
+      const p = c.clone().addScaledVector(d, cr * (0.72 + r() * 0.3));
+      const nrm = p.clone().sub(tc).normalize().lerp(d, 0.55).normalize();
+      const rr = r();
+      for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+        P.push(p.x, p.y, p.z); N.push(nrm.x, nrm.y, nrm.z); C.push(cx, cy); UV.push((cx + 1) / 2, (cy + 1) / 2); RA.push(rr);
+      }
+      I.push(q, q + 1, q + 2, q, q + 2, q + 3); q += 4;
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(N, 3));
+  geo.setAttribute('aCorner', new THREE.Float32BufferAttribute(C, 2));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
+  geo.setAttribute('aRand', new THREE.Float32BufferAttribute(RA, 1));
+  geo.setIndex(I);
+  const leaves = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    uniforms: {
+      ...U, uMap: { value: leafTexture() }, uLeaf: { value: R * 0.26 * leafSize },
+      uLeafShade: { value: new THREE.Color(leaf[0]) }, uLeafMid: { value: new THREE.Color(leaf[1]) }, uLeafLit: { value: new THREE.Color(leaf[2]) },
+      uBaseY: { value: trunkH - R * 0.3 }, uTopY: { value: trunkH + R * 1.4 }, uFadeFar: { value: fadeFar }, uLodFade: { value: new THREE.Vector3() }, uTint: { value: 1 },
+    },
+    vertexShader: /* glsl */`
+    uniform float uTime, uLeaf, uFadeFar; uniform vec3 uFocus; attribute vec2 aCorner; attribute float aRand;
+    varying vec3 vWorld, vN, vOrigin; varying vec2 vUv; varying float vRand, vLY;
+    void main(){
+      vLY = position.y;
+      mat4 M = modelMatrix;
+      #ifdef USE_INSTANCING
+      M = modelMatrix * instanceMatrix;
+      #endif
+      vec4 wc = M * vec4(position, 1.0);
+      float k = max(wc.y - M[3].y, 0.) * 0.012;
+      wc.x += sin(uTime * 1.3 + M[3].x + wc.y * 0.2) * k; wc.z += cos(uTime * 1.0 + M[3].z) * k * 0.6;
+      vWorld = wc.xyz; vOrigin = M[3].xyz; vN = normalize(mat3(M) * normal); vUv = uv; vRand = aRand;
+      vec4 mv = viewMatrix * wc;
+      float a = aRand * 6.2831 + sin(uTime * 2.0 + aRand * 20.0) * 0.08;
+      float fade = uFadeFar > 0. ? 1.0 - smoothstep(uFadeFar * 0.7, uFadeFar, -mv.z) : 1.0; // far canopies fall back to their fill spheres
+      // whole cards shrink away near the lens and around the camera-to-character sightline (never a slab in view)
+      vec3 ab = uFocus - cameraPosition; float t = dot(wc.xyz - cameraPosition, ab) / max(dot(ab, ab), 1e-4);
+      fade *= smoothstep(1.2, 3.8, distance(wc.xyz, cameraPosition));
+      if (t > 0.0 && t < 1.0) { float r = mix(4.2, 1.8, t); fade *= smoothstep(r * 0.55, r, distance(wc.xyz, cameraPosition + ab * t)); }
+      fade *= max(smoothstep(2.2, 3.4, distance(wc.xz, uFocus.xz)), smoothstep(uFocus.y + 1.6, uFocus.y + 2.8, wc.y)); // head-room pocket
+      mv.xy += mat2(cos(a), -sin(a), sin(a), cos(a)) * aCorner * uLeaf * length(M[0].xyz) * fade * (0.8 + 0.4 * fract(aRand * 7.0));
+      gl_Position = projectionMatrix * mv;
+    }`,
+    fragmentShader: /* glsl */`${FOG}${SHADOW}${CAMFADE}
+    uniform sampler2D uMap; uniform vec3 uLeafShade, uLeafMid, uLeafLit, uLightDir, uSunTint; uniform float uBaseY, uTopY, uTint;
+    varying vec3 vWorld, vN, vOrigin; varying vec2 vUv; varying float vRand, vLY;
+    void main(){
+      vec4 tx = texture2D(uMap, vUv); if (tx.a < 0.5) discard;
+      camFade(vWorld); lodFade(vOrigin);
+      vec3 n = normalize(vN);
+      float sh = shadowAt(vWorld + n * 0.6);
+      float l = (dot(n, uLightDir) * 0.5 + 0.5) * mix(0.72, 1.0, sh) + (vRand - 0.5) * 0.16 + (tx.r - 0.7) * 0.3;
+      vec3 col = mix(uLeafShade, uLeafMid, smoothstep(0.2, 0.34, l));
+      col = mix(col, uLeafLit * uSunTint, smoothstep(0.52, 0.64, l));
+      col *= mix(0.82, 1.04, clamp((vLY - uBaseY) / (uTopY - uBaseY), 0., 1.));
+      float th = fract(sin(dot(vOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453); // each tree its own hue
+      col *= mix(vec3(1.0), mix(vec3(1.06, 1.03, 0.86), vec3(0.88, 0.98, 1.05), th) * (0.92 + 0.14 * fract(th * 7.3)), uTint);
+      col += uLeafLit * 0.5 * pow(max(dot(normalize(vWorld - cameraPosition), uLightDir), 0.0), 6.0) * sh; // backlit glow
+      gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+    }`,
+  }));
+  leaves.frustumCulled = false;
+  g.add(leaves);
+  return { group: g, leaves, trunkR: trunkH > 0 ? R * 0.14 : R * 0.6 };
+}
+
+// ---------------------------------------------------------------- birds
+export function birds({ count = 40, center = [0, 0], spread = 40, y = [12, 40], radius = [12, 45], color = '#ffffff' } = {}) {
+  const pos = [-0.05, 0, 0.22, 0.05, 0, 0.22, 0, 0, -0.25,
+    0.03, 0, 0.12, 0.03, 0, -0.12, 0.62, 0, -0.1,
+    -0.03, 0, 0.12, -0.62, 0, -0.1, -0.03, 0, -0.12];
+  const geo = new THREE.InstancedBufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  const path = new Float32Array(count * 4), move = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) {
+    path.set([center[0] + (Math.random() - 0.5) * spread, center[1] + (Math.random() - 0.5) * spread,
+      radius[0] + Math.random() * (radius[1] - radius[0]), y[0] + Math.random() * (y[1] - y[0])], i * 4);
+    move.set([Math.random() * 6.28, (Math.random() < 0.5 ? -1 : 1) * (6 + Math.random() * 5), 1 + Math.random() * 3, 1.2 + Math.random() * 0.6], i * 4);
+  }
+  geo.setAttribute('aPath', new THREE.InstancedBufferAttribute(path, 4));
+  geo.setAttribute('aMove', new THREE.InstancedBufferAttribute(move, 4));
+  geo.instanceCount = count;
+  const mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+    side: THREE.DoubleSide, uniforms: { ...U, uCol: { value: new THREE.Color(color) } },
+    vertexShader: /* glsl */`
+    uniform float uTime; attribute vec4 aPath, aMove; varying vec3 vWorld; varying float vShade;
+    void main(){
+      float a = aMove.x + uTime * aMove.y / aPath.z;
+      vec3 c = vec3(aPath.x + cos(a) * aPath.z, aPath.w + sin(uTime * 0.4 + aMove.x) * aMove.z, aPath.y + sin(a) * aPath.z);
+      vec3 fwd = vec3(-sin(a), 0.0, cos(a)) * sign(aMove.y);
+      vec3 right = normalize(cross(fwd, vec3(0.0, 1.0, 0.0)));
+      float flap = sin(uTime * 9.0 + aMove.x * 5.0);
+      vec3 p = position * aMove.w;
+      p.y += abs(position.x) * flap * 0.9 * aMove.w;
+      vec3 wp = c + right * p.x + vec3(0.0, p.y, 0.0) + fwd * p.z;
+      vWorld = wp; vShade = 0.86 + 0.14 * flap;
+      gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+    }`,
+    fragmentShader: /* glsl */`${FOG}
+    uniform vec3 uCol; varying vec3 vWorld; varying float vShade;
+    void main(){ gl_FragColor = vec4(applyFog(uCol * vShade, vWorld), 1.0); }`,
+  }));
+  mesh.frustumCulled = false;
+  return mesh;
+}
+
+// ---------------------------------------------------------------- footprints
+// Ring buffer of oval prints dropped every stride; they fade out over `life` seconds.
+export function footprints(height, { max = 500, life = 60, color = '#6f8fd0', stride = 0.72 } = {}) {
+  const geo = new THREE.PlaneGeometry(0.2, 0.34); geo.rotateX(-Math.PI / 2);
+  const birth = new THREE.InstancedBufferAttribute(new Float32Array(max).fill(-1e5), 1);
+  geo.setAttribute('aBirth', birth);
+  const mesh = new THREE.InstancedMesh(geo, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    uniforms: { ...U, uLife: { value: life }, uPrint: { value: new THREE.Color(color) } },
+    vertexShader: /* glsl */`
+    uniform float uTime; attribute float aBirth; varying vec2 vUv; varying float vAge; varying vec3 vWorld;
+    void main(){ vUv = uv; vAge = uTime - aBirth; vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+      vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+    fragmentShader: /* glsl */`${FOG}
+    uniform vec3 uPrint; uniform float uLife; varying vec2 vUv; varying float vAge; varying vec3 vWorld;
+    void main(){
+      vec2 q = (vUv - 0.5) * vec2(2.0, 2.0);
+      float a = 1.0 - smoothstep(0.75, 1.0, length(q));
+      float fade = 1.0 - clamp(vAge / uLife, 0.0, 1.0);
+      vec3 col = mix(uPrint, uPrint * 0.8, smoothstep(-0.6, 0.6, q.y));
+      gl_FragColor = vec4(applyFog(col, vWorld), a * fade * 0.8);
+    }`,
+  }), max);
+  mesh.frustumCulled = false;
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new V3(1, 1, 1), p = new V3();
+  let i = 0, acc = 0, foot = 1;
+  mesh.userData.update = (dt, t, st) => {
+    if (st.speed < 0.5) return;
+    acc += st.speed * dt;
+    if (acc < stride) return;
+    acc = 0; foot = -foot;
+    const f = st.facing, side = 0.13 * foot;
+    p.set(st.pos.x + Math.cos(f) * side, 0, st.pos.z - Math.sin(f) * side);
+    p.y = height.js(p.x, p.z) + 0.05;
+    m.compose(p, q.setFromEuler(e.set(0, f, 0)), one);
+    mesh.setMatrixAt(i, m); birth.setX(i, t);
+    i = (i + 1) % max;
+    mesh.instanceMatrix.needsUpdate = true; birth.needsUpdate = true;
+  };
+  return mesh;
+}
