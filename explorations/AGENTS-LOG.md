@@ -481,3 +481,9 @@
   5.8 / 5.6 Mtris; this pane's timings swing a lot between runs, so read it as "no regression". GL error 0.
 - Presets (same day): oak, young oak and eucalyptus re-tuned by hand in treelab (lower, wider oak with drooping
   limbs; leaf cards only at twig tips, no inner fill). Trees are now ~2.3-3.2k tris each. Not re-benched.
+- Palm rebuilt (same day) from Phoenix canariensis botany instead of the old two-ring frond fan: diamond leaf-base
+  scars as a faceted lattice (dark grooves via `stripes`), a pineapple knob of pruned stubs, ~90 fronds on a
+  golden-angle spiral (young upright, old arching below the knob), each a bent rachis carrying V-folded alpha cards
+  painted with leaflets (spiny base), plus orange date stalks. New palm params: relief, knob, knobH, spread, fold,
+  planes, spines, leaflets, fruit, fruitCol. Shrubs re-tuned in treelab. Cost: ~6k tris per palm (old ~2.2k), and
+  all 429 palms draw at full detail; Palm Drive view 5.67 -> 8.49 Mtris, 20.4 -> 22.6 ms (High, 2048x1536, noisy pane).

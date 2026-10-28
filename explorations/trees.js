@@ -162,37 +162,119 @@ export function branchTree(seed, P, { fadeFar = 0 } = {}) {
   return { group: g, leaves, trunkR: P.trunkR * (1 + P.flare * 0.5), size: [top, Math.max(crownR, 0.5)] };
 }
 
-// Canary Island date palm (Palm Drive): a thick, straight trunk with leaf-base scars and a crown of arching,
-// feathery fronds (two rings: upper ones rise, lower ones droop), with a "pineapple" knob where crown meets trunk.
-// P: height (trunk), trunkR, fronds, frondLen, frondW, rise, droop, knob, scars, bark [2], frond [2].
-export function palmTree(seed, P) {
-  const r = rng(seed * 7919 + 13), trunkH = P.height * (0.95 + r() * 0.1), tr = P.trunkR;
-  const wood = [segGeo(new V3(0, -0.5, 0), new V3(0.15, trunkH, 0.08), tr, tr * 0.8, 10)];
-  wood.push(at(new THREE.SphereGeometry(P.knob, 12, 9), 0.15, trunkH + 0.1, 0.08, 1, 1.15, 1));
-  const ns = Math.round(P.scars);
-  for (let k = 0; k < ns; k++) wood.push(at(new THREE.CylinderGeometry(tr * 1.05, tr * 1.02, 0.1, 10), 0.15 * k / ns, 1.8 + k * (trunkH - 3) / ns + r() * 0.6, 0.08 * k / ns));
-  const fr = [], nf = Math.round(P.fronds);
-  let reach = 0;
-  for (let k = 0; k < nf; k++) {
-    const ring = k % 2, a = k / nf * Math.PI * 2 + r() * 0.15, up = ring ? P.rise + r() * 0.2 : 0.15 - r() * 0.35;
-    const L = P.frondLen * (ring ? 0.9 : 1.07) + r() * 1.4, segs = 10, FP = [], I = [];
-    for (let s = 0; s <= segs; s++) {
-      const t = s / segs, dist = t * L * Math.cos(up * (1 - t * 0.9)), y = trunkH + 0.6 + t * L * Math.sin(up) - t * t * P.droop * (ring ? 0.8 : 1.15);
-      const w = P.frondW * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.6 * (s % 2 ? 1 : 0.62) + 0.05; // serrated: leaflets
-      const cx = Math.cos(a) * dist, cz = Math.sin(a) * dist, sx = -Math.sin(a) * w, sz = Math.cos(a) * w, fold = 0.18 * w;
-      FP.push(cx + sx, y - fold, cz + sz, cx, y + fold * 0.5, cz, cx - sx, y - fold, cz - sz); // V-folded frond
-      if (s) { const q = (s - 1) * 3; I.push(q, q + 3, q + 1, q + 1, q + 3, q + 4, q + 1, q + 4, q + 2, q + 2, q + 4, q + 5); }
-      reach = Math.max(reach, dist);
-    }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(FP, 3)); geo.setIndex(I); geo.computeVertexNormals();
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(FP.length / 3 * 2), 2));
-    fr.push(geo);
+// Canary Island date palm (Phoenix canariensis, Palm Drive), after the botany: a stout trunk tiled with spiral
+// diamond leaf-base scars, a "pineapple" knob of pruned frond stubs under the crown, and a dense round crown of
+// ~50-150 pinnate fronds 4-6 m long, set on a golden-angle spiral: the youngest stand up out of the top, the oldest
+// arch out and droop below the knob. Each frond is a bent rachis carrying stiff leaflets that stand up in a V (and
+// in two planes), drawn as alpha cards painted with leaflets; the lowest leaflets are short spines. Orange date
+// stalks hang from among the frond bases.
+// P: height (clear trunk), trunkR, flare, lean, relief, knob, knobH, fronds, frondLen, frondW, rise, spread, droop,
+//    fold, planes, spines, leaflets, fruit, sway, bark [2], frond [2], fruitCol [2].
+const leafletTex = new Map();
+function leafletTexture(n) { // u: 0 at the rachis -> 1 at the leaflet tips; v: frond base -> tip. White on clear.
+  n = Math.round(n);
+  if (leafletTex.has(n)) return leafletTex.get(n);
+  const W = 64, H = 1024, c = document.createElement('canvas'); c.width = W; c.height = H;
+  const x = c.getContext('2d'), rnd = rng(n * 31 + 7);
+  x.fillStyle = '#fff'; x.fillRect(0, 0, W * 0.05, H); // the rachis
+  for (let i = 0; i < n; i++) {
+    const v = H * (1 - (i + 0.2 + rnd() * 0.5) / n), len = W * (0.78 + rnd() * 0.22), slant = H * (0.55 + rnd() * 0.3) / n * 2.4;
+    const w = H / n * (0.42 + rnd() * 0.12); // leaflets slant toward the tip (up the texture is down the frond)
+    x.beginPath(); x.moveTo(0, v + w * 0.5); x.lineTo(0, v - w * 0.5);
+    x.quadraticCurveTo(len * 0.5, v - slant * 0.5 - w * 0.35, len, v - slant); x.quadraticCurveTo(len * 0.45, v - slant * 0.45 + w * 0.3, 0, v + w * 0.5);
+    x.fill();
   }
+  const t = new THREE.CanvasTexture(c);
+  t.generateMipmaps = true; t.minFilter = THREE.LinearMipmapLinearFilter; t.wrapS = t.wrapT = THREE.ClampToEdgeWrapping; // flipY: canvas top = frond tip
+  leafletTex.set(n, t);
+  return t;
+}
+
+export function palmTree(seed, P) {
+  const r = rng(seed * 7919 + 13), H = P.height * (0.95 + r() * 0.1), tr = P.trunkR, knobH = P.knobH ?? 1.6;
+  const leanX = (r() - 0.5) * 2, leanZ = (r() - 0.5) * 2, lean = P.lean ?? 0;
+  const axis = y => new V3(leanX * lean * H * (y / H) ** 2, y, leanZ * lean * H * (y / H) ** 2); // gently curved trunk
+  // trunk + knob radius: tapering trunk, flared foot, swelling into the knob of frond stubs, closing over the crown
+  const top = H + knobH;
+  const rad = y => {
+    if (y <= H) return tr * (1 - 0.12 * y / H) * (1 + (P.flare ?? 0.3) * Math.exp(-Math.max(0, y) / 0.7));
+    const k = (y - H) / knobH;
+    return tr * 0.88 * (1 + ((P.knob ?? 1.5) - 1) * Math.sin(Math.PI * Math.min(1, k * 0.85 + 0.1)) ** 0.8) * (1 - 0.55 * k ** 3);
+  };
+  // diamond leaf-base scars: a lattice of low pyramids, flat-shaded (faceted), bigger and deeper on the knob
+  const WP = [], K = Math.max(8, Math.round(2 * Math.PI * tr / 0.36)), dA = 2 * Math.PI / K;
+  const pt = (a, y, out) => { const p = axis(y), rr = rad(y) * out; return [p.x + Math.cos(a) * rr, y, p.z + Math.sin(a) * rr]; };
+  for (let m = 0, y = -0.3; y < top; m++) {
+    const onKnob = y > H - 0.2, rowH = onKnob ? 0.5 : 0.56, rel = (P.relief ?? 0.6) * (onKnob ? 0.45 : 0.22) * (y < 2 ? 0.5 : 1), gr = 1 - rel * 0.25; // bulge, groove
+    for (let k = 0; k < K; k++) {
+      const ac = (k + 0.5 * (m % 2)) * dA, ctr = pt(ac, y, 1 + rel), T = pt(ac, Math.min(top, y + rowH / 2), gr), B = pt(ac, y - rowH / 2, gr);
+      const L = pt(ac - dA / 2, y, gr), R = pt(ac + dA / 2, y, gr);
+      WP.push(...ctr, ...T, ...R, ...ctr, ...R, ...B, ...ctr, ...B, ...L, ...ctr, ...L, ...T);
+    }
+    y += rowH / 2;
+  }
+  const trunkGeo = new THREE.BufferGeometry(); trunkGeo.setAttribute('position', new THREE.Float32BufferAttribute(WP, 3));
+  trunkGeo.computeVertexNormals();
+  const TU = new Float32Array(WP.length / 3 * 2); for (let v = 0; v < TU.length / 2; v += 3) TU[v * 2] = 0.5; // u: 0.5 at each bulge, 0 in the grooves
+  trunkGeo.setAttribute('uv', new THREE.BufferAttribute(TU, 2));
+
+  // crown: fronds on a golden-angle spiral, youngest (age 0) upright at the top, oldest drooping low and outward
+  const FP = [], FU = [], FI = [], nf = Math.round(P.fronds), segs = 8, planes = Math.round(P.planes ?? 1), sp = P.spines ?? 0.18;
+  const head = axis(H), up = new V3(0, 1, 0);
+  let reach = 0, low = top;
+  const p = new V3(), d = new V3(), side = new V3(), nrm = new V3(), e = new V3();
+  for (let i = 0; i < nf; i++) {
+    const age = nf > 1 ? i / (nf - 1) : 0.5, az = i * 2.39996 + r() * 0.2;
+    const hz = new V3(Math.cos(az), 0, Math.sin(az));
+    const by = H + knobH * (0.92 - 0.75 * Math.sqrt(age)), br = rad(by) * (0.15 + 0.8 * Math.sqrt(age));
+    p.set(head.x + hz.x * br, by, head.z + hz.z * br);
+    const elev = THREE.MathUtils.lerp(P.rise ?? 1.25, -(P.spread ?? 0.35), age ** 0.8) + (r() - 0.5) * 0.18;
+    d.copy(hz).multiplyScalar(Math.cos(elev)).setY(Math.sin(elev));
+    const L = P.frondLen * (0.7 + 0.35 * age) * (0.9 + r() * 0.2), ds = L / segs, bend = (P.droop ?? 1) * (0.35 + 0.9 * age) * (0.85 + r() * 0.3);
+    const fold = (P.fold ?? 0.5) + (r() - 0.5) * 0.15, roll = (r() - 0.5) * 0.3;
+    const rows = []; // per step: point, side, normal, half width
+    for (let s = 0; s <= segs; s++) {
+      const t = s / segs, q = Math.min(1, Math.max(0, (t - sp) / (1 - sp)));
+      const env = t < sp ? 0.1 + 0.15 * t / sp : 0.22 + 0.78 * Math.sin(Math.PI * (0.12 + 0.88 * q)) ** 0.7; // spines, full mid-frond, narrow tip
+      side.crossVectors(d, up); if (side.lengthSq() < 1e-4) side.copy(hz).cross(up); side.normalize();
+      nrm.crossVectors(side, d).normalize();
+      side.applyAxisAngle(d, roll * t); nrm.applyAxisAngle(d, roll * t);
+      rows.push([p.clone(), side.clone(), nrm.clone(), P.frondW * env]);
+      reach = Math.max(reach, Math.hypot(p.x - head.x, p.z - head.z) + P.frondW * env * 0.5); low = Math.min(low, p.y);
+      p.addScaledVector(d, ds); d.y -= bend * ds / L * 1.6; d.normalize(); // stiff rachis arching over under its weight
+    }
+    for (let pl = 0; pl < planes; pl++) for (const sgn of [-1, 1]) {
+      const f = fold - pl * 0.55, wk = pl ? 0.85 : 1, base = FP.length / 3;
+      for (let s = 0; s <= segs; s++) {
+        const [c, sd, nn, w] = rows[s];
+        e.copy(sd).multiplyScalar(sgn * Math.cos(f)).addScaledVector(nn, Math.sin(f)).multiplyScalar(w * wk).add(c);
+        FP.push(c.x, c.y, c.z, e.x, e.y, e.z); FU.push(0, s / segs, 1, s / segs);
+        if (s) { const q0 = base + (s - 1) * 2; FI.push(q0, q0 + 2, q0 + 1, q0 + 1, q0 + 2, q0 + 3); }
+      }
+    }
+  }
+  const frondGeo = new THREE.BufferGeometry();
+  frondGeo.setAttribute('position', new THREE.Float32BufferAttribute(FP, 3)); frondGeo.setAttribute('uv', new THREE.Float32BufferAttribute(FU, 2));
+  frondGeo.setIndex(FI); frondGeo.computeVertexNormals();
+
+  // date stalks: orange, branching strands hanging out from among the lower frond bases
+  const fruit = [];
+  for (let i = 0, n = Math.round(P.fruit ?? 6); i < n; i++) {
+    const az = r() * Math.PI * 2, hz = new V3(Math.cos(az), 0, Math.sin(az)), y = H + knobH * (0.25 + r() * 0.3);
+    const a = axis(y).addScaledVector(hz, rad(y) * 0.95), b = a.clone().addScaledVector(hz, 0.7 + r() * 0.4).setY(y + 0.15);
+    fruit.push(segGeo(a, b, 0.05, 0.035, 4));
+    for (let k = 0; k < 7; k++) {
+      const c = b.clone().add(new V3((r() - 0.5) * 0.5, -0.05, (r() - 0.5) * 0.5)), o = c.clone().addScaledVector(hz, 0.25 + r() * 0.3).setY(c.y - 0.9 - r() * 0.8);
+      fruit.push(segGeo(b, c, 0.025, 0.02, 3), segGeo(c, o, 0.02, 0.012, 3));
+    }
+  }
+
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(mergeGeometries(wood), styleMat(P.bark[0], P.bark[1], 0, trunkH, { local: true, camFade: true, shadeScale: 0.65 })));
-  // fronds are thin and translucent: they shade only lightly (no deep violet in backlight)
-  if (fr.length) g.add(new THREE.Mesh(mergeGeometries(fr), styleMat(P.frond[0], P.frond[1], trunkH - 3, trunkH + 3.5, { side: THREE.DoubleSide, local: true, sway: P.sway ?? 0.8, camFade: true, tintVar: 0.6, shadeScale: 0.35 })));
-  return { group: g, leaves: null, trunkR: tr, size: [trunkH + 3, reach] };
+  g.add(new THREE.Mesh(trunkGeo, styleMat(P.bark[0], P.bark[1], 0, top, { local: true, camFade: true, shadeScale: 0.75, stripes: 1 }) /* stripes: dark grooves */));
+  // leaflets: thin and translucent, so they shade only lightly; lower (older) fronds take the darker colour
+  g.add(new THREE.Mesh(frondGeo, styleMat(P.frond[0], P.frond[1], low + 1, top + 1.5, { side: THREE.DoubleSide, local: true, sway: P.sway ?? 0.8, camFade: true, tintVar: 0.6, shadeScale: 0.45, map: leafletTexture(P.leaflets ?? 60) })));
+  if (fruit.length) { const fc = P.fruitCol ?? ['#a8501c', '#f09a3a']; g.add(new THREE.Mesh(mergeGeometries(fruit), styleMat(fc[0], fc[1], H - 1, H + knobH, { local: true, camFade: true, shadeScale: 0.6 }))); }
+  return { group: g, leaves: null, trunkR: tr * (1 + (P.flare ?? 0.3)), size: [top + 1.5, reach] };
 }
 
 export const makeTree = (P, seed, opts) => (P.kind === 'palm' ? palmTree(seed, P) : branchTree(seed, P, opts));

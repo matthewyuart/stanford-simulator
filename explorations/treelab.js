@@ -77,8 +77,10 @@ const BRANCH = [
   ['Leaves', [['clumpsPerM', 0, 3, 0.01, 'clumps / m'], ['clumpR', 0.2, 4, 0.05, 'clump radius'], ['flatten', 0, 1, 0.01, 'flatten'], ['stretch', 0, 2, 0.01, 'stretch'], ['leafSize', 0.1, 2.5, 0.01, 'card size'], ['density', 0, 3, 0.01, 'cards / m²'], ['cardAspect', 1, 4, 0.05, 'card width ×'], ['cardSpin', 0, 1, 0.01, 'card tilt'], ['fill', 0, 1, 0.01, 'inner fill'], ['softness', 0, 1, 0.01, 'one-volume'], ['shell', 0, 1, 0.01, 'on surface'], ['ramp', 0, 1, 0.01, 'soft gradient'], ['sway', 0, 2]]],
 ];
 const PALM = [
-  ['Trunk', [['height', 4, 25, 0.1], ['trunkR', 0.1, 1.2, 0.01, 'trunk radius'], ['knob', 0.3, 2, 0.01], ['scars', 0, 20, 1]]],
-  ['Fronds', [['fronds', 6, 60, 1, 'count'], ['frondLen', 1, 10, 0.1, 'length'], ['frondW', 0.2, 2, 0.01, 'width'], ['rise', 0, 1.5], ['droop', 0, 6, 0.05], ['sway', 0, 2]]],
+  ['Trunk', [['height', 4, 25, 0.1, 'clear trunk'], ['trunkR', 0.1, 1.2, 0.01, 'trunk radius'], ['flare', 0, 1], ['lean', 0, 0.3], ['relief', 0, 1.5, 0.01, 'leaf-base scars']]],
+  ['Crown', [['knob', 1, 2.5, 0.01, 'knob width ×'], ['knobH', 0.3, 4, 0.05, 'knob height'], ['fronds', 6, 160, 1, 'fronds'], ['fruit', 0, 16, 1, 'date stalks']]],
+  ['Fronds', [['frondLen', 1, 8, 0.1, 'length'], ['frondW', 0.2, 2, 0.01, 'leaflet length'], ['rise', 0, 1.57, 0.01, 'young angle'], ['spread', -0.5, 1.2, 0.01, 'old droop angle'], ['droop', 0, 3, 0.01, 'arch'],
+    ['fold', 0, 1.3, 0.01, 'V fold'], ['planes', 1, 3, 1, 'leaflet planes'], ['spines', 0, 0.5, 0.01, 'spiny base'], ['leaflets', 20, 120, 1, 'leaflets / side'], ['sway', 0, 2]]],
 ];
 let saved = null; // the saved preset, for highlighting edited sliders
 import('./foliage-presets.js').then(m => { saved = m.default; panel(); });
@@ -108,6 +110,7 @@ function panel() {
   ui.section('Colours');
   if (P.leaf) ui.colors(P.leaf, 'leaf shade/mid/lit', changed);
   if (P.frond) ui.colors(P.frond, 'frond dark/light', changed);
+  if (P.fruitCol) ui.colors(P.fruitCol, 'dates dark/light', changed);
   ui.colors(P.bark, 'bark dark/light', changed);
   ui.into(foot);
 }
