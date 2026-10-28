@@ -9,6 +9,15 @@
         "5173"
       ],
       "port": 5173
+    },
+    {
+      "name": "labs",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "explorations/tools/serve.py",
+        "5180"
+      ],
+      "port": 5180
     }
   ]
 }

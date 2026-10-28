@@ -456,3 +456,28 @@
     the big arcs.
   - There is no arm-reaching pose on the rope.
   - The user's "feet through the floor" spot is not reproduced yet; P now copies its coordinates.
+
+## foliage 2026-10-28: branching trees, better grass, tree + grass labs
+- `trees.js` (new): `branchTree` grows a real skeleton (continuous tapered tubes, limbs spiralling up the trunk, 1-3
+  branch generations, gnarl/rise/droop) with leaf-card clumps along the outer twigs, so crowns are loose clouds with
+  branches showing, not leaf balls on a cylinder. `palmTree` is the old `palmProto`, now parametric.
+- `foliage-presets.js` (new): every tree type and the grass, as data. stanford.js builds its 8 tree slots and both
+  grass rings from it; LUSH/DRY (grass + ground paint) come from it too.
+- `treelab.html` / `grasslab.html` (+ `lab.js`): sliders for every parameter, orbit camera, Walk mode, Save to game
+  (POST `/__foliage` in tools/serve.py rewrites foliage-presets.js; servers started before this change need a restart
+  to save), Copy JSON, Revert, local draft.
+- nature.js: `leafMaterial` split out of `fluffyTree` (optional wood-matched sway); grass gains taper, heightVar,
+  spread, splay, curve, ao, tip, hueVar, facing, backlight (defaults keep glade/snowfield unchanged); fixed: a `lush`
+  field's own uniforms were never passed to the grass material. `grassLayer(preset, turf, 'near'|'far')`.
+- Bench (High, 2048x1536 pane, Oval / Main Quad): before 27.8 / 32.2 ms, 198 / 216 calls, 4.5 Mtris; after 26.2 / 28.0 ms,
+  200 / 216 calls, 5.7 Mtris (denser near grass: 0.30 m tufts of 10). GL error 0, no console errors.
+- Follow-up (same day): adopted the fluffy-tree / FluffyGrass techniques (github.com/leoawen/fluffytree-threejs,
+  github.com/thebenezer/FluffyGrass; techniques only, no files copied). Trees: `leafTex: 'cluster'` cards (painted
+  sprays of small pointed leaves), `shell` puts them on the surface of big lobes over a dark interior fill, `ramp`
+  shades the crown with one smooth shadow -> mid -> lit gradient (cooler, darker in cast shadow); also `flatten`,
+  `stretch`, `cardAspect`, `cardSpin`. Grass: `cards: 2` crossed cards with a painted 13-blade tuft per instance
+  (alpha cut-off eases with distance so mips don't thin the field), `tipNoise` darker/cooler tip patches. Near grass
+  went from ~144k single blades to ~27k tuft cards. Bench (same spots): 13.8 / 12.6 ms, 200 / 216 calls,
+  5.8 / 5.6 Mtris; this pane's timings swing a lot between runs, so read it as "no regression". GL error 0.
+- Presets (same day): oak, young oak and eucalyptus re-tuned by hand in treelab (lower, wider oak with drooping
+  limbs; leaf cards only at twig tips, no inner fill). Trees are now ~2.3-3.2k tris each. Not re-benched.

@@ -6,7 +6,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createApp, styleMat, rng, at, segGeo, U, FOG, SHADOW, CAMFADE, TOON, makeMirror } from './kit.js';
-import { grass, fluffyTree, birds, NOISE } from './nature.js';
+import { grassLayer, birds, NOISE } from './nature.js';
+import { makeTree } from './trees.js';
+import FOLIAGE from './foliage-presets.js'; // tree + grass tuning (treelab.html, grasslab.html)
 
 const V3 = THREE.Vector3, V2 = THREE.Vector2;
 // Data: loader.js fetches the compact pack (data/pack/, tools/pack_data.py; ~2 MB) and decodes it into the same
@@ -526,7 +528,7 @@ function buildingMat() {
   });
 }
 // Grass blade colours, shared by the blades and the ground beneath them so gaps never show "floor".
-const LUSH = ['#557d36', '#86ad55', '#d6ea9a'], DRY = ['#a8884a', '#dcc07a', '#f6e6b4'];
+const LUSH = FOLIAGE.grass.lush, DRY = FOLIAGE.grass.dry; // shared by the grass blades and the ground paint under them
 // GLSL: blend weight of the high-res local window (fades out over its outer 8%).
 const LOCAL_W = /* glsl */`float localW(vec2 u){ vec2 e = min(u, 1.0 - u); return smoothstep(0.0, 0.08, min(e.x, e.y)); }`;
 // GLSL: smooth reconstruction of the painted ground up close. Plain bilinear turns each texel into a visible
@@ -835,36 +837,7 @@ function stadiumBowl(a) { // tiers rising from the field to a rim, cardinal seat
 }
 
 // ---------------------------------------------------------------- vegetation
-const OAK = ['#263f1d', '#4d7a29', '#a6c85e'] /* coast live oak: dark olive, warm lit side */, EUC = ['#33503e', '#6c9566', '#c9ddaa'];
-const SHRUB = [['#29401f', '#4f7a31', '#a3c35a'], ['#3a4426', '#6c7a3c', '#b8bf6c']];
-// Canary Island date palm (Palm Drive): a thick, straight trunk with a diamond leaf-base pattern and a
-// ~10 m crown of ~40 arching, feathery fronds (two rings: upper ones rise, lower ones droop), with a
-// "pineapple" knob of leaf bases where the crown meets the trunk.
-function palmProto(r) {
-  const trunkH = 13 + r() * 3, wood = [segGeo(new V3(0, -0.5, 0), new V3(0.15, trunkH, 0.08), 0.62, 0.5, 10)];
-  wood.push(at(new THREE.SphereGeometry(1.15, 12, 9), 0.15, trunkH + 0.1, 0.08, 1, 1.15, 1));
-  for (let k = 0; k < 9; k++) wood.push(at(new THREE.CylinderGeometry(0.65, 0.63, 0.1, 10), 0.15 * k / 9, 1.8 + k * (trunkH - 3) / 9 + r() * 0.6, 0.08 * k / 9)); // leaf-base scars
-  const fr = [];
-  for (let k = 0; k < 40; k++) {
-    const ring = k % 2, a = k / 40 * Math.PI * 2 + r() * 0.15, up = ring ? 0.75 + r() * 0.2 : 0.15 - r() * 0.35;
-    const L = (ring ? 5.2 : 6.2) + r() * 1.4, segs = 10, P = [], I = [];
-    for (let s = 0; s <= segs; s++) {
-      const t = s / segs, dist = t * L * Math.cos(up * (1 - t * 0.9)), y = trunkH + 0.6 + t * L * Math.sin(up) - t * t * (ring ? 2.4 : 3.4);
-      const w = 0.95 * Math.sin(Math.PI * Math.min(1, t * 1.15)) ** 0.6 * (s % 2 ? 1 : 0.62) + 0.05; // serrated: leaflets
-      const cx = Math.cos(a) * dist, cz = Math.sin(a) * dist, sx = -Math.sin(a) * w, sz = Math.cos(a) * w, fold = 0.18 * w;
-      P.push(cx + sx, y - fold, cz + sz, cx, y + fold * 0.5, cz, cx - sx, y - fold, cz - sz); // V-folded frond
-      if (s) { const q = (s - 1) * 3; I.push(q, q + 3, q + 1, q + 1, q + 3, q + 4, q + 1, q + 4, q + 2, q + 2, q + 4, q + 5); }
-    }
-    const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setIndex(I); geo.computeVertexNormals();
-    geo.setAttribute('uv', new THREE.Float32BufferAttribute(new Float32Array(P.length / 3 * 2), 2));
-    fr.push(geo);
-  }
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(mergeGeometries(wood), styleMat('#7a6550', '#b49b78', 0, trunkH, { local: true, camFade: true, shadeScale: 0.65 })));
-  // fronds are thin and translucent: they shade only lightly (no deep violet in backlight)
-  g.add(new THREE.Mesh(mergeGeometries(fr), styleMat('#456b2a', '#a9c459', trunkH - 3, trunkH + 3.5, { side: THREE.DoubleSide, local: true, sway: 0.8, camFade: true, tintVar: 0.6, shadeScale: 0.35 })));
-  return g;
-}
+const OAK = FOLIAGE.trees.oak.leaf; // far canopy blobs
 
 // Trees draw in three tiers, re-picked every 25 m of travel, each handing over with a dithered crossfade:
 //   full Genshin canopies (instanced cards) within LOD.full,
@@ -893,7 +866,7 @@ function bakeImpostors(renderer, protos, rt = null, only = null) { // only: re-b
   const info = new Map();
   baked.forEach(({ p, i }, row) => {
     if (only !== null && row !== only) return;
-    const box = new THREE.Box3().setFromObject(p.group), leaf = p.leaves?.material.uniforms.uLeaf.value ?? 0;
+    const box = new THREE.Box3().setFromObject(p.group), leaf = (p.leaves?.material.uniforms.uLeaf.value ?? 0) * Math.sqrt(p.leaves?.material.uniforms.uAspect?.value ?? 1); // elliptical cards reach wider
     const R = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) + leaf, y0 = Math.min(box.min.y, 0) - 0.3, H = box.max.y + leaf - y0;
     const pad = 1.06, D = R * 2 + 30;
     const tints = p.group.children.map(m => m.material.uniforms).map(u => [u, u.uTint?.value, u.uTintVar?.value, u.uLodFade?.value.clone()]);
@@ -1386,21 +1359,12 @@ createApp({
 
 
     // trees: every tree the LiDAR saw (position, height, crown), with Palm Drive's and the inner quad's
-    // palms snapped onto their real trunks.
-    // Clear trunks as in Genshin's parks (data/styles/genshin-trees.md): canopy bottoms at ~35% of the height for the
-    // big oaks and ~40% for the small ones, so you see under and between them instead of into a hedge.
-    const protos = [ // [total height, crown radius] of each prototype at scale 1
-      { ...fluffyTree(r, { trunkH: 8.4, R: 6.5, clusters: 8, leaf: OAK, trunk: ['#3d342a', '#6d604c'], density: 0.8, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [17.4, 7.5] },
-      { ...fluffyTree(r, { trunkH: 6.2, R: 4.6, clusters: 6, leaf: OAK, trunk: ['#3d342a', '#6d604c'], density: 0.85, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [12.6, 5.3] },
-      { ...fluffyTree(r, { trunkH: 13, R: 4.8, clusters: 6, leaf: EUC, trunk: ['#8a8070', '#ddd5c4'], density: 0.8, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [19.7, 5.5] },
-      { group: palmProto(r), leaves: null, always: true, size: [17, 6] },
-      // extra canopy layouts of the two oaks, so neighbouring trees never read as clones
-      { ...fluffyTree(r, { trunkH: 7.1, R: 6.2, clusters: 9, leaf: OAK, trunk: ['#3d342a', '#6d604c'], density: 0.8, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [15.6, 7.2] },
-      { ...fluffyTree(r, { trunkH: 6.9, R: 4.9, clusters: 5, leaf: OAK, trunk: ['#3d342a', '#6d604c'], density: 0.85, leafSize: 0.95, sphereSeg: [7, 5], fadeFar: LEAF_R }), size: [13.8, 5.6] },
-      // undergrowth: low shrubs (toyon / coyote brush greens) that ring trunks and fill wood edges
-      { ...fluffyTree(r, { trunkH: 0, R: 1.3, clusters: 3, leaf: SHRUB[0], density: 1.1, leafSize: 0.85, sphereSeg: [7, 5], fadeFar: 160 }), bush: true },
-      { ...fluffyTree(r, { trunkH: 0, R: 1.0, clusters: 2, leaf: SHRUB[1], density: 1.1, leafSize: 0.85, sphereSeg: [7, 5], fadeFar: 160 }), bush: true },
-    ];
+    // palms snapped onto their real trunks. Each type is a branching tree generated from foliage-presets.js
+    // (tuned in treelab.html); planting scales it to the scanned height and crown. Slots: 0/4 big oaks,
+    // 1/5 young oaks, 2 eucalyptus, 3 palm, 6/7 undergrowth shrubs (toyon / coyote brush).
+    const T = FOLIAGE.trees, proto = (k, v = 0, o = {}) => ({ ...makeTree(T[k], T[k].seeds[v % T[k].seeds.length], { fadeFar: o.bush ? 160 : LEAF_R }), ...o });
+    const protos = [proto('oak'), proto('oakSmall'), proto('eucalyptus'), proto('palm', 0, { always: true }), proto('oak', 1), proto('oakSmall', 1),
+      proto('shrub', 0, { bush: true }), proto('shrubOlive', 0, { bush: true })];
     const trees = forest(scene, protos, world.noCast, renderer);
     const lidarTrees = TREES;
     const cellOf = (x, z) => `${Math.floor(x / 10)},${Math.floor(z / 10)}`, byCell = new Map();
@@ -1449,14 +1413,11 @@ createApp({
         float ${name}(vec2 p){ return smoothstep(0.35, 0.7, maskSample(p).r); }\n`,
     };
     const lushField = { glsl: name => `float ${name}(vec2 p){ return maskSample(p).g; }\n` };
-    const turf = { height: heightField, mask: maskField, lush: lushField, colors: LUSH, dry: DRY };
-    // Genshin/BotW read: patchy clumps with clearings, blades standing with a soft lean, flowers on lawns.
-    // Per the foliage research (data/styles/foliage-research.md): upright tufts of 7 on a 0.42 m jittered grid,
-    // Voronoi clump cells with ~40% bare, mown lawns at ~0.2 m and meadows ~0.5 m, roots coloured like the
-    // ground, calm 5 m/s gusts. Near tufts reach 18 m; a sparse, wider ring carries the field to ~45 m.
-    const calm = { rootMatch: true, gust: 0.8, sheen: 0.3, lawn: 0.36, clump: 0.4 }; // mown lawns ~18 cm and even
-    const blades = grass({ ...turf, ...calm, segs: 3, tufts: { spacing: 0.42, blades: 7 }, radius: 18, bladeH: 0.5, bladeW: 0.055, lean: 0.12, push: 1.4, flowers: 0.35 });
-    const far = grass({ ...turf, ...calm, segs: 2, tufts: { spacing: 0.95, blades: 3 }, radius: 46, inner: 14, bladeH: 0.5, bladeW: 0.13, lean: 0.15 });
+    const turf = { height: heightField, mask: maskField, lush: lushField };
+    // Grass shape, light and density live in foliage-presets.js (tuned in grasslab.html): fanned, curling tufts on a
+    // jittered grid, Voronoi clump cells, mown lawns vs meadow, roots coloured like the ground. The dense near ring
+    // reaches 18 m; a sparse, wider ring carries the field to ~45 m.
+    const blades = grassLayer(FOLIAGE.grass, turf, 'near'), far = grassLayer(FOLIAGE.grass, turf, 'far');
     scene.add(blades, far); world.noCast.push(blades, far);
     stanfordDebugLayers.grass = [blades, far];
 

@@ -54,16 +54,33 @@ export function terrain(h, colors, { size = 800, seg = 240, y0 = -2, y1 = 10 } =
 // (Genshin's grass is tufts, not single blades); `lawn` scales height where lush (mown lawns vs meadow);
 // `rootMatch` colours each blade's root like the painted ground under it; `gust`/`sheen` set wind speed
 // (blade ripples move at gust / 0.16 m/s) and how much the gust brightens tips.
+// Blade shape and light (grasslab.html tunes these): `taper` = width falloff exponent, `heightVar` = height spread,
+// `spread` = tuft root radius (m), `splay` = blades lean out of their tuft (rad), `curve` = extra arc toward the tip,
+// `ao` = darker roots, `tip` = how much lighter tips are, `hueVar` = patch hue drift, `facing` = blades turned to the
+// sun read lighter, `backlight` = tips glow when you look toward the sun.
+// `cards` > 0 swaps each blade for that many crossed cards carrying a painted tuft of ~12 blades (the FluffyGrass
+// technique, github.com/thebenezer/FluffyGrass): dense, soft coverage for few triangles; bladeW is then the card
+// width. `tipNoise` drifts tip colour toward a darker, cooler green in large patches (FluffyGrass' second tip colour).
 export function grass({ height, mask, colors, lush = null, dry = null, count = 90000, radius = 40, bladeH = 0.8, bladeW = 0.12, lean = 0, inner = 0, segs = 4,
-  clump = 0, push = 0, flowers = 0, tufts = null, lawn = 1, rootMatch = false, gust = 2.0, sheen = 0.75 }) {
-  const pos = [], uv = [], idx = [];
-  for (let i = 0; i < segs; i++) { const y = i / segs, w = (1 - y) ** 0.8 * 0.5; pos.push(-w, y, 0, w, y, 0); uv.push(0, y, 1, y); }
-  pos.push(0, 1, 0); uv.push(0.5, 1);
-  for (let i = 0; i < segs - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  idx.push((segs - 1) * 2, (segs - 1) * 2 + 1, segs * 2);
+  clump = 0, push = 0, flowers = 0, tufts = null, lawn = 1, rootMatch = false, gust = 2.0, sheen = 0.75,
+  taper = 0.8, heightVar = 0.9, spread = 0.09, splay = 0, curve = 0, ao = 0, tip = 0.17, hueVar = 1, facing = 0, backlight = 0,
+  cards = 0, tipNoise = 0 }) {
+  const pos = [], uv = [], idx = [], cross = [];
+  cards = Math.round(cards);
+  if (cards > 0) for (let c = 0; c < cards; c++) { // crossed vertical cards, each `segs` rows tall so they can bend
+    const b = pos.length / 3;
+    for (let i = 0; i <= segs; i++) { const y = i / segs; pos.push(-0.5, y, 0, 0.5, y, 0); uv.push(0, y, 1, y); cross.push(c * Math.PI / cards, c * Math.PI / cards); }
+    for (let i = 0; i < segs; i++) { const a = b + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  } else {
+    for (let i = 0; i < segs; i++) { const y = i / segs, w = (1 - y) ** taper * 0.5; pos.push(-w, y, 0, w, y, 0); uv.push(0, y, 1, y); cross.push(0, 0); }
+    pos.push(0, 1, 0); uv.push(0.5, 1); cross.push(0);
+    for (let i = 0; i < segs - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    idx.push((segs - 1) * 2, (segs - 1) * 2 + 1, segs * 2);
+  }
   const geo = new THREE.InstancedBufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setAttribute('aCross', new THREE.Float32BufferAttribute(cross, 1));
   geo.setIndex(idx);
   if (tufts) count = Math.round(2 * radius / tufts.spacing) ** 2 * tufts.blades; // exactly one tuft per grid cell
   const off = new Float32Array(count * 2), rnd = new Float32Array(count * 4);
@@ -77,9 +94,9 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
       const cx = -radius + (gx + 0.15 + Math.random() * 0.7) * s, cz = -radius + (gy + 0.15 + Math.random() * 0.7) * s;
       const face = Math.random(), tw = Math.random(), th = Math.random();
       for (let b = 0; b < tufts.blades && i < count; b++, i++) {
-        const a = Math.random() * 6.2831, d = Math.random() * 0.09;
+        const fan = (face + b / tufts.blades) % 1, a = fan * 6.2831 + Math.PI / 2, d = (0.3 + 0.7 * Math.random()) * spread; // root sits on the side the blade leans to
         off[i * 2] = cx + Math.cos(a) * d; off[i * 2 + 1] = cz + Math.sin(a) * d;
-        rnd.set([(face + b / tufts.blades) % 1, Math.min(0.999, th * 0.6 + Math.random() * 0.4), Math.random(), tw], i * 4);
+        rnd.set([fan, Math.min(0.999, th * 0.6 + Math.random() * 0.4), Math.random(), tw], i * 4);
       }
     }
   } else for (let i = 0; i < count; i++) {
@@ -93,20 +110,22 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
   const mat = new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: {
-      ...U, ...height.uniforms, ...mask.uniforms, uCenter: { value: new V3() }, uHole: { value: new V3() }, uRadius: { value: radius }, uLean: { value: lean }, uInner: { value: inner }, uClump: { value: clump }, uPush: { value: push }, uFlowers: { value: flowers }, uLawn: { value: lawn }, uRootMatch: { value: rootMatch ? 1 : 0 }, uGust: { value: gust }, uSheenAmt: { value: sheen }, uTufted: { value: tufts ? 1 : 0 }, uBladeH: { value: bladeH }, uBladeW: { value: bladeW },
+      ...U, ...height.uniforms, ...mask.uniforms, ...lush?.uniforms, uCenter: { value: new V3() }, uHole: { value: new V3() }, uRadius: { value: radius }, uLean: { value: lean }, uInner: { value: inner }, uClump: { value: clump }, uPush: { value: push }, uFlowers: { value: flowers }, uLawn: { value: lawn }, uRootMatch: { value: rootMatch ? 1 : 0 }, uGust: { value: gust }, uSheenAmt: { value: sheen }, uTufted: { value: tufts ? 1 : 0 }, uBladeH: { value: bladeH }, uBladeW: { value: bladeW },
+      uHeightVar: { value: heightVar }, uSplay: { value: splay }, uCurve: { value: curve }, uAO: { value: ao }, uTipL: { value: tip }, uHueVar: { value: hueVar }, uFacing: { value: facing }, uBacklight: { value: backlight },
+      uCards: { value: cards }, uTuft: { value: cards > 0 ? tuftTexture() : null }, uTipNoise: { value: tipNoise },
       uBase: { value: new THREE.Color(colors[0]) }, uTip: { value: new THREE.Color(colors[1]) }, uSheen: { value: new THREE.Color(colors[2]) },
       uDryBase: { value: new THREE.Color((dry ?? colors)[0]) }, uDryTip: { value: new THREE.Color((dry ?? colors)[1]) }, uDrySheen: { value: new THREE.Color((dry ?? colors)[2]) },
     },
     vertexShader: /* glsl */`
-    uniform float uTime, uRadius, uBladeH, uBladeW, uLean, uInner, uClump, uPush, uFlowers, uLawn, uGust, uTufted; uniform vec3 uCenter, uHole, uFocus; uniform vec2 uWind;
-    attribute vec2 aOffset; attribute vec4 aRand;
-    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix;
+    uniform float uTime, uRadius, uBladeH, uBladeW, uLean, uInner, uClump, uPush, uFlowers, uLawn, uGust, uTufted, uHeightVar, uSplay, uCurve; uniform vec3 uCenter, uHole, uFocus, uLightDir; uniform vec2 uWind;
+    attribute vec2 aOffset; attribute vec4 aRand; attribute float aCross;
+    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix, vFace, vU, vTipN;
     ${GLSL_LIB}${NOISE}${height.glsl('terrainH')}${mask.glsl('grassMask')}${lush ? lush.glsl('grassLush') : 'float grassLush(vec2 p){ return 1.0; }\n'}
     void main(){
       float span = 2.0 * uRadius;
       vec2 wxz = aOffset + span * floor((uCenter.xz - aOffset) / span + 0.5);
       float d = length(wxz - uCenter.xz);
-      float h = uBladeH * (0.55 + 0.9 * aRand.y) * grassMask(wxz) * (1.0 - smoothstep(uRadius * 0.65, uRadius * 0.98, d));
+      float h = uBladeH * (1.0 + uHeightVar * (aRand.y - 0.5)) * grassMask(wxz) * (1.0 - smoothstep(uRadius * 0.65, uRadius * 0.98, d));
       if (uInner > 0.) h *= smoothstep(uInner * 0.85, uInner * 1.15, length(wxz - uHole.xz));
       float patchN = grassPatch(wxz); vHue = vnoise(wxz * 0.05 + 3.0);
       if (uClump > 0. && uTufted > 0.5) { // Voronoi clump cells 1.5-4 m: some full, some bare, feathered edges
@@ -126,12 +145,12 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
       float g = sin(dot(wxz, wd) * 0.16 - uTime * uGust + sin(dot(wxz, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5;
       g = g * g * g;
       float bend = ws * (0.2 + 0.85 * g) + sin(uTime * 4.0 + aRand.x * 30.0) * 0.06;
-      float y = position.y, ang = aRand.x * 6.2831;
+      float y = position.y, ang = aRand.x * 6.2831 + aCross; vU = uv.x; vTipN = smoothstep(0.35, 0.75, vnoise(wxz * 0.12 + 41.0));
       vec2 side = vec2(cos(ang), sin(ang));
       vec3 wp = vec3(wxz.x, terrainH(wxz), wxz.y);
       if (uLean > 0.) { // lying blades: lean away from a random heading, mostly downwind, curling at the tip
         vec2 ld = normalize(mix(vec2(cos(ang * 1.7), sin(ang * 1.7)), wd, 0.35));
-        side = vec2(-ld.y, ld.x);
+        side = vec2(-ld.y, ld.x); side = vec2(side.x * cos(aCross) - side.y * sin(aCross), side.x * sin(aCross) + side.y * cos(aCross));
         float th = uLean * (0.65 + 0.35 * aRand.w) * (0.45 + 0.55 * y) + bend * 0.35 * y;
         wp.xz += side * position.x * uBladeW * (0.7 + 0.6 * aRand.z);
         wp.xz += ld * h * y * sin(th);
@@ -141,6 +160,11 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
         wp.xz += (wd * bend + side.yx * (aRand.w - 0.5) * 0.5) * y * y * h;
         wp.y += y * h * (1.0 - 0.3 * bend * y);
       }
+      if (uSplay + uCurve > 0.) { // fan out of the tuft and arc over toward the tip, across the blade's flat side
+        float th = (uSplay + uCurve * y) * (0.6 + 0.8 * aRand.w);
+        wp.xz += vec2(-side.y, side.x) * h * y * sin(th) * 0.9; wp.y -= h * y * (1.0 - cos(th)) * 0.9;
+      }
+      vFace = dot(vec2(-side.y, side.x), normalize(uLightDir.xz + 1e-4));
       if (uPush > 0.) { // walk-through: blades lean out of the character's way and flatten a little
         vec2 away = wp.xz - uFocus.xz; float dd = length(away), k = (1.0 - smoothstep(0.3, uPush, dd)) * step(abs(uFocus.y - 1.2 - wp.y), 1.5);
         wp.xz += away / max(dd, 1e-3) * k * y * h * 0.9; wp.y -= k * y * h * 0.45;
@@ -151,21 +175,27 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
       gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
     }`,
     fragmentShader: /* glsl */`${FOG}${SHADOW}
-    uniform vec3 uBase, uTip, uSheen, uDryBase, uDryTip, uDrySheen, uShadeColor, uSunTint; uniform float uShade, uRootMatch, uSheenAmt;
+    uniform vec3 uBase, uTip, uSheen, uDryBase, uDryTip, uDrySheen, uShadeColor, uSunTint, uLightDir; uniform float uShade, uRootMatch, uSheenAmt, uAO, uTipL, uHueVar, uFacing, uBacklight, uCards, uTipNoise; uniform sampler2D uTuft;
     ${TOON}
-    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix;
+    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix, vFace, vU, vTipN;
     void main(){
+      if (uCards > 0.5) { // painted tuft: blades thin out in the mips, so the cut-off eases with distance to keep coverage
+        float cut = mix(0.5, 0.22, smoothstep(6.0, 30.0, distance(vWorld, cameraPosition)));
+        if (texture2D(uTuft, vec2(vU, vH)).r < cut) discard; }
       vec3 col;
-      vec3 hueT = mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), vHue); // patch-scale hue drift: warmer / cooler greens
-      if (uRootMatch > 0.5) { // root = the ground's own colour at this spot; tip 16% lighter, a touch yellower
+      vec3 hueT = mix(vec3(1.0), mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), vHue), uHueVar); // patch-scale hue drift: warmer / cooler greens
+      if (uRootMatch > 0.5) { // root = the ground's own colour at this spot; tip lighter (uTipL), a touch yellower
         vec3 root = mix(mix(uDryBase, uBase, vLush), mix(uDryTip, uTip, vLush), vRootMix) * hueT;
-        vec3 tip = root * vec3(1.17, 1.17, 1.0) + vec3(0.03, 0.025, -0.01);
+        vec3 tip = root * vec3(1.0 + uTipL, 1.0 + uTipL, 1.0) + vec3(0.03, 0.025, -0.01);
         col = mix(root, tip, smoothstep(0.2, 1.0, vH)) * (0.95 + 0.1 * vRand);
       } else {
         col = mix(mix(uDryBase, uBase, vLush), mix(uDryTip, uTip, vLush), smoothstep(0.0, 1.0, vH));
         col *= (0.88 + 0.24 * vRand) * hueT;
       }
+      col = mix(col, col * vec3(0.62, 0.78, 0.8), uTipNoise * vTipN * smoothstep(0.25, 1.0, vH)); // darker, cooler tip patches
+      col *= mix(1.0 - uAO, 1.0, smoothstep(0.0, 0.55, vH)) * (1.0 + uFacing * (abs(vFace) - 0.5));
       col = mix(col, mix(uDrySheen, uSheen, vLush), vGust * vH * uSheenAmt);
+      col += mix(uDrySheen, uSheen, vLush) * uBacklight * pow(max(dot(normalize(vWorld - cameraPosition), uLightDir), 0.0), 5.0) * vH * vH; // translucent tips against the sun
       if (vFlower > 0.5 && vH > 0.82) col = vRand > 0.5 ? vec3(0.97, 0.95, 0.88) : vec3(0.98, 0.84, 0.36);
       float lit = shadowAt(vWorld + vec3(0.0, 0.05, 0.0));
       col = toonShade(col, vec3(0.0, 1.0, 0.0), 1.0, lit, uShade * 0.8);
@@ -189,7 +219,7 @@ let leafTex = null;
 // Leaf-clump card, painted the Genshin way: a rounded clump outline built from many small pointed
 // leaves (almond shapes fanned outward), each lit on its upper-outer edge and darker toward the clump's
 // heart. Red = shading term the canopy shader reads; alpha = silhouette (scalloped leaf tips).
-function leafTexture() {
+export function leafTexture() {
   if (leafTex) return leafTex;
   const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
   const x = c.getContext('2d'), rnd = (() => { let s = 7; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
@@ -212,6 +242,30 @@ function leafTexture() {
   leafTex = new THREE.CanvasTexture(c);
   leafTex.generateMipmaps = true; leafTex.minFilter = THREE.LinearMipmapLinearFilter; leafTex.anisotropy = 4;
   return leafTex;
+}
+
+// Leaf-cluster card (the fluffy anime-tree look, after github.com/leoawen/fluffytree-threejs): a loose spray of
+// small pointed leaves with gaps between them, so a canopy built from many small cards gets a crisp, leafy fringe
+// instead of round puffs. Red = per-leaf shading term (lit tips, darker bases); alpha = silhouette.
+let clusterTex = null;
+export function clusterTexture() {
+  if (clusterTex) return clusterTex;
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d'), rnd = (() => { let s = 11; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+  const leaf = (px, py, ang, len, wid, v) => {
+    x.save(); x.translate(px, py); x.rotate(ang);
+    const g = x.createLinearGradient(0, 0, len, 0); g.addColorStop(0, `rgb(${v - 50},${v - 50},${v - 50})`); g.addColorStop(1, `rgb(${v + 25},${v + 25},${v + 25})`);
+    x.fillStyle = g; x.beginPath(); x.moveTo(0, 0); x.quadraticCurveTo(len * 0.45, -wid, len, 0); x.quadraticCurveTo(len * 0.45, wid, 0, 0); x.fill();
+    x.restore();
+  };
+  for (let i = 0; i < 26; i++) { // leaves fanned around the spray's centre, upper ones lighter
+    const a = rnd() * Math.PI * 2, d = S * (0.04 + 0.16 * rnd());
+    const px = S / 2 + Math.cos(a) * d, py = S / 2 + Math.sin(a) * d, up = Math.max(0, -Math.sin(a)) * 40;
+    leaf(px, py, a + (rnd() - 0.5) * 0.9, S * (0.2 + 0.1 * rnd()), S * (0.045 + 0.02 * rnd()), (165 + up + rnd() * 30) | 0);
+  }
+  clusterTex = new THREE.CanvasTexture(c);
+  clusterTex.generateMipmaps = true; clusterTex.minFilter = THREE.LinearMipmapLinearFilter; clusterTex.anisotropy = 4;
+  return clusterTex;
 }
 
 // Genshin/BotW-style canopy: camera-facing leaf cards scattered on cluster
@@ -262,15 +316,28 @@ export function fluffyTree(r, { trunkH = 5, R = 4, clusters = 6, leaf, trunk = [
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(UV, 2));
   geo.setAttribute('aRand', new THREE.Float32BufferAttribute(RA, 1));
   geo.setIndex(I);
-  const leaves = new THREE.Mesh(geo, new THREE.ShaderMaterial({
+  const leaves = new THREE.Mesh(geo, leafMaterial({ size: R * 0.26 * leafSize, leaf, baseY: trunkH - R * 0.3, topY: trunkH + R * 1.4, fadeFar }));
+  leaves.frustumCulled = false;
+  g.add(leaves);
+  return { group: g, leaves, trunkR: trunkH > 0 ? R * 0.14 : R * 0.6 };
+}
+
+// Camera-facing leaf cards (geometry: position = card centre, normal = shading normal, aCorner, uv, aRand).
+// size = card half-width (m). sway > 0 moves cards exactly like styleMat({ sway }) moves wood, so leaves stay on
+// their branches; 0 keeps the older canopy wobble.
+// aspect > 1 makes each card an ellipse wider than tall; spin < 1 keeps cards near level (1 = any rotation).
+// tex: 'puff' (round painted clumps) or 'cluster' (sprays of small leaves). ramp: 0 = three hard toon bands,
+// 1 = one smooth shadow -> mid -> lit gradient across the crown, darkened in cast shadow (fluffytree-threejs).
+export function leafMaterial({ size, leaf, baseY, topY, fadeFar = 0, sway = 0, aspect = 1, spin = 1, tex = 'puff', ramp = 0 }) {
+  return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     uniforms: {
-      ...U, uMap: { value: leafTexture() }, uLeaf: { value: R * 0.26 * leafSize },
+      ...U, uMap: { value: tex === 'cluster' ? clusterTexture() : leafTexture() }, uLeaf: { value: size }, uRamp: { value: ramp },
       uLeafShade: { value: new THREE.Color(leaf[0]) }, uLeafMid: { value: new THREE.Color(leaf[1]) }, uLeafLit: { value: new THREE.Color(leaf[2]) },
-      uBaseY: { value: trunkH - R * 0.3 }, uTopY: { value: trunkH + R * 1.4 }, uFadeFar: { value: fadeFar }, uLodFade: { value: new THREE.Vector3() }, uTint: { value: 1 },
+      uBaseY: { value: baseY }, uTopY: { value: topY }, uFadeFar: { value: fadeFar }, uLodFade: { value: new THREE.Vector3() }, uTint: { value: 1 }, uSway: { value: sway }, uAspect: { value: aspect }, uSpin: { value: spin },
     },
     vertexShader: /* glsl */`
-    uniform float uTime, uLeaf, uFadeFar; uniform vec3 uFocus; attribute vec2 aCorner; attribute float aRand;
+    uniform float uTime, uLeaf, uFadeFar, uSway, uAspect, uSpin; uniform vec3 uFocus; attribute vec2 aCorner; attribute float aRand;
     varying vec3 vWorld, vN, vOrigin; varying vec2 vUv; varying float vRand, vLY;
     void main(){
       vLY = position.y;
@@ -279,22 +346,24 @@ export function fluffyTree(r, { trunkH = 5, R = 4, clusters = 6, leaf, trunk = [
       M = modelMatrix * instanceMatrix;
       #endif
       vec4 wc = M * vec4(position, 1.0);
-      float k = max(wc.y - M[3].y, 0.) * 0.012;
-      wc.x += sin(uTime * 1.3 + M[3].x + wc.y * 0.2) * k; wc.z += cos(uTime * 1.0 + M[3].z) * k * 0.6;
+      if (uSway > 0.) { float k = uSway * max(wc.y - M[3].y, 0.) * 0.02; // kit.js VS
+        wc.x += sin(uTime * 1.4 + M[3].x * 0.3 + wc.y * 0.15) * k; wc.z += cos(uTime * 1.1 + M[3].z * 0.3) * k * 0.7; }
+      else { float k = max(wc.y - M[3].y, 0.) * 0.012;
+        wc.x += sin(uTime * 1.3 + M[3].x + wc.y * 0.2) * k; wc.z += cos(uTime * 1.0 + M[3].z) * k * 0.6; }
       vWorld = wc.xyz; vOrigin = M[3].xyz; vN = normalize(mat3(M) * normal); vUv = uv; vRand = aRand;
       vec4 mv = viewMatrix * wc;
-      float a = aRand * 6.2831 + sin(uTime * 2.0 + aRand * 20.0) * 0.08;
+      float a = (aRand - 0.5) * 6.2831 * uSpin + sin(uTime * 2.0 + aRand * 20.0) * 0.08;
       float fade = uFadeFar > 0. ? 1.0 - smoothstep(uFadeFar * 0.7, uFadeFar, -mv.z) : 1.0; // far canopies fall back to their fill spheres
       // whole cards shrink away near the lens and around the camera-to-character sightline (never a slab in view)
       vec3 ab = uFocus - cameraPosition; float t = dot(wc.xyz - cameraPosition, ab) / max(dot(ab, ab), 1e-4);
       fade *= smoothstep(1.2, 3.8, distance(wc.xyz, cameraPosition));
       if (t > 0.0 && t < 1.0) { float r = mix(4.2, 1.8, t); fade *= smoothstep(r * 0.55, r, distance(wc.xyz, cameraPosition + ab * t)); }
       fade *= max(smoothstep(2.2, 3.4, distance(wc.xz, uFocus.xz)), smoothstep(uFocus.y + 1.6, uFocus.y + 2.8, wc.y)); // head-room pocket
-      mv.xy += mat2(cos(a), -sin(a), sin(a), cos(a)) * aCorner * uLeaf * length(M[0].xyz) * fade * (0.8 + 0.4 * fract(aRand * 7.0));
+      mv.xy += mat2(cos(a), -sin(a), sin(a), cos(a)) * (aCorner * vec2(sqrt(uAspect), 1.0 / sqrt(uAspect))) * uLeaf * length(M[0].xyz) * fade * (0.8 + 0.4 * fract(aRand * 7.0));
       gl_Position = projectionMatrix * mv;
     }`,
     fragmentShader: /* glsl */`${FOG}${SHADOW}${CAMFADE}
-    uniform sampler2D uMap; uniform vec3 uLeafShade, uLeafMid, uLeafLit, uLightDir, uSunTint; uniform float uBaseY, uTopY, uTint;
+    uniform sampler2D uMap; uniform vec3 uLeafShade, uLeafMid, uLeafLit, uLightDir, uSunTint; uniform float uBaseY, uTopY, uTint, uRamp;
     varying vec3 vWorld, vN, vOrigin; varying vec2 vUv; varying float vRand, vLY;
     void main(){
       vec4 tx = texture2D(uMap, vUv); if (tx.a < 0.5) discard;
@@ -304,16 +373,20 @@ export function fluffyTree(r, { trunkH = 5, R = 4, clusters = 6, leaf, trunk = [
       float l = (dot(n, uLightDir) * 0.5 + 0.5) * mix(0.72, 1.0, sh) + (vRand - 0.5) * 0.16 + (tx.r - 0.7) * 0.3;
       vec3 col = mix(uLeafShade, uLeafMid, smoothstep(0.2, 0.34, l));
       col = mix(col, uLeafLit * uSunTint, smoothstep(0.52, 0.64, l));
+      if (uRamp > 0.) {
+        float d = dot(n, uLightDir) + (tx.r - 0.7) * 0.55 + (vRand - 0.5) * 0.14;
+        vec3 soft = mix(uLeafShade, uLeafMid, smoothstep(-0.75, 0.3, d));
+        soft = mix(soft, uLeafLit * uSunTint, smoothstep(0.2, 1.0, d));
+        soft = mix(soft * mix(vec3(0.62, 0.7, 0.86), vec3(1.0), 0.25), soft, sh); // cast shadow: darker and cooler
+        col = mix(col, soft, uRamp);
+      }
       col *= mix(0.82, 1.04, clamp((vLY - uBaseY) / (uTopY - uBaseY), 0., 1.));
       float th = fract(sin(dot(vOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453); // each tree its own hue
       col *= mix(vec3(1.0), mix(vec3(1.06, 1.03, 0.86), vec3(0.88, 0.98, 1.05), th) * (0.92 + 0.14 * fract(th * 7.3)), uTint);
       col += uLeafLit * 0.5 * pow(max(dot(normalize(vWorld - cameraPosition), uLightDir), 0.0), 6.0) * sh; // backlit glow
       gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
     }`,
-  }));
-  leaves.frustumCulled = false;
-  g.add(leaves);
-  return { group: g, leaves, trunkR: trunkH > 0 ? R * 0.14 : R * 0.6 };
+  });
 }
 
 // ---------------------------------------------------------------- birds
@@ -396,4 +469,29 @@ export function footprints(height, { max = 500, life = 60, color = '#6f8fd0', st
     mesh.instanceMatrix.needsUpdate = true; birth.needsUpdate = true;
   };
   return mesh;
+}
+
+// A tuft of ~12 tapered, curving blades fanned from the bottom edge (white on black, read from red).
+let tuftTex = null;
+export function tuftTexture() {
+  if (tuftTex) return tuftTex;
+  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
+  const x = c.getContext('2d'), rnd = (() => { let s = 5; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+  x.fillStyle = '#000'; x.fillRect(0, 0, S, S); x.fillStyle = '#fff';
+  for (let i = 0; i < 13; i++) {
+    const f = (i + rnd() * 0.6) / 13 - 0.5, rx = S * (0.5 + f * 0.62), h = S * (0.5 + 0.48 * rnd() * (1 - Math.abs(f) * 0.9)) - 4;
+    const w = S * (0.022 + 0.014 * rnd()), lean = f * S * 0.55 + (rnd() - 0.5) * S * 0.12, tx = Math.min(S - 3, Math.max(3, rx + lean)), ty = S - h;
+    x.beginPath(); x.moveTo(rx - w, S); // left edge up to the tip, right edge back down: a tapered, gently bowed blade
+    x.quadraticCurveTo(rx - w + lean * 0.25, S - h * 0.55, tx, ty);
+    x.quadraticCurveTo(rx + w + lean * 0.3, S - h * 0.5, rx + w, S); x.fill();
+  }
+  tuftTex = new THREE.CanvasTexture(c);
+  tuftTex.generateMipmaps = true; tuftTex.minFilter = THREE.LinearMipmapLinearFilter; tuftTex.wrapS = tuftTex.wrapT = THREE.ClampToEdgeWrapping;
+  return tuftTex;
+}
+
+// One layer ('near' | 'far') of a grass preset (foliage-presets.js) on a turf ({ height, mask, lush? }).
+export function grassLayer(G, turf, layer) {
+  const { spacing, blades, ...L } = G[layer];
+  return grass({ colors: G.lush, dry: G.dry, ...turf, ...G.shared, ...L, tufts: { spacing, blades } });
 }
