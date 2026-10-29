@@ -324,13 +324,23 @@ function matteFloorMat(pools, shadows) {
 
 const PostShader = {
   uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 0.03 }, uVignette: { value: 0.35 }, uPoster: { value: 0 },
-    uShoulder: { value: 0 }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3() }, uSat: { value: 1 } },
+    uShoulder: { value: 0 }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3() }, uSat: { value: 1 }, uSpeed: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
-  uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVignette, uPoster, uShoulder, uSat; uniform vec3 uLift, uGain; varying vec2 vUv;
+  uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVignette, uPoster, uShoulder, uSat, uSpeed; uniform vec3 uLift, uGain; varying vec2 vUv;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main(){
     vec3 c = texture2D(tDiffuse, vUv).rgb;
+    if (uSpeed > 0.001) { // speed blur: the edges streak in toward the middle, the centre stays sharp (whatever was
+      vec2 d = vUv - 0.5;   // already added to c, like bloom, is kept: only the scene's own detail is smeared)
+      float m = uSpeed * smoothstep(0.12, 0.55, length(d));
+      if (m > 0.002) {
+        vec3 base = texture2D(tDiffuse, vUv).rgb, sum = vec3(0.);
+        float j = hash(gl_FragCoord.xy); // per-pixel jitter: one smooth smear instead of stepped copies
+        for (int i = 1; i <= 8; i++) sum += texture2D(tDiffuse, vUv - d * ((float(i) - j) * 0.016 * m)).rgb;
+        c += (sum / 8.0 - base) * min(1.0, m * 1.4);
+      }
+    }
     if (uShoulder > 0.5) { // highlight-only shoulder: palette colours below 0.8 stay exact, the sun/lamps roll off
       c = mix(c, 0.8 + 0.2 * (1.0 - exp(-(c - 0.8) / 0.2)), step(0.8, c));
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));                // tiny 3-way grade: cool lift, warm gain, mid saturation
@@ -1281,7 +1291,7 @@ export function createApp(cfg) {
       if (top !== null) { mv.ledgeY = top; pos.y = top - HANG; vel.set(0, 0, 0); vy = 0; mv.wallN.copy(mv.contactN); setMode('hang'); fling = false; }
     }
   };
-  const prePos = new V3(), fxState = {}; let aimPrev = null;
+  const prePos = new V3(), fxState = {}; let aimPrev = null, speedBlur = 0;
   if (avatar) { // start on foot, the bike parked beside you, kickstand down
     avatar.attach(pos, facing); avatar.whistle(true);
     window.triton.player = { mount: avatar.mount, dismount: avatar.dismount, whistle: avatar.whistle, hood: avatar.hood, avatar,
@@ -1394,6 +1404,9 @@ export function createApp(cfg) {
     }
     if (window.triton.freeCam) { const f = window.triton.freeCam; camera.position.set(...f.pos); camera.lookAt(...f.at); } // debug aerial
 
+    // speed blur (PostShader uSpeed): fades in from 15 m/s, full by 30 (swings, launches, long falls)
+    const fast = riding ? avatar.speed : Math.hypot(vel.x, vel.z, vy);
+    speedBlur = damp(speedBlur, Math.min(1, Math.max(0, (fast - 15) / 15)) ** 1.5, 5, dt); post.uniforms.uSpeed.value = speedBlur < 0.003 ? 0 : speedBlur;
     const flySpeed = hook || fling || mv.mode === 'launch' || mv.mode === 'glide' || mv.mode === 'wall' ? Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.z, vy) - 8) / 22)) : 0; // swinging fast: wider lens
     fov = damp(fov, flySpeed * 14 + (firstPerson ? 72 + (sprint ? 6 : 0) + 8 * rideV : R.fov * (aiming ? 0.8 : 1) + (sprint ? R.fov * 0.12 : 0) + R.fov * rideK * (0.02 + 0.13 * rideV)), 6, dt);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
