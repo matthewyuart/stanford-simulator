@@ -859,7 +859,7 @@ export function createApp(cfg) {
       const s = `pos ${pos.x.toFixed(1)}, ${pos.y.toFixed(2)}, ${pos.z.toFixed(1)}  ground ${heightAt(pos.x, pos.z).toFixed(2)}  yaw ${yaw.toFixed(2)}`;
       navigator.clipboard?.writeText(s).catch(() => {}); console.log('[triton]', s);
       const t = document.createElement('div'); t.textContent = 'copied: ' + s;
-      t.style.cssText = 'position:fixed;left:50%;top:48px;transform:translateX(-50%);z-index:5;font:500 12px/1 system-ui,sans-serif;color:#fff;background:rgba(20,24,40,.6);padding:7px 11px;border-radius:6px;pointer-events:none';
+      t.style.cssText = 'position:fixed;left:50%;top:48px;transform:translateX(-50%);z-index:5;font:12px/1 "Inter",system-ui,sans-serif;color:#fff;background:rgba(20,24,40,.6);padding:7px 11px;border-radius:6px;pointer-events:none';
       document.body.append(t); setTimeout(() => t.remove(), 2500);
     }
   });
@@ -998,13 +998,17 @@ export function createApp(cfg) {
   let facing = avatar ? yaw + Math.PI : Math.PI, walkT = 0, lean = 0, vy = 0, air = false;
   const JUMP_V = 6.8, GRAVITY = 22; // ~1.05 m apex, ~0.62 s in the air: a snappy, game-feel hop
   const eye = new V3();
-  // ---- web-swing (after Insomniac's Spider-Man; fun mode): hold to shoot a web ahead of you. Webs stick only to real
-  // things: rays against the drawn buildings (world.raycast) fanned around the way you're heading, or the top of a tree
-  // in that cone (world.treeTops) with a clear line to it. A high point swings you (the rope only pulls, a push carries
-  // you along your heading, and at the top of the forward arc you let go; hold on to chain the next web). A point
-  // that isn't high enough to swing under zips you straight at it instead. Shift reels in; Jump lets go with a jump.
+  // ---- web-swing (after Insomniac's Spider-Man; fun mode): hold to shoot a web at what's inside the aim zone (the
+  // [ ] brackets mid-screen). Webs stick only to real things: the drawn buildings (world.raycast) or the top of a tree
+  // (world.treeTops), with a clear line from the hand. A high point swings you (the rope only pulls, a push carries
+  // you along your heading, and you don't swing back past the top of the arc). A point
+  // that isn't high enough to swing under is a web-zip: arms shoot out, the web connects, one hard yank launches you
+  // at the point and the web lets go, so you fly there rather than being reeled in. One web per second (WEB_CD). A
+  // swing lasts until you let go of the key or jump, and the next web needs a fresh press; held zips chain on the
+  // beat. Shift reels in; Jump lets go with a jump.
   // A released web stays where it was and fades out.
-  const SWING = { range: 62, maxSpeed: 38, reel: 1.2, reelFast: 9, clear: 1.4, kick: 4, push: 10, releaseUp: 3.5, jumpUp: 7, zip: 30 };
+  const WEB_CD = 1.0; // s between webs (swing or zip)
+  const SWING = { range: 62, maxSpeed: 38, reel: 1.2, reelFast: 9, clear: 1.4, kick: 4, push: 10, releaseUp: 3.5, jumpUp: 7, zipShoot: 0.16, zipSpeed: 40 };
   let hook = null, ropeL = 0, ropeMax = 0, fling = false, ropeShow = 0, ghostFade = 0;
   const hookAt = new V3(), hand = new V3(), rd = new V3(), _up = new V3(0, 1, 0), camF = new V3(), aim = new V3(), wishDir = new V3();
   const rayO = new V3(), rayD = new V3();
@@ -1017,37 +1021,48 @@ export function createApp(cfg) {
   const mv = { mode: 'ground', t: 0, jumps: 0, charge: 0, flip: 0, super: 0, land: 0, vert: false, webCD: 0, wallCD: 0, ledgeCD: 0, hand: 1,
     contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
   const setMode = m => { if (mv.mode !== m) { mv.mode = m; mv.t = 0; } };
-  const findAnchor = () => {
-    if (!world.raycast) return false;
-    camera.getWorldDirection(camF); camF.y = 0; camF.normalize();
-    if (wishDir.lengthSq() > 0.5) aim.copy(wishDir); // steering: the way you're heading; standing still: where you look
-    else if (mv.mode !== 'ground' && Math.hypot(vel.x, vel.z) > 4) aim.set(vel.x, 0, vel.z).normalize();
-    else aim.copy(camF);
-    const hx = pos.x, hy = pos.y + 1.6, hz = pos.z, base = Math.atan2(aim.x, aim.z);
-    let best = -1e9, bx = 0, by = 0, bz = 0, bZip = false;
-    const consider = (x, y, z, d, dyaw, tree) => {
+  // Web targets come only from the aim zone (the [ ] brackets mid-screen): rays from the camera through a grid over
+  // the zone find the drawn buildings behind it, then a line from the hand confirms each point is really reachable
+  // (the anchor is wherever that line first touches); tree tops count when they project inside the zone.
+  const _ndc = new V3(), _proj = new V3(), cand = { x: 0, y: 0, z: 0, zip: false, sx: 0, sy: 0 };
+  const pickAnchor = () => {
+    if (!world.raycast) return null;
+    const Z = fun.zoneNDC(), hx = pos.x, hy = pos.y + 1.6, hz = pos.z;
+    let best = -1e9;
+    const consider = (x, y, z, d, u, v, tree) => { // u, v: where it sits in the zone (-1..1)
       const dh = Math.hypot(x - hx, z - hz), el = Math.atan2(y - hy, dh);
-      if (d < 6 || dh < 3) return;
+      if (d < 6 || d > SWING.range || dh < 3) return;
       const swing = el > 0.22 && y - heightAt(x, z) - SWING.clear - 1.6 >= 5; // high enough to swing under; else zip to it
-      const sc = -Math.abs(dyaw) * 2.2 - Math.abs(d - 26) / 28 + Math.min(y - hy, 40) * 0.012 + (tree ? 0.05 : 0)
-        + (swing ? -Math.abs(el - 0.8) * 1.1 : -0.7 - Math.abs(el - 0.15) * 0.6 - Math.max(0, d - 35) / 20);
-      if (sc > best) { best = sc; bx = x; by = y; bz = z; bZip = !swing; }
+      const sc = -Math.abs(u) * 1.4 - Math.abs(d - 26) / 28 + Math.min(y - hy, 40) * 0.012 + (tree ? 0.05 : 0)
+        + (swing ? -Math.abs(el - 0.8) * 1.1 : -0.7 - Math.abs(v) * 0.4 - Math.max(0, d - 35) / 20);
+      if (sc > best) { best = sc; cand.x = x; cand.y = y; cand.z = z; cand.zip = !swing; cand.u = u; cand.v = v; }
     };
-    for (const dyaw of [0, 0.17, -0.17, 0.34, -0.34]) for (const el of [0.8, 0.62, 1.0, 0.45, 1.2, 0.28, 0.12, -0.05]) {
-      const a = base + dyaw, ce = Math.cos(el);
-      rayD.set(Math.sin(a) * ce, Math.sin(el), Math.cos(a) * ce); rayO.set(hx, hy, hz);
-      const h = world.raycast(rayO, rayD, SWING.range); if (h) consider(h.x, h.y, h.z, h.d, dyaw, false);
+    const inZone = (x, y, z) => { _proj.set(x, y, z).project(camera); return _proj.z < 1 && Math.abs(_proj.x) <= Z.x && Math.abs(_proj.y) <= Z.y ? _proj : null; };
+    for (let gu = -3; gu <= 3; gu++) for (let gv = -2; gv <= 2; gv++) {
+      const u = gu / 3, v = gv / 2;
+      _ndc.set(u * Z.x, v * Z.y, 0.5).unproject(camera); rayD.subVectors(_ndc, camera.position).normalize();
+      const h = world.raycast(camera.position, rayD, SWING.range + 25); if (!h) continue;
+      rayO.set(hx, hy, hz); rayD.set(h.x - hx, h.y - hy, h.z - hz); const L = rayD.length(); if (L > SWING.range + 2) continue;
+      const g = world.raycast(rayO, rayD.divideScalar(L), L + 0.5); if (!g) continue; // nothing solid along the hand's line
+      const p = inZone(g.x, g.y, g.z); if (p) consider(g.x, g.y, g.z, g.d, p.x / Z.x, p.y / Z.y, false);
     }
     for (const [x, y, z] of world.treeTops?.(hx, hz, SWING.range) ?? []) {
-      const dx = x - hx, dy = y - hy, dz = z - hz, d = Math.hypot(dx, dy, dz); if (d > SWING.range) continue;
-      const dyaw = Math.atan2(Math.sin(Math.atan2(dx, dz) - base), Math.cos(Math.atan2(dx, dz) - base)); if (Math.abs(dyaw) > 0.5) continue;
+      const p = inZone(x, y, z); if (!p) continue;
+      const u = p.x / Z.x, v = p.y / Z.y, dx = x - hx, dy = y - hy, dz = z - hz, d = Math.hypot(dx, dy, dz);
       rayO.set(hx, hy, hz); rayD.set(dx / d, dy / d, dz / d); const h = world.raycast(rayO, rayD, d); if (h && h.d < d - 1) continue; // a building in the way
-      consider(x, y, z, d, dyaw, true);
+      consider(x, y, z, d, u, v, true);
     }
-    if (best === -1e9) { window.triton.lastWeb = 'nothing ahead to stick to'; return false; }
-    hookAt.set(bx, by, bz); ropeL = hookAt.distanceTo(rd.set(hx, hy, hz));
-    hook = hookAt; ropeShow = 0; fling = false; mv.hand = -mv.hand; mv.rising = false; ghostFade = Math.min(ghostFade, 0.6);
-    if (bZip) { setMode('zip'); window.triton.lastWeb = 'zip'; return true; }
+    return best === -1e9 ? null : cand;
+  };
+  const findAnchor = () => {
+    const c = pickAnchor();
+    if (!c) { window.triton.lastWeb = 'nothing in the zone to stick to'; return false; }
+    camera.getWorldDirection(camF); camF.y = 0; camF.normalize();
+    aim.set(c.x - pos.x, 0, c.z - pos.z); if (aim.lengthSq() < 1e-4) aim.copy(camF); aim.normalize(); // the swing carries you toward what you shot
+    hookAt.set(c.x, c.y, c.z); ropeL = hookAt.distanceTo(rd.set(pos.x, pos.y + 1.6, pos.z));
+    hook = hookAt; ropeShow = 0; fling = false; mv.hand = -mv.hand; ghostFade = Math.min(ghostFade, 0.6);
+    mv.webCD = WEB_CD; // no spamming: the next web is a second away
+    if (c.zip) { setMode('zip'); window.triton.lastWeb = 'zip'; return true; }
     const floor = heightAt(hookAt.x, hookAt.z) + SWING.clear + 1.6; // lowest the hand may swing to
     ropeMax = Math.min(ropeL, hookAt.y - floor); // longer than that: zipped in fast
     window.triton.lastWeb = 'ok'; setMode('swing');
@@ -1057,12 +1072,13 @@ export function createApp(cfg) {
   };
   const dropWeb = () => { // the web stays where it hung and fades
     ghost.position.copy(rope.position); ghost.quaternion.copy(rope.quaternion); ghost.scale.copy(rope.scale); ghostFade = 1;
-    hook = null; mv.webCD = 0.22;
+    hook = null;
   };
   const releaseHook = (jump = false) => {
     if (!hook) return;
     const zip = mv.mode === 'zip'; dropWeb(); fling = true; setMode('air');
-    if (zip) { vy = Math.max(vy * 0.4, jump ? 9 : 6); vel.x *= 0.55; vel.z *= 0.55; return; } // pop up at the end of a zip: over the edge you were pulled to
+    if (!zip) mv.webLatch = true; // a swing is over: the next web needs a fresh press, not just the cooldown
+    if (zip) { if (jump) vy = Math.max(vy, JUMP_V); return; } // let go before the yank: just drop
     if (jump) vy = Math.max(vy, 0) + SWING.jumpUp; else if (vy > -2) vy += SWING.releaseUp; // let go on the upswing: launch
     vel.x *= 1.06; vel.z *= 1.06;
   };
@@ -1147,8 +1163,9 @@ export function createApp(cfg) {
     if (mv.mode === 'glide' && !has('glide')) setMode('air');
     // -- web
     const webWant = has('web') && (hookHeld || fun.down('web', keys));
-    if (webWant && !hook && mv.webCD <= 0) { if (!findAnchor()) mv.webCD = 0.1; }
-    else if (!webWant && hook) releaseHook();
+    if (!webWant) mv.webLatch = false; // the key came up: the next press can fire
+    if (webWant && !hook && !mv.webLatch && mv.webCD <= 0) { if (!findAnchor()) mv.webCD = 0.1; }
+    else if (!webWant && hook && mv.mode !== 'zip') releaseHook(); // a fired zip always gets its yank (a tap is enough)
     if (!has('web') && hook) releaseHook();
 
     // -- horizontal velocity
@@ -1162,11 +1179,16 @@ export function createApp(cfg) {
         vel.x -= -aim.z * side * k; vel.z -= aim.x * side * k;
       }
       const hs = Math.hypot(vel.x, vel.z); if (hs > SWING.maxSpeed) { vel.x *= SWING.maxSpeed / hs; vel.z *= SWING.maxSpeed / hs; }
-    } else if (md === 'zip') { // pulled straight at the point, fast, no gravity
-      rd.set(hook.x - pos.x, hook.y - pos.y - 1.0, hook.z - pos.z); const d = rd.length(); rd.divideScalar(d || 1);
-      const sp = Math.min(SWING.zip, 8 + mv.t * 60);
-      vel.x = rd.x * sp; vel.z = rd.z * sp; vy = rd.y * sp;
-      if (d < 1.3 || mv.t > 3) releaseHook(); // arrived (or something's in the way): pop up over the edge
+    } else if (md === 'zip') { // arms out while the web flies (you hang, braking), then the yank: a launch that lands you on the point
+      vel.x = damp(vel.x, 0, 6, dt); vel.z = damp(vel.z, 0, 6, dt); vy = damp(vy, 0, 8, dt);
+      if (mv.t >= SWING.zipShoot) {
+        rd.set(hook.x - pos.x, hook.y + 0.3 - pos.y, hook.z - pos.z); // aim the feet just over the point
+        const T = Math.min(1.6, Math.max(0.22, rd.length() / SWING.zipSpeed)); // ballistic: there in T seconds under normal gravity
+        vel.x = rd.x / T; vel.z = rd.z / T; vy = rd.y / T + 0.5 * GRAVITY * T;
+        mv.launchT = T; dropWeb(); fling = true; setMode('launch');
+      }
+    } else if (md === 'launch') { // flying at the point: momentum only
+      if (mv.t > mv.launchT + 0.45) setMode('air');
     } else if (md === 'glide') { // ~12 m/s along your heading, steered by the movement keys
       const hs = Math.hypot(vel.x, vel.z); let a = hs > 0.5 ? Math.atan2(vel.x, vel.z) : facing;
       if (moving) a = dampAngle(a, Math.atan2(wishDir.x, wishDir.z), 2.4, dt);
@@ -1200,10 +1222,10 @@ export function createApp(cfg) {
         const out = vel.x * rd.x + vy * rd.y + vel.z * rd.z;
         if (out > 0) { vel.x -= rd.x * out; vy -= rd.y * out; vel.z -= rd.z * out; }
       }
-      // at the top of the forward arc (under or past the anchor) let go, so a swing never carries you back
-      if (vy > 1) mv.rising = true;
-      const ahead = (pos.x - hook.x) * aim.x + (pos.z - hook.z) * aim.z;
-      if (mv.rising && vy <= 0.3 && mv.t > 0.35 && ahead > -0.35 * ropeL) releaseHook();
+      // the swing lasts until you let go (or jump); past the top of the forward arc it doesn't carry you back:
+      // speed against your heading bleeds off, so you settle under the anchor instead
+      const back = vel.x * aim.x + vel.z * aim.z;
+      if (back < 0) { const k = 1 - Math.exp(-4 * dt); vel.x -= aim.x * back * k; vel.z -= aim.z * back * k; }
     }
     // -- collision: swept, so no speed goes through a wall; hitting one drops the speed into it
     if (sweep(p0)) {
@@ -1211,7 +1233,7 @@ export function createApp(cfg) {
       if (l > 1e-5) {
         mv.contactN.set(cN.x / l, 0, cN.z / l); mv.contactT = 0;
         const vn = vel.x * mv.contactN.x + vel.z * mv.contactN.z; if (vn < 0) { vel.x -= mv.contactN.x * vn; vel.z -= mv.contactN.z * vn; }
-        if (mv.mode === 'zip' && mv.t > 0.1) releaseHook(); // zipped into a wall: let go there (a ledge grab or wall run can take over)
+        if (mv.mode === 'launch') setMode('air'); // launched into a wall: a ledge grab or wall run can take over
       }
     }
     if (!ground && vy > 0) { // heads hit ceilings and roofs from below
@@ -1223,7 +1245,6 @@ export function createApp(cfg) {
     if (!ground) {
       if (vy <= 0 && pos.y <= gy) {
         pos.y = gy;
-        if (hook && mv.mode === 'zip') dropWeb(); // zipped down onto something: you're there
         if (!hook) { mv.land = Math.max(mv.land, Math.min(1, -vy / 16)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
         else vy = 0; // on a web: skim it
       }
@@ -1244,7 +1265,7 @@ export function createApp(cfg) {
       if (top !== null) { mv.ledgeY = top; pos.y = top - HANG; vel.set(0, 0, 0); vy = 0; mv.wallN.copy(mv.contactN); setMode('hang'); fling = false; }
     }
   };
-  const prePos = new V3(), fxState = {};
+  const prePos = new V3(), fxState = {}; let aimPrev = null;
   if (avatar) { // start on foot, the bike parked beside you, kickstand down
     avatar.attach(pos, facing); avatar.whistle(true);
     window.triton.player = { mount: avatar.mount, dismount: avatar.dismount, whistle: avatar.whistle, hood: avatar.hood, avatar,
@@ -1288,6 +1309,8 @@ export function createApp(cfg) {
     const prevFacing = facing, md = mv.mode;
     if (riding) facing = avatar.yaw;
     else if (md === 'hang' || md === 'climb' || (md === 'wall' && mv.vert)) facing = dampAngle(facing, Math.atan2(-mv.wallN.x, -mv.wallN.z), 18, dt);
+    else if (md === 'launch') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), 14, dt);
+    else if (md === 'zip' && hook) facing = dampAngle(facing, Math.atan2(hook.x - pos.x, hook.z - pos.z), 16, dt);
     else if (md === 'swing') facing = dampAngle(facing, speed > 2 ? Math.atan2(vel.x, vel.z) : Math.atan2(aim.x, aim.z), 8, dt);
     else if (md === 'wall' || md === 'glide') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), md === 'wall' ? 20 : 6, dt);
     else if (aiming || firstPerson) facing = dampAngle(facing, yaw + Math.PI, firstPerson ? 30 : 18, dt); // first person: the body faces where you look
@@ -1306,7 +1329,7 @@ export function createApp(cfg) {
     // after the world's own collision (walls, trunks): the bike follows pos, bounces off hard hits; pose both
     if (avatar) { // what the body should be doing (player.js poses it)
       const fx = fxState; fx.mode = mv.mode; fx.t = mv.t; fx.charge = mv.charge; fx.flip = mv.flip; fx.super = mv.super; fx.land = mv.land;
-      fx.vert = mv.vert; fx.hook = hook; fx.hand = mv.hand; fx.ledgeY = mv.ledgeY; fx.climb = mv.climb; fx.shimmy = mv.shimmy;
+      fx.vert = mv.vert; fx.hook = hook; fx.hand = mv.hand; fx.ledgeY = mv.ledgeY; fx.climb = mv.climb; fx.shimmy = mv.shimmy; fx.launch = mv.mode === 'launch' ? Math.min(1, mv.t / (mv.launchT || 1)) : 0;
       fx.wallSide = mv.mode === 'wall' && !mv.vert ? -Math.sign(mv.wallN.x * Math.cos(facing) - mv.wallN.z * Math.sin(facing)) || 1 : 0;
       avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx });
     }
@@ -1353,10 +1376,18 @@ export function createApp(cfg) {
     }
     if (window.triton.freeCam) { const f = window.triton.freeCam; camera.position.set(...f.pos); camera.lookAt(...f.at); } // debug aerial
 
-    const flySpeed = hook || fling || mv.mode === 'glide' || mv.mode === 'wall' ? Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.z, vy) - 8) / 22)) : 0; // swinging fast: wider lens
+    const flySpeed = hook || fling || mv.mode === 'launch' || mv.mode === 'glide' || mv.mode === 'wall' ? Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.z, vy) - 8) / 22)) : 0; // swinging fast: wider lens
     fov = damp(fov, flySpeed * 14 + (firstPerson ? 72 + (sprint ? 6 : 0) + 8 * rideV : R.fov * (aiming ? 0.8 : 1) + (sprint ? R.fov * 0.12 : 0) + R.fov * rideK * (0.02 + 0.13 * rideV)), 6, dt);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
     reticle?.classList.toggle('on', aiming || firstPerson);
+    if (fun) { // web aim zone: shown while web swing is on; the marker shows where a web goes (or is)
+      const show = fun.has('web') && !riding && !window.triton.freeCam;
+      if (show && !hook && (frames % 4 === 0 || bench)) { const c = pickAnchor(); aimPrev = c ? { x: c.x, y: c.y, z: c.z, zip: c.zip } : null; }
+      const tgt = hook ? { x: hook.x, y: hook.y, z: hook.z, zip: mv.mode === 'zip' } : show ? aimPrev : null;
+      let px = null;
+      if (tgt) { _proj.set(tgt.x, tgt.y, tgt.z).project(camera); if (_proj.z < 1) px = { x: (_proj.x + 1) / 2 * innerWidth, y: (1 - _proj.y) / 2 * innerHeight, zip: tgt.zip }; }
+      fun.aimHUD(show, px, !hook && mv.webCD > 0);
+    }
 
     for (const b of world.billboards) b.rotation.y = Math.atan2(camera.position.x - b.position.x, camera.position.z - b.position.z);
     post.uniforms.uTime.value = t;

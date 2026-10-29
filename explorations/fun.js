@@ -39,7 +39,7 @@ const CSS = `
 .fun-gear.on i { display: block; }
 .fun-panel { position: fixed; top: 60px; right: 12px; z-index: 6; width: min(360px, calc(100vw - 24px)); max-height: calc(100vh - 80px); overflow: auto;
   padding: 16px 18px 14px; color: var(--ink, #fff); background: rgba(14,18,70,.62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255,255,255,.14); font-family: 'Cormorant Garamond', Georgia, serif; transform-origin: top right;
+  border: 1px solid rgba(255,255,255,.14); font-family: 'Inter', system-ui, sans-serif; transform-origin: top right;
   transition: opacity .18s, transform .18s; }
 .fun-panel.hidden { opacity: 0; transform: scale(.96); pointer-events: none; }
 .fun-panel h2 { margin: 0 0 12px; font-size: 12px; font-weight: 500; letter-spacing: .32em; text-transform: uppercase; color: var(--dim, #ccc); }
@@ -55,7 +55,7 @@ const CSS = `
 .fun-row .fun-sw { width: 32px; height: 18px; } .fun-row .fun-sw::after { width: 12px; height: 12px; } .fun-row .fun-sw.on::after { transform: translateX(14px); }
 .fun-off .fun-row, .fun-off .fun-keys { opacity: .45; }
 .fun-keys { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; font-size: 15px; }
-.fun-key { min-width: 86px; padding: 4px 10px; font: 500 12px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .04em; color: #fff; text-align: center;
+.fun-key { min-width: 86px; padding: 4px 10px; font: 12px/1.2 'Inter', system-ui, sans-serif; letter-spacing: .06em; color: #fff; text-align: center;
   background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.3); border-radius: 3px; cursor: pointer; }
 .fun-key:hover { background: rgba(255,90,42,.3); }
 .fun-key.wait { background: #c2361f; border-color: #ffb199; animation: funPulse .8s infinite alternate; }
@@ -67,6 +67,16 @@ const CSS = `
   background: none; border: 1px solid rgba(255,255,255,.35); cursor: pointer; }
 .fun-foot button:hover { background: rgba(255,90,42,.35); }
 .fps { top: 58px !important; }
+/* web aim zone: [ ] in the middle of the screen; webs only fly to what's inside it */
+.fun-zone { position: fixed; left: 50%; top: 50%; z-index: 2; pointer-events: none; transform: translate(-50%, -50%); opacity: 0; transition: opacity .2s; }
+.fun-zone.on { opacity: .55; } .fun-zone.armed { opacity: .95; } .fun-zone.cool { opacity: .3; }
+.fun-zone i { position: absolute; top: 0; bottom: 0; width: 18px; border: 2px solid #fff; filter: drop-shadow(0 1px 2px rgba(20,20,60,.5)); transition: transform .15s; }
+.fun-zone i:first-child { left: 0; border-right: 0; } .fun-zone i:nth-child(2) { right: 0; border-left: 0; }
+.fun-zone.armed i:first-child { transform: translateX(6px); } .fun-zone.armed i:nth-child(2) { transform: translateX(-6px); }
+.fun-zone b { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fff; opacity: .8; }
+.fun-mark { position: fixed; z-index: 2; width: 16px; height: 16px; margin: -8px 0 0 -8px; pointer-events: none; border: 2px solid #fff; transform: rotate(45deg) scale(.6);
+  opacity: 0; transition: opacity .12s, transform .12s; filter: drop-shadow(0 1px 2px rgba(20,20,60,.6)); }
+.fun-mark.on { opacity: 1; transform: rotate(45deg) scale(1); } .fun-mark.zip { border-radius: 50%; transform: scale(1); }
 `;
 
 export function funSettings() {
@@ -140,7 +150,22 @@ export function funSettings() {
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && isOpen) open(false); });
   render();
 
+  // the web aim zone (fractions of the screen) and the marker on the point a web would take right now
+  const ZONE = { w: 0.34, h: 0.3 };
+  const zone = document.createElement('div'); zone.className = 'fun-zone'; zone.innerHTML = '<i></i><i></i><b></b>';
+  const mark = document.createElement('div'); mark.className = 'fun-mark';
+  document.body.append(zone, mark);
+  const sizeZone = () => { zone.style.width = `${Math.max(180, innerWidth * ZONE.w)}px`; zone.style.height = `${Math.max(140, innerHeight * ZONE.h)}px`; };
+  sizeZone(); addEventListener('resize', sizeZone);
+
   return {
+    // zone half-extents in NDC (the drawn brackets, which have a minimum pixel size)
+    zoneNDC() { const r = zone.getBoundingClientRect(); return { x: r.width / innerWidth, y: r.height / innerHeight }; },
+    aimHUD(show, target, cooling = false) { // target: { x, y } in pixels (+ zip), or null; cooling: the next web isn't ready
+      zone.classList.toggle('on', show); zone.classList.toggle('armed', show && !!target && !cooling); zone.classList.toggle('cool', show && cooling);
+      mark.classList.toggle('on', show && !!target); mark.classList.toggle('zip', !!target?.zip);
+      if (show && target) { mark.style.left = `${target.x}px`; mark.style.top = `${target.y}px`; }
+    },
     get on() { return S.on; },
     set on(v) { S.on = !!v; save(); render(); },
     get isOpen() { return isOpen; },

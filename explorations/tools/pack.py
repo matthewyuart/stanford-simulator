@@ -57,7 +57,7 @@ def main():
             if b: open(dst + '.br', 'wb').write(b)
         rows.append((f, len(raw), len(z) if z else len(raw), len(b) if b else (len(z) if z else len(raw))))
     stanford = [r for r in rows if r[0] in ('stanford.html', 'stanford.js', 'kit.js', 'nature.js', 'trees.js', 'foliage-presets.js', 'loader.js', 'sky.js', 'player.js', 'minimap.js',
-                                           'landmarks-quad.js', 'landmarks-campus.js', 'hud.css') or r[0].startswith(('vendor/', 'data/pack/'))]
+                                           'landmarks-quad.js', 'landmarks-campus.js', 'hud.css', 'fun.js', 'fonts.css') or r[0].startswith(('vendor/', 'data/pack/'))]
     tot = lambda rs, i: sum(r[i] for r in rs) / 1e6
     print(f'{len(rows)} files -> {os.path.relpath(OUT, ROOT)}/')
     print(f'stanford page: raw {tot(stanford, 1):.2f} MB, gzip {tot(stanford, 2):.2f} MB, brotli {tot(stanford, 3):.2f} MB (data/pack is gzip in both)')

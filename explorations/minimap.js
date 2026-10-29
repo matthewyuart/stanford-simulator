@@ -103,7 +103,7 @@ export function minimap(stanford, triton) {
     }
     // north marker riding the rim
     const nr = W / 2 - 9, na = rot - Math.PI / 2;
-    ctx.font = '600 11px "Cormorant Garamond", Georgia, serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = '11px "Inter", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(14,18,70,.5)'; ctx.beginPath(); ctx.arc(Math.cos(na) * nr, Math.sin(na) * nr, 7, 0, 7); ctx.fill();
     ctx.fillStyle = '#f6eef2'; ctx.fillText('N', Math.cos(na) * nr, Math.sin(na) * nr + 0.5);
     // view cone + arrow

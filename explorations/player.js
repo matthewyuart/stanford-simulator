@@ -388,7 +388,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
 
   // HUD hint ("E  ride" / "B  call bike")
   const hint = document.createElement('div');
-  hint.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:2;pointer-events:none;font:500 13px/1 "Cormorant Garamond",Georgia,serif;letter-spacing:.28em;text-transform:uppercase;color:rgba(255,255,255,.9);text-shadow:0 1px 3px rgba(20,20,60,.55);transition:opacity .2s;opacity:0';
+  hint.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:2;pointer-events:none;font:13px/1 "Inter",system-ui,sans-serif;letter-spacing:.28em;text-transform:uppercase;color:rgba(255,255,255,.9);text-shadow:0 1px 3px rgba(20,20,60,.55);transition:opacity .2s;opacity:0';
   document.body.append(hint);
   let hintText = '';
   const setHint = s => { if (s !== hintText) { hintText = s; if (s) hint.innerHTML = s; hint.style.opacity = s ? '1' : '0'; } };
@@ -596,8 +596,11 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
       let pivotH = 1.0;
       if (mode === 'foot') {
         _tq.identity(); // world-space tilt: hang off the web (the body lines up with the rope)
-        if ((fm === 'swing' || fm === 'zip') && F.hook) { tmp.set(F.hook.x - pos.x, F.hook.y - pos.y - 1.45, F.hook.z - pos.z).normalize(); _tq.setFromUnitVectors(_y.set(0, 1, 0), tmp2.set(0, 1, 0).lerp(tmp, fm === 'zip' ? 0.95 : 0.7).normalize()); pivotH = fm === 'zip' ? 1.0 : 1.45; } // zip: laid out flat along the line, superman-style
-        tiltQ.slerp(_tq, 1 - Math.exp(-10 * dt));
+        if ((fm === 'swing' || fm === 'zip') && F.hook) { tmp.set(F.hook.x - pos.x, F.hook.y - pos.y - 1.45, F.hook.z - pos.z).normalize(); _tq.setFromUnitVectors(_y.set(0, 1, 0), tmp2.set(0, 1, 0).lerp(tmp, fm === 'zip' ? 0.15 : 0.7).normalize()); pivotH = fm === 'zip' ? 1.1 : 1.45; }
+        else if (fm === 'launch') { // diving along the flight, coming upright to land
+          tmp.set(vel.x, s.vy ?? 0, vel.z).normalize(); _tq.setFromUnitVectors(_y.set(0, 1, 0), tmp2.set(0, 1, 0).lerp(tmp, 0.6 * (1 - smooth(0.7, 1, F.launch ?? 0))).normalize());
+        }
+        tiltQ.slerp(_tq, 1 - Math.exp(-(fm === 'launch' ? 16 : 10) * dt));
         // body-local: roll the feet onto the wall, pitch into the glide
         const roll = fm === 'wall' && !F.vert ? (F.wallSide ?? 0) * 0.62 : 0, pitch = fm === 'glide' ? 0.14 : fm === 'wall' && F.vert ? -0.12 : 0;
         localQ.slerp(_qa.setFromEuler(_E.set(pitch, 0, roll)), 1 - Math.exp(-12 * dt));
@@ -631,7 +634,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
         poseFoot(target, { fm, F, ph: phase, sp, t, vy: s.vy ?? 0, rope: ropeL, ledge: (F.ledgeY ?? 0) - pos.y });
         standW = Math.max(0, standW - dt / 0.3);
         if (standW > 0) blendPose(target, target, stand, smooth(0, 1, standW));
-        const rate = F.flip > 0 ? 30 : modeT < 0.25 ? 11 : 24;
+        const rate = F.flip > 0 || fm === 'zip' || fm === 'launch' ? 30 : modeT < 0.25 ? 11 : 24; // the web-zip snaps
         blendPose(out, out, target, 1 - Math.exp(-rate * dt));
       } else if (m < 0.45) {
         blendPose(out, loco, stand, smooth(0, 1, m / 0.45));
@@ -793,6 +796,42 @@ function poseSwing(P, rope, k, vy, t) {
   return P;
 }
 
+// Web-zip, part 1: both arms shot straight out along the web while it flies, knees up, braced for the yank.
+function poseZipShoot(P, rope, t) {
+  P.hp.set(0, HIPS_Y, 0);
+  qe(P.q[HIPS], 0.05, 0, 0); qe(P.q[SPN], -0.05, 0, 0); qe(P.q[CHS], -0.12, 0, 0); qe(P.q[NECK], -0.1, 0, 0); qe(P.q[HEAD], -0.2, 0, 0);
+  for (let j = 0; j < 2; j++) {
+    const sg = j ? -1 : 1;
+    qe(P.q[th(j)], -0.55 - 0.15 * j, 0, sg * 0.1); qe(P.q[sh(j)], 0.9 + 0.2 * j, 0, 0); qe(P.q[ft(j)], 0.3, 0, 0);
+    qe(P.q[hand(j)], 0.1, 0, 0);
+    shoulderOf(P, j, _sh); armIK(P, j, (j ? _tg2 : _tg).copy(_sh).addScaledVector(rope, 0.7).add(_off.set(sg * 0.03, 0, 0)), j ? POLE_EL_R : POLE_EL_L);
+  }
+  return P;
+}
+
+// Web-zip, part 2 (the launch): a sharp yank of both arms down and back, then flying at the point in the dynamic
+// leap after the reference sheet: one knee tucked high, the other leg trailing long, arms flung wide, chest open;
+// the legs come through to land at the end. k: 0 launched .. 1 at the point. w: the web hand's side leads.
+function poseLaunch(P, k, w, t) {
+  const yank = 1 - smooth(0.0, 0.22, k), land = smooth(0.78, 1, k), fly = 1 - yank;
+  P.hp.set(0, HIPS_Y, 0);
+  qe(P.q[HIPS], 0.15 * fly - 0.2 * land, (w ? 0.15 : -0.15) * fly, 0); qe(P.q[SPN], 0.25 * yank - 0.1 * fly, 0, 0);
+  qe(P.q[CHS], 0.2 * yank - 0.18 * fly, (w ? -0.25 : 0.25) * fly, 0); qe(P.q[NECK], -0.1, 0, 0); qe(P.q[HEAD], -0.3 * fly, 0, 0);
+  for (let j = 0; j < 2; j++) {
+    const sg = j ? -1 : 1, lead = j === w ? 1 : 0, flap = Math.sin(t * 7 + j) * 0.06 * fly;
+    // arms: yanked down and back to the hips, then flung wide (elbows soft, hands open)
+    qe(P.q[ua(j)], 0.95 * yank + (-0.35 - 0.25 * lead + flap) * fly, 0, sg * (0.25 * yank + (1.25 + 0.2 * lead) * fly));
+    qe(P.q[fa(j)], -0.1 * yank - (0.45 + 0.35 * (1 - lead)) * fly, 0, 0);
+    qe(P.q[hand(j)], 0.4 * yank - 0.15 * fly, 0, -sg * 0.2 * fly);
+    // legs: the lead knee tucked high, the other leg stretched out behind; both come forward to land
+    const thL = lead ? -1.35 : 0.4, knL = lead ? 1.8 : 0.45;
+    qe(P.q[th(j)], (thL * (1 - land) - 0.85 * land) * fly - 0.6 * yank, 0, sg * (0.18 * fly));
+    qe(P.q[sh(j)], (knL * (1 - land) + 1.1 * land) * fly + 0.9 * yank, 0, 0);
+    qe(P.q[ft(j)], 0.45 * (1 - land), 0, 0);
+  }
+  return P;
+}
+
 // Gliding: both hands on the bar overhead, legs together and swaying under you.
 function poseGlide(P, t) {
   const sw = Math.sin(t * 2.2) * 0.12;
@@ -829,7 +868,8 @@ const _rest = newPose(), _tuck = newPose(), _super = newPose(), _crouch = newPos
 // Everything on foot: picks and mixes the poses above for the mover's state (kit.js fx).
 function poseFoot(P, { fm, F, ph, sp, t, vy, rope, ledge }) {
   if (fm === 'swing' && rope) return poseSwing(P, rope, F.hand > 0 ? 1 : 0, vy, t);
-  if (fm === 'zip' && rope) return poseSwing(P, rope, F.hand > 0 ? 1 : 0, -9, t); // legs trailing straight behind
+  if (fm === 'zip' && rope) return poseZipShoot(P, rope, t);
+  if (fm === 'launch') return poseLaunch(P, F.launch ?? 0, F.hand > 0 ? 1 : 0, t);
   if (fm === 'glide') return poseGlide(P, t);
   if (fm === 'hang') return poseHang(P, t, HANG_Y, F.shimmy ?? 0, 0);
   if (fm === 'climb') return poseHang(P, t, ledge, 0, F.climb ?? 0);
