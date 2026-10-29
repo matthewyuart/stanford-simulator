@@ -325,13 +325,23 @@ function matteFloorMat(pools, shadows) {
 
 const PostShader = {
   uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 0.03 }, uVignette: { value: 0.35 }, uPoster: { value: 0 },
-    uShoulder: { value: 0 }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3() }, uSat: { value: 1 } },
+    uShoulder: { value: 0 }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3() }, uSat: { value: 1 }, uSpeed: { value: 0 } },
   vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */`
-  uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVignette, uPoster, uShoulder, uSat; uniform vec3 uLift, uGain; varying vec2 vUv;
+  uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVignette, uPoster, uShoulder, uSat, uSpeed; uniform vec3 uLift, uGain; varying vec2 vUv;
   float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
   void main(){
     vec3 c = texture2D(tDiffuse, vUv).rgb;
+    if (uSpeed > 0.001) { // speed blur: the edges streak in toward the middle, the centre stays sharp (whatever was
+      vec2 d = vUv - 0.5;   // already added to c, like bloom, is kept: only the scene's own detail is smeared)
+      float m = uSpeed * smoothstep(0.12, 0.55, length(d));
+      if (m > 0.002) {
+        vec3 base = texture2D(tDiffuse, vUv).rgb, sum = vec3(0.);
+        float j = hash(gl_FragCoord.xy); // per-pixel jitter: one smooth smear instead of stepped copies
+        for (int i = 1; i <= 8; i++) sum += texture2D(tDiffuse, vUv - d * ((float(i) - j) * 0.016 * m)).rgb;
+        c += (sum / 8.0 - base) * min(1.0, m * 1.4);
+      }
+    }
     if (uShoulder > 0.5) { // highlight-only shoulder: palette colours below 0.8 stay exact, the sun/lamps roll off
       c = mix(c, 0.8 + 0.2 * (1.0 - exp(-(c - 0.8) / 0.2)), step(0.8, c));
       float l = dot(c, vec3(0.2126, 0.7152, 0.0722));                // tiny 3-way grade: cool lift, warm gain, mid saturation
@@ -1088,7 +1098,7 @@ export function createApp(cfg) {
   const rope = ropeMesh(), ghost = ropeMesh(); // ghost: the web you just let go of, fading where it hung
   // movement state for fun mode: ground | air | swing | zip | wall | glide | hang | climb
   const mv = { mode: 'ground', t: 0, jumps: 0, charge: 0, flip: 0, super: 0, land: 0, vert: false, webCD: 0, wallCD: 0, ledgeCD: 0, hand: 1,
-    contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
+    rollDir: new V3(), rollSpeed: 0, contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
   const setMode = m => { if (mv.mode !== m) { mv.mode = m; mv.t = 0; } };
   // Web targets come only from the aim zone (the [ ] brackets mid-screen): rays from the camera through a grid over
   // the zone find the drawn buildings behind it, then a line from the hand confirms each point is really reachable
@@ -1158,6 +1168,7 @@ export function createApp(cfg) {
     if (world.ceiling?.(qx, qz, h + 0.05, h + 1.8) != null) return null;
     return h;
   };
+  const ROLL_V = 16, ROLL_T = 0.62; // landing faster than this (~6 m drop) rolls out of it, over this long
   const HANG = 1.9; // (player.js HANG_Y) feet below the ledge while hanging (hands on the edge)
   const p0 = new V3(), cN = new V3(), gO = new V3(), gD = new V3();
   // Move from `from` to the integrated pos in steps shorter than the body's radius, so nothing is tunnelled through.
@@ -1204,6 +1215,18 @@ export function createApp(cfg) {
       pos.set(mv.from.x + (mv.to.x - mv.from.x) * fw, mv.from.y + (mv.to.y - mv.from.y) * up, mv.from.z + (mv.to.z - mv.from.z) * fw);
       vel.set(0, 0, 0); vy = 0; air = true;
       if (u >= 1) { setMode('ground'); air = false; mv.jumps = 0; }
+      return;
+    }
+    // -- landing roll after a big drop: a forward somersault along the way you were going, momentum bleeding off
+    if (mv.mode === 'roll') {
+      const u = Math.min(1, mv.t / ROLL_T), sp = mv.rollSpeed * (1 - 0.65 * u);
+      vel.set(mv.rollDir.x * sp, 0, mv.rollDir.z * sp); vy = 0;
+      pos.x += vel.x * dt; pos.z += vel.z * dt;
+      sweep(p0);
+      const gy = Math.max(heightAt(pos.x, pos.z, p0.y), groundAt(world.platforms, pos.x, pos.z));
+      if (pos.y - gy > 0.6) { setMode('air'); air = true; return; } // rolled off an edge: fall
+      pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); air = false;
+      if (u >= 1) { setMode('ground'); mv.land = 0.2; }
       return;
     }
     // -- hanging from a ledge: Jump climbs, Let go (or pulling away) drops, left/right shimmies along it
@@ -1334,7 +1357,12 @@ export function createApp(cfg) {
     if (!ground) {
       if (vy <= 0 && pos.y <= gy) {
         pos.y = gy;
-        if (!hook) { mv.land = Math.max(mv.land, Math.min(1, -vy / 16)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
+        if (!hook && -vy > ROLL_V && mv.super < 0.25) { // a big drop: roll out of it (a charge jump keeps its superhero landing)
+          const hs = Math.hypot(vel.x, vel.z);
+          if (hs > 0.5) mv.rollDir.set(vel.x / hs, 0, vel.z / hs); else mv.rollDir.set(Math.sin(facing), 0, Math.cos(facing));
+          mv.rollSpeed = Math.min(12, Math.max(4.5, hs)); vy = 0; setMode('roll'); fling = false; mv.jumps = 0; mv.super = 0; mv.land = 0;
+        }
+        else if (!hook) { mv.land = Math.max(mv.land, Math.min(1, -vy / 16)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
         else vy = 0; // on a web: skim it
       }
     } else if (pos.y - gy > 0.6) { setMode('air'); vy = 0; } // stepped off a ledge: fall, don't glide down
@@ -1354,7 +1382,7 @@ export function createApp(cfg) {
       if (top !== null) { mv.ledgeY = top; pos.y = top - HANG; vel.set(0, 0, 0); vy = 0; mv.wallN.copy(mv.contactN); setMode('hang'); fling = false; }
     }
   };
-  const prePos = new V3(), fxState = {}; let aimPrev = null;
+  const prePos = new V3(), fxState = {}; let aimPrev = null, speedBlur = 0;
   if (avatar) { // start on foot, the bike parked beside you, kickstand down
     avatar.attach(pos, facing); avatar.whistle(true);
     window.triton.player = { mount: avatar.mount, dismount: avatar.dismount, whistle: avatar.whistle, hood: avatar.hood, avatar,
@@ -1399,6 +1427,7 @@ export function createApp(cfg) {
     if (riding) facing = avatar.yaw;
     else if (md === 'hang' || md === 'climb' || (md === 'wall' && mv.vert)) facing = dampAngle(facing, Math.atan2(-mv.wallN.x, -mv.wallN.z), 18, dt);
     else if (md === 'launch') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), 14, dt);
+    else if (md === 'roll') facing = dampAngle(facing, Math.atan2(mv.rollDir.x, mv.rollDir.z), 25, dt);
     else if (md === 'zip' && hook) facing = dampAngle(facing, Math.atan2(hook.x - pos.x, hook.z - pos.z), 16, dt);
     else if (md === 'swing') facing = dampAngle(facing, speed > 2 ? Math.atan2(vel.x, vel.z) : Math.atan2(aim.x, aim.z), 8, dt);
     else if (md === 'wall' || md === 'glide') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), md === 'wall' ? 20 : 6, dt);
@@ -1419,6 +1448,7 @@ export function createApp(cfg) {
     if (avatar) { // what the body should be doing (player.js poses it)
       const fx = fxState; fx.mode = mv.mode; fx.t = mv.t; fx.charge = mv.charge; fx.flip = mv.flip; fx.super = mv.super; fx.land = mv.land;
       fx.vert = mv.vert; fx.hook = hook; fx.hand = mv.hand; fx.ledgeY = mv.ledgeY; fx.climb = mv.climb; fx.shimmy = mv.shimmy; fx.launch = mv.mode === 'launch' ? Math.min(1, mv.t / (mv.launchT || 1)) : 0;
+      fx.roll = mv.mode === 'roll' ? Math.min(1, mv.t / ROLL_T) : 0;
       fx.wallSide = mv.mode === 'wall' && !mv.vert ? -Math.sign(mv.wallN.x * Math.cos(facing) - mv.wallN.z * Math.sin(facing)) || 1 : 0;
       avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx });
     }
@@ -1465,6 +1495,9 @@ export function createApp(cfg) {
     }
     if (window.triton.freeCam) { const f = window.triton.freeCam; camera.position.set(...f.pos); camera.lookAt(...f.at); } // debug aerial
 
+    // speed blur (PostShader uSpeed): fades in from 15 m/s, full by 30 (swings, launches, long falls)
+    const fast = riding ? avatar.speed : Math.hypot(vel.x, vel.z, vy);
+    speedBlur = damp(speedBlur, Math.min(1, Math.max(0, (fast - 15) / 15)) ** 1.5, 5, dt); post.uniforms.uSpeed.value = speedBlur < 0.003 ? 0 : speedBlur;
     const flySpeed = hook || fling || mv.mode === 'launch' || mv.mode === 'glide' || mv.mode === 'wall' ? Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.z, vy) - 8) / 22)) : 0; // swinging fast: wider lens
     fov = damp(fov, flySpeed * 14 + (firstPerson ? 72 + (sprint ? 6 : 0) + 8 * rideV : R.fov * (aiming ? 0.8 : 1) + (sprint ? R.fov * 0.12 : 0) + R.fov * rideK * (0.02 + 0.13 * rideV)), 6, dt);
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
