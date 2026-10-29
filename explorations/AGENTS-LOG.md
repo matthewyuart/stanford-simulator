@@ -505,3 +505,12 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   grass adds ~0.4 ms of overdraw (10.7 ms at the old heights). GL error 0.
 - Seen while testing, not fixed: setting the clock to night before any daytime frame has rendered draws nothing
   (shadow sampler bound to a texture that isn't a depth map yet); fine once one day frame has rendered.
+- Top-down grass (same day): seen from above, the crossed tuft cards read as X marks over bare ground. New `topDown`
+  (grass shared preset, slider "face camera above"): as the view onto a blade steepens (sine of elevation 0.3..0.8),
+  cards turn ~80% toward the camera and lie back away from it (0.3-0.9 rad), the way camera-facing grass does in
+  ColinLeung-NiloCat/UnityURP-MobileDrawMeshInstancedIndirectExample. From above, each blade's colour ramp starts at
+  the ground's own colour at its root (ghibli-grass idea), and per-card / per-blade shade and root AO fade out, so the
+  ground between painted blades reads as grass. Ground paint is lighter to match (stanford.js turf and grasslab
+  ground mix 0.2/0.35 -> 0.5..0.85 toward the tip colour; vRootMix follows). Side views unchanged. Labs now fill keys
+  missing from an older local draft with the saved values. Cost: steep view 18.5 -> 18.9 ms, game camera no
+  measurable change (1696x1664, interleaved medians; the pane is noisy).

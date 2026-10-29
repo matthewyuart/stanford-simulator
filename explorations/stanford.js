@@ -583,7 +583,7 @@ function groundMat(gp) {
       vec2 wd = normalize(uWind), p = vWorld.xz;
       float clumps = smoothstep(0.25, 0.6, grassPatch(p)), hue = vnoise(p * 0.05 + 3.0);
       float gust = pow(sin(dot(p, wd) * 0.16 - uTime * 0.8 + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5, 3.0);
-      vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.2 + clumps * 0.45 + gust * 0.12, 0.0, 1.0));
+      vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.5 + clumps * 0.35 + gust * 0.12, 0.0, 1.0));
       turf *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), hue);
       col = mix(col, turf, smoothstep(0.42, 0.58, m.r));
       float p120 = vnoise(vWorld.xz / 120.0), p45 = vnoise(vWorld.xz / 45.0 + 7.0), p12 = vnoise(vWorld.xz / 12.0 + 3.0);

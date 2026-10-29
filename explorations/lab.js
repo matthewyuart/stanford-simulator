@@ -19,9 +19,11 @@ export const LAB_LOOK = {
 
 // the working copy of every preset: the saved file, or the draft left by the last session
 export function loadPresets() {
-  try { const d = JSON.parse(localStorage.getItem(DRAFT)); if (d?.trees && d?.grass) return { presets: d, draft: true }; } catch {}
+  try { const d = JSON.parse(localStorage.getItem(DRAFT)); if (d?.trees && d?.grass) return { presets: fillMissing(d, SAVED), draft: true }; } catch {}
   return { presets: structuredClone(SAVED), draft: false };
 }
+// keys added to the presets since the draft was saved take the saved values (else new sliders start blank)
+const fillMissing = (d, s) => { for (const k in s) if (d[k] === undefined) d[k] = structuredClone(s[k]); else if (d[k] && typeof d[k] === 'object' && !Array.isArray(d[k])) fillMissing(d[k], s[k]); return d; };
 const keepDraft = p => { try { localStorage.setItem(DRAFT, JSON.stringify(p)); } catch {} };
 const dropDraft = () => { try { localStorage.removeItem(DRAFT); } catch {} };
 
