@@ -526,3 +526,11 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   - Ground near window: colour paint now B-spline instead of Catmull-Rom, so curbs and verges are soft instead of
     stair-stepped 12.5 cm texels (a little softer overall).
   - Trees: shade and mid leaf colours lifted on every species (e.g. oak #123a2c/#3a7a30 -> #225a3a/#4f9236).
+- Road -> grass borders, after Fortnite's (same day): car roads get a dusty shoulder strip (paint, road width +3.4 m)
+  under the curb; path verges widened (+2 m). The grass mask now has a soft ramp beside every road and path (grey
+  band, drawn with 'darken' so it never lifts a black), and a shared noise threshold (`TURF_EDGE` in stanford.js)
+  breaks that ramp into ragged grass/dirt patches. The painted turf (groundMat) and the blades (maskField) use the
+  same function, so they agree. The bare shoulder gets gravelly grain and a darker fringe at the turf line.
+  Blades stop 0.3 m from the road edge (was 0.6). The grass `edge` fade (4 extra noisy mask taps per vertex,
+  ~0.5 ms) is now 0 in the presets: the ramp already thins grass at roads; it stays as a slider for hard edges.
+  Spawn view (2048x1536): 10.3 ms; GL error 0.

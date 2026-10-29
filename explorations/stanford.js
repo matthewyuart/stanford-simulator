@@ -164,6 +164,13 @@ const GX0 = -1200, GZ0 = -1400, GS = 2600; // painted rectangle; beyond it the h
 // lawns stay green; everything unirrigated is California gold; oaks stand in leaf litter, never lawn.
 const FIELD = '#c9a85c', LAWN = '#6e9b45', LITTER = '#8a7350', WOODS = '#97804f', MULCH = '#6b4a32';
 const SURF = ['#cdc6b8', '#55555a', '#c8a678', '#6a6966', '#c9c2b4']; // concrete walk, road, DG path, mall, steps
+// Road/path borders, after Fortnite's: a dusty shoulder strip under the road, then a soft ramp in the grass mask
+// (grey band) that a shared noise threshold breaks into ragged grass/dirt patches, the same for the painted turf
+// (groundMat) and the blades (maskField), so the grass thins out into the shoulder instead of stopping at a line.
+const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)';
+const TURF_EDGE = /* glsl */`float turfEdge(vec2 p, float m){ // m: mask presence (0..1, soft ramp beside roads)
+  float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
+  return smoothstep(0.32, 0.68, m + (n - 0.5) * 0.95); }`;
 const CURB = '#d6d0c3', QUAD_PAVE = '#d8c39d', QUAD_BAND = '#e6d6b6', SAND_CURB = '#c9ad84';
 const CORE = [60, -120], CORE_R = [620, 900]; // the developed campus, where buildings get irrigated planting
 const GLOBAL = { x0: GX0, z0: GZ0, s: GS };
@@ -316,8 +323,9 @@ function paintGroundInto(c, R) {
   c.strokeStyle = 'rgba(40,30,20,0.16)'; c.lineWidth = 3.2; for (const { b, box } of BLD) if (inView(box)) { trace(c, [b.rings[0]]); c.stroke(); } // contact AO
   c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
   c.fillStyle = SURF[0]; for (const { r, box } of PAVED) if (inView(box)) { trace(c, [r]); c.fill(); }
+  strokeRoads(c, k => k === 1, () => SHOULDER, 3.4); // dirt shoulder the grass thins into
   strokeRoads(c, k => k === 1, () => CURB, 0.8);
-  strokeRoads(c, k => k === 0 || k === 2 || k === 3, () => 'rgba(120,96,60,0.28)', 0.7); // worn verge: paths bleed into the grass
+  strokeRoads(c, k => k === 0 || k === 2 || k === 3, () => PATH_VERGE, 2.0); // worn verge: paths bleed into the grass
   for (const k of [2, 0, 4, 3, 1]) strokeRoads(c, cls => cls === k, () => SURF[k]);
   if (R !== GLOBAL) roadMarkings(c);
   if (inView(bbox(SEQ_PLAZA))) { // SEQ paving joints and tree planters
@@ -352,7 +360,10 @@ function paintMaskInto(p, l, R) {
   trace(p, [court]); p.fill();
   discs(p, PLANTERS.map(q => [...q, 8.7]), '#fff');
   p.fillStyle = '#000'; for (const { r, box } of PAVED) if (inView(box)) { trace(p, [r]); p.fill(); }
-  strokeRoads(p, () => true, () => '#000', 1.2);
+  p.globalCompositeOperation = 'darken'; // soft ramp: half-presence beside roads and paths (never lifts a black)
+  strokeRoads(p, k => k === 1, () => '#7a7a7a', 3.4); strokeRoads(p, k => k !== 1, () => '#8a8a8a', 2.2);
+  p.globalCompositeOperation = 'source-over';
+  strokeRoads(p, () => true, () => '#000', 0.6);
   l.fillStyle = '#000'; l.fillRect(R.x0, R.z0, R.s, R.s);
   l.strokeStyle = '#fff'; for (const { b, box } of BLD) if (inView(box) && nearCore(b) && b.k !== 3) { l.lineWidth = apron(b); trace(l, [b.rings[0]]); l.stroke(); }
   for (const k of ['grass', 'garden']) fillAreas(l, AREAS[k], '#fff');
@@ -565,6 +576,7 @@ function groundMat(gp) {
     ${LOCAL_W}
     ${CUBIC}
     ${NOISE}
+    ${TURF_EDGE}
     void main(){
       vec2 uv = (vWorld.xz - uRect.xy) / uRect.z;
       bool inside = all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
@@ -585,7 +597,11 @@ function groundMat(gp) {
       float gust = pow(sin(dot(p, wd) * 0.16 - uTime * 0.8 + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5, 3.0);
       vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.5 + clumps * 0.35 + gust * 0.12, 0.0, 1.0));
       turf *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), hue);
-      col = mix(col, turf, smoothstep(0.42, 0.58, m.r));
+      float te = turfEdge(p, m.r);
+      // bare shoulder (the mask's grey ramp, outside the turf): gravelly grain and a darker dusty fringe at the turf line
+      float sh = (1.0 - te) * smoothstep(0.04, 0.3, m.r);
+      col *= 1.0 - sh * (0.16 * vnoise(p * 9.0 + 3.0) + 0.1 * vnoise(p * 23.0) + 0.1 * smoothstep(0.25, 0.0, abs(te - 0.25)));
+      col = mix(col, turf, te);
       float p120 = vnoise(vWorld.xz / 120.0), p45 = vnoise(vWorld.xz / 45.0 + 7.0), p12 = vnoise(vWorld.xz / 12.0 + 3.0);
       col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // warm/cool tint drift
       col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // value blotches
@@ -1411,7 +1427,8 @@ createApp({
           vec4 m = any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec4(1.0, 0.0, 0.0, 1.0) : texture2D(uMaskTex, uv);
           vec2 ul = (p - uRectL.xy) / uRectL.z; float wl = localW(ul);
           return wl > 0.0 ? mix(m, texture2D(uMaskL, ul), wl) : m; }
-        float ${name}(vec2 p){ return smoothstep(0.35, 0.7, maskSample(p).r); }\n`,
+        ${TURF_EDGE}
+        float ${name}(vec2 p){ return turfEdge(p, maskSample(p).r); }\n`,
     };
     const lushField = { glsl: name => `float ${name}(vec2 p){ return maskSample(p).g; }\n` };
     const turf = { height: heightField, mask: maskField, lush: lushField };

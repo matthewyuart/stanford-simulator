@@ -65,7 +65,7 @@ export default {
     "shared": {
       "rootMatch": false, "gust": 0.8, "sheen": 0.35, "lawn": 0.8, "topDown": 1, "clump": 0.12,
       "taper": 1.1, "heightVar": 1.0, "spread": 0.06, "splay": 0.05, "curve": 0.15, "ao": 0.12, "rootLift": 0.85, "tip": 0.4, "hueVar": 1, "bladeVar": 0.8, "facing": 0.4, "backlight": 0.25, "glow": 0.5, "tipNoise": 0.2 },
-    "near": { "segs": 3, "spacing": 0.22, "blades": 1, "radius": 18, "bladeH": 0.6, "bladeW": 0.38, "lean": 0.03, "push": 1.4, "edge": 0.6, "flowers": 0.35, "cards": 2 },
-    "far": { "segs": 2, "spacing": 0.55, "blades": 1, "radius": 46, "inner": 14, "bladeH": 0.6, "bladeW": 0.65, "lean": 0.15, "edge": 1.0, "cards": 2 }
+    "near": { "segs": 3, "spacing": 0.22, "blades": 1, "radius": 18, "bladeH": 0.6, "bladeW": 0.38, "lean": 0.03, "push": 1.4, "edge": 0, "flowers": 0.35, "cards": 2 },
+    "far": { "segs": 2, "spacing": 0.55, "blades": 1, "radius": 46, "inner": 14, "bladeH": 0.6, "bladeW": 0.65, "lean": 0.15, "edge": 0, "cards": 2 }
   }
 };
