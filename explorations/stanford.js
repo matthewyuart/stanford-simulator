@@ -575,7 +575,7 @@ function groundMat(gp) {
       if (wm > 0.0) { col = mix(col, cd < 400.0 ? texBspline(uGroundM, um, ${MID_N}.0).rgb : texture2D(uGroundM, um).rgb, wm); m = mix(m, cd < 600.0 ? texBspline(uMaskM, um, ${MID_MN}.0) : texture2D(uMaskM, um), wm); }
       vec2 ul = (vWorld.xz - uRectL.xy) / uRectL.z; float wl = localW(ul);
       if (wl > 0.0) {
-        col = mix(col, near ? texCatrom(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl);
+        col = mix(col, near ? texBspline(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl); // B-spline: soft edges, no texel stairs
         m = mix(m, near ? texBspline(uMaskL, ul, ${LOCAL_MN}.0) : texture2D(uMaskL, ul), wl);
       }
       // Grassy ground is painted in the blades' own colours, brighter where the clumps are thick and a little
@@ -931,6 +931,7 @@ function forest(scene, protos, noCast, renderer) {
     const parts = group.children.map(m => {
       const im = new THREE.InstancedMesh(m.geometry, m.material, cap);
       im.frustumCulled = false; im.count = 0; im.isLeaves = m === leaves; scene.add(im);
+      im.layers.mask = m.layers.mask; // shadow-only canopy casters (trees.js) stay on layer 1
       if (im.isLeaves) im.renderOrder = 2; // alpha-tested cards after all plain opaques (cheaper on tile GPUs)
       (stanfordDebugLayers[bush ? 'bushes' : im.isLeaves ? 'leaves' : 'treeBodies'] ??= []).push(im);
       if (im.isLeaves || bush) noCast.push(im);

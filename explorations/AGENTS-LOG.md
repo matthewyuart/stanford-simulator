@@ -514,3 +514,15 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   ground mix 0.2/0.35 -> 0.5..0.85 toward the tip colour; vRootMix follows). Side views unchanged. Labs now fill keys
   missing from an older local draft with the saved values. Cost: steep view 18.5 -> 18.9 ms, game camera no
   measurable change (1696x1664, interleaved medians; the pane is noisy).
+- Shadows, edges, brighter trees (same day):
+  - Tree shadows: leaf cards face the camera, so canopies never cast. Each branch tree now carries a shadow-only
+    caster (trees.js): one 20-tri icosahedron per leaf clump (0.8x the clump, flatten/stretch applied), on layer 1,
+    which only the sun's shadow camera renders (kit.js enables layer 1 on it; forest() copies the layer to the
+    instanced copy, so it is culled with its tree). Preset `shadow` scales it (0 = none). Soft blobby canopy
+    shadows on lawns and paths; ~0.1 ms in the grove west of the Oval (11.2 vs 11.3 ms, 1696x1664).
+  - Grass roots: new `rootLift` (0.85) starts the side-on root colour at the ground's own colour, lush base lifted
+    (#1c6a40 -> #2a7a44), root AO 0.3 -> 0.12, so lawn edges no longer end in a dark wall. New `edge` (near 0.6 m,
+    far 1 m): blades shorten toward a mask edge (4-tap blurred mask) so lawns fade out at paths.
+  - Ground near window: colour paint now B-spline instead of Catmull-Rom, so curbs and verges are soft instead of
+    stair-stepped 12.5 cm texels (a little softer overall).
+  - Trees: shade and mid leaf colours lifted on every species (e.g. oak #123a2c/#3a7a30 -> #225a3a/#4f9236).

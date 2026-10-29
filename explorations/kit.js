@@ -936,7 +936,7 @@ export function createApp(cfg) {
       depthMat: new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }),
     }), rt, size, step: 2 * S / size };
   };
-  if (cfg.sun) shadowMap(cfg.sun.size ?? 2048);
+  if (cfg.sun) { shadowMap(cfg.sun.size ?? 2048); sun.cam.layers.enable(1); } // layer 1: shadow-only casters (tree canopies)
 
   // ---- quality: preset + (in Auto) a resolution governor driven by real frame times
   let Q = null, auto = false, scale = 1, frames = 0, acc = 0, n = 0, calm = 0, fpsShown = 0;

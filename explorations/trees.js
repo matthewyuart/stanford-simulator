@@ -150,6 +150,14 @@ export function branchTree(seed, P, { fadeFar = 0 } = {}) {
   // the fill is the crown's interior: under shell cards it should read as deep shade, not as a lit solid
   const inner = new THREE.Color(P.leaf[0]).lerp(new THREE.Color(P.leaf[1]), 0.6 - 0.45 * shell).getHexString();
   if (fills.length) g.add(new THREE.Mesh(mergeGeometries(fills), styleMat(P.leaf[0], '#' + inner, lo, top, { shadeScale: 0.7 - 0.4 * shell, local: true, camFade: true, tintVar: 1, sway })));
+  // Shadow-only canopy: the leaf cards turn to face the camera, so they can't cast into the sun's depth map; a
+  // low blob per clump does instead. Layer 1: only the shadow camera draws it (kit.js renderShadows).
+  if (clumps.length && P.shadow !== 0) {
+    const k = 0.8 * (P.shadow ?? 1);
+    const caster = new THREE.Mesh(mergeGeometries(clumps.map(({ c, r: cr, t }) => at(new THREE.IcosahedronGeometry(1, 0), c.x, c.y, c.z, cr * k * stretch, cr * k * flat, cr * k, Math.atan2(-t.z, t.x)))),
+      styleMat('#000', '#000', 0, 1));
+    caster.layers.set(1); caster.userData.shadowOnly = true; g.add(caster);
+  }
   let leaves = null;
   if (CP.length) {
     const geo = new THREE.BufferGeometry();
