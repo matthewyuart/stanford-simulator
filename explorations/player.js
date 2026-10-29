@@ -604,7 +604,10 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
         // body-local: roll the feet onto the wall, pitch into the glide
         const roll = fm === 'wall' && !F.vert ? (F.wallSide ?? 0) * 0.62 : 0, pitch = fm === 'glide' ? 0.14 : fm === 'wall' && F.vert ? -0.12 : 0;
         localQ.slerp(_qa.setFromEuler(_E.set(pitch, 0, roll)), 1 - Math.exp(-12 * dt));
-        flipQ.setFromAxisAngle(_x.set(1, 0, 0), F.flip > 0 ? 2 * PI * smooth(0, 1, F.flip) : 0);
+        // somersaults: the double-jump flip, and the landing roll (forward, about the tucked body's middle, low down)
+        const rollA = fm === 'roll' ? 2 * PI * smooth(0.1, 0.8, F.roll ?? 0) : 0;
+        if (fm === 'roll') pivotH = 0.45;
+        flipQ.setFromAxisAngle(_x.set(1, 0, 0), F.flip > 0 ? 2 * PI * smooth(0, 1, F.flip) : rollA);
         riderQ.setFromEuler(_E.set(0, s.facing, s.lean * 0.6, 'YXZ')).premultiply(tiltQ).multiply(localQ).multiply(flipQ);
         riderPos.set(0, pivotH, 0).applyQuaternion(riderQ).negate().add(pos); riderPos.y += pivotH;
         if (fm === 'hang' || fm === 'climb') riderPos.addScaledVector(_off.set(fx, 0, fz), 0.2 * (fm === 'hang' ? 1 : 1 - smooth(0.5, 1, F.climb))); // chest to the wall
@@ -634,7 +637,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
         poseFoot(target, { fm, F, ph: phase, sp, t, vy: s.vy ?? 0, rope: ropeL, ledge: (F.ledgeY ?? 0) - pos.y });
         standW = Math.max(0, standW - dt / 0.3);
         if (standW > 0) blendPose(target, target, stand, smooth(0, 1, standW));
-        const rate = F.flip > 0 || fm === 'zip' || fm === 'launch' ? 30 : modeT < 0.25 ? 11 : 24; // the web-zip snaps
+        const rate = F.flip > 0 || fm === 'zip' || fm === 'launch' || fm === 'roll' ? 30 : modeT < 0.25 ? 11 : 24; // the web-zip snaps
         blendPose(out, out, target, 1 - Math.exp(-rate * dt));
       } else if (m < 0.45) {
         blendPose(out, loco, stand, smooth(0, 1, m / 0.45));
@@ -766,6 +769,16 @@ function poseTuck(P) {
   return P;
 }
 
+// Landing roll (u 0..1): absorb the hit in a deep crouch, tuck into a ball for the somersault (the root turns it,
+// about a pivot low in the body, so the ball is what touches the ground), then unfold and stand up out of it.
+function poseRoll(P, u, t) {
+  const tuck = Math.sin(PI * clamp((u - 0.05) / 0.8, 0, 1)), rise = smooth(0.75, 1, u);
+  poseCrouch(P, (1 - rise) * (1 - 0.4 * tuck), t, 0);
+  blendPose(P, P, poseTuck(_tuck), tuck);
+  P.hp.y -= 0.42 * tuck; // the ball sits low: the roll's pivot is the middle of it
+  return P;
+}
+
 // Charge-jump launch: the superhero take-off, right fist punched at the sky, left arm along the body, legs together.
 function poseSuper(P) {
   P.hp.set(0, HIPS_Y, 0);
@@ -870,6 +883,7 @@ function poseFoot(P, { fm, F, ph, sp, t, vy, rope, ledge }) {
   if (fm === 'swing' && rope) return poseSwing(P, rope, F.hand > 0 ? 1 : 0, vy, t);
   if (fm === 'zip' && rope) return poseZipShoot(P, rope, t);
   if (fm === 'launch') return poseLaunch(P, F.launch ?? 0, F.hand > 0 ? 1 : 0, t);
+  if (fm === 'roll') return poseRoll(P, F.roll ?? 0, t);
   if (fm === 'glide') return poseGlide(P, t);
   if (fm === 'hang') return poseHang(P, t, HANG_Y, F.shimmy ?? 0, 0);
   if (fm === 'climb') return poseHang(P, t, ledge, 0, F.climb ?? 0);

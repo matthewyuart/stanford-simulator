@@ -1017,7 +1017,7 @@ export function createApp(cfg) {
   const rope = ropeMesh(), ghost = ropeMesh(); // ghost: the web you just let go of, fading where it hung
   // movement state for fun mode: ground | air | swing | zip | wall | glide | hang | climb
   const mv = { mode: 'ground', t: 0, jumps: 0, charge: 0, flip: 0, super: 0, land: 0, vert: false, webCD: 0, wallCD: 0, ledgeCD: 0, hand: 1,
-    contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
+    rollDir: new V3(), rollSpeed: 0, contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
   const setMode = m => { if (mv.mode !== m) { mv.mode = m; mv.t = 0; } };
   // Web targets come only from the aim zone (the [ ] brackets mid-screen): rays from the camera through a grid over
   // the zone find the drawn buildings behind it, then a line from the hand confirms each point is really reachable
@@ -1087,6 +1087,7 @@ export function createApp(cfg) {
     if (world.ceiling?.(qx, qz, h + 0.05, h + 1.8) != null) return null;
     return h;
   };
+  const ROLL_V = 16, ROLL_T = 0.62; // landing faster than this (~6 m drop) rolls out of it, over this long
   const HANG = 1.9; // (player.js HANG_Y) feet below the ledge while hanging (hands on the edge)
   const p0 = new V3(), cN = new V3();
   // Move from `from` to the integrated pos in steps shorter than the body's radius, so nothing is tunnelled through.
@@ -1114,6 +1115,18 @@ export function createApp(cfg) {
       pos.set(mv.from.x + (mv.to.x - mv.from.x) * fw, mv.from.y + (mv.to.y - mv.from.y) * up, mv.from.z + (mv.to.z - mv.from.z) * fw);
       vel.set(0, 0, 0); vy = 0; air = true;
       if (u >= 1) { setMode('ground'); air = false; mv.jumps = 0; }
+      return;
+    }
+    // -- landing roll after a big drop: a forward somersault along the way you were going, momentum bleeding off
+    if (mv.mode === 'roll') {
+      const u = Math.min(1, mv.t / ROLL_T), sp = mv.rollSpeed * (1 - 0.65 * u);
+      vel.set(mv.rollDir.x * sp, 0, mv.rollDir.z * sp); vy = 0;
+      pos.x += vel.x * dt; pos.z += vel.z * dt;
+      sweep(p0);
+      const gy = Math.max(heightAt(pos.x, pos.z, p0.y), groundAt(world.platforms, pos.x, pos.z));
+      if (pos.y - gy > 0.6) { setMode('air'); air = true; return; } // rolled off an edge: fall
+      pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); air = false;
+      if (u >= 1) { setMode('ground'); mv.land = 0.2; }
       return;
     }
     // -- hanging from a ledge: Jump climbs, Let go (or pulling away) drops, left/right shimmies along it
@@ -1243,7 +1256,12 @@ export function createApp(cfg) {
     if (!ground) {
       if (vy <= 0 && pos.y <= gy) {
         pos.y = gy;
-        if (!hook) { mv.land = Math.max(mv.land, Math.min(1, -vy / 16)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
+        if (!hook && -vy > ROLL_V && mv.super < 0.25) { // a big drop: roll out of it (a charge jump keeps its superhero landing)
+          const hs = Math.hypot(vel.x, vel.z);
+          if (hs > 0.5) mv.rollDir.set(vel.x / hs, 0, vel.z / hs); else mv.rollDir.set(Math.sin(facing), 0, Math.cos(facing));
+          mv.rollSpeed = Math.min(12, Math.max(4.5, hs)); vy = 0; setMode('roll'); fling = false; mv.jumps = 0; mv.super = 0; mv.land = 0;
+        }
+        else if (!hook) { mv.land = Math.max(mv.land, Math.min(1, -vy / 16)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
         else vy = 0; // on a web: skim it
       }
     } else if (pos.y - gy > 0.6) { setMode('air'); vy = 0; } // stepped off a ledge: fall, don't glide down
@@ -1308,6 +1326,7 @@ export function createApp(cfg) {
     if (riding) facing = avatar.yaw;
     else if (md === 'hang' || md === 'climb' || (md === 'wall' && mv.vert)) facing = dampAngle(facing, Math.atan2(-mv.wallN.x, -mv.wallN.z), 18, dt);
     else if (md === 'launch') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), 14, dt);
+    else if (md === 'roll') facing = dampAngle(facing, Math.atan2(mv.rollDir.x, mv.rollDir.z), 25, dt);
     else if (md === 'zip' && hook) facing = dampAngle(facing, Math.atan2(hook.x - pos.x, hook.z - pos.z), 16, dt);
     else if (md === 'swing') facing = dampAngle(facing, speed > 2 ? Math.atan2(vel.x, vel.z) : Math.atan2(aim.x, aim.z), 8, dt);
     else if (md === 'wall' || md === 'glide') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), md === 'wall' ? 20 : 6, dt);
@@ -1328,6 +1347,7 @@ export function createApp(cfg) {
     if (avatar) { // what the body should be doing (player.js poses it)
       const fx = fxState; fx.mode = mv.mode; fx.t = mv.t; fx.charge = mv.charge; fx.flip = mv.flip; fx.super = mv.super; fx.land = mv.land;
       fx.vert = mv.vert; fx.hook = hook; fx.hand = mv.hand; fx.ledgeY = mv.ledgeY; fx.climb = mv.climb; fx.shimmy = mv.shimmy; fx.launch = mv.mode === 'launch' ? Math.min(1, mv.t / (mv.launchT || 1)) : 0;
+      fx.roll = mv.mode === 'roll' ? Math.min(1, mv.t / ROLL_T) : 0;
       fx.wallSide = mv.mode === 'wall' && !mv.vert ? -Math.sign(mv.wallN.x * Math.cos(facing) - mv.wallN.z * Math.sin(facing)) || 1 : 0;
       avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx });
     }
