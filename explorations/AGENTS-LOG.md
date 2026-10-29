@@ -594,3 +594,10 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   - Bench at 201.9, 28.3: 8.6 ms, 2.29 Mtris, 168 calls, GL error 0 (2560x1600).
   - Known gaps: ~840 exact-coplanar pairs remain. Some are in faces pushed by two rules at once; others are in
     shared/indexed tiny prototype meshes at the origin. Ground is not in the pass.
+- See-through cracks fix (2026-10-29): the overlap pass moved single faces of landmark meshes. Those are closed
+  one-sided shells, so a face moved 8 cm from its neighbours opened slits you could see the sky through (diagonal
+  lines on Hoover Tower and other landmarks). Landmark sources are now `rigid`: they move only by whole connected
+  pieces (triangles welded by shared corners, 2 mm grid), the smaller piece of a pair, and never by face. A piece
+  overlapping itself is left alone. Building chunks keep the per-face rule. Verified on 8 views around Hoover Tower
+  against a pass-off render (identical), on the Quad, and on Memorial Church from the Oval. Load ~470-600 ms;
+  user's spot 266.9, -11.9: 10 ms, 2.28 Mtris, 195 calls, GL error 0.
