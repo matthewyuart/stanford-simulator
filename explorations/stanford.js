@@ -1270,7 +1270,7 @@ const start = (() => { // Palm Drive, just past the Oval, looking down the axis 
 })();
 
 createApp({
-  floor: 'none', shade: 0.58, shadeModel: 1, grain: 0, poster: 48, bloom: 0.13, bloomLite: true, diffusion: 0.06, vignette: 0.12,
+  floor: 'none', shade: 0.58, shadeModel: 1, grain: 0, poster: 48, bloom: 0.35, bloomThreshold: 0.8, bloomLite: true, diffusion: 0.16, vignette: 0.12,
   grade: { lift: [0, 0.005, 0.02], gain: [0.02, 0.008, 0], sat: 1.05 }, // highlight shoulder + tiny 3-way grade (look-research #6)
   fogNear: 200, fogFar: 4000, fogPow: 1.5,
   rig: 1, zoom: 1.8, panel: true, bounds: 2400, start, sprintSpeed: 16, avatar: 'student', wind: [0.8, 0.5],

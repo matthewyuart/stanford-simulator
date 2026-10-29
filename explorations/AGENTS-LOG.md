@@ -487,3 +487,21 @@
   painted with leaflets (spiny base), plus orange date stalks. New palm params: relief, knob, knobH, spread, fold,
   planes, spines, leaflets, fruit, fruitCol. Shrubs re-tuned in treelab. Cost: ~6k tris per palm (old ~2.2k), and
   all 429 palms draw at full detail; Palm Drive view 5.67 -> 8.49 Mtris, 20.4 -> 22.6 ms (High, 2048x1536, noisy pane).
+
+## foliage 2026-10-29: Genshin / BotW look for grass, trees and sky
+Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree against a deep blue sky).
+- Grass: the tuft texture is repainted with 11 wider blades and a per-blade random value in green; new `bladeVar`
+  shades each painted blade on its own (darker/cooler vs lighter/warmer), which gives the field depth. New `glow`
+  pushes sunlit tips past 1.0 (strongest looking toward the sun) so the existing bloom pass haloes them; it fades
+  out with `uShadowOn`, so moonlight doesn't glow. Colours: dark teal roots -> saturated lime tips, `rootMatch`
+  off; lawns 0.48 m, meadows 0.6 m; dry grass a warmer gold. Sliders: blade by blade, sun glow (bloom).
+- Trees: `glow` preset key for leaf cards (sunlit side and backlight pushed into HDR, daytime only); every species
+  re-coloured with darker, cooler crown interiors and brighter lit leaves. Slider: sun glow (bloom).
+- Post: bloom 0.13 -> 0.35 with threshold 0.9 -> 0.8, diffusion 0.06 -> 0.16 (stanford.js and LAB_LOOK). Same
+  passes, so no extra cost.
+- Sky (sky.js 13:00 and 17:30 keys): deeper cyan-blue zenith and mid, cyan-white horizon, cyan cloud shadows.
+- grasslab: `grasslab.replant()` rebuilds the context trees after a tree preset edit.
+- Cost (map spawn view, High, 2560x1440): 11.0 ms with the new shading off vs 11.1-11.2 ms on (noise); the taller
+  grass adds ~0.4 ms of overdraw (10.7 ms at the old heights). GL error 0.
+- Seen while testing, not fixed: setting the clock to night before any daytime frame has rendered draws nothing
+  (shadow sampler bound to a texture that isn't a depth map yet); fine once one day frame has rendered.

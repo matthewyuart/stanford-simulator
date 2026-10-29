@@ -156,7 +156,7 @@ export function branchTree(seed, P, { fadeFar = 0 } = {}) {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(CP, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(CN, 3));
     geo.setAttribute('aCorner', new THREE.Float32BufferAttribute(CC, 2)); geo.setAttribute('uv', new THREE.Float32BufferAttribute(CU, 2));
     geo.setAttribute('aRand', new THREE.Float32BufferAttribute(CR, 1)); geo.setIndex(CI);
-    leaves = new THREE.Mesh(geo, leafMaterial({ size: P.leafSize, leaf: P.leaf, baseY: lo, topY: top, fadeFar, sway, aspect: P.cardAspect ?? 1, spin: P.cardSpin ?? 1, tex: P.leafTex ?? 'puff', ramp: P.ramp ?? 0 }));
+    leaves = new THREE.Mesh(geo, leafMaterial({ size: P.leafSize, leaf: P.leaf, baseY: lo, topY: top, fadeFar, sway, aspect: P.cardAspect ?? 1, spin: P.cardSpin ?? 1, tex: P.leafTex ?? 'puff', ramp: P.ramp ?? 0, glow: P.glow ?? 0 }));
     leaves.frustumCulled = false; g.add(leaves);
   }
   return { group: g, leaves, trunkR: P.trunkR * (1 + P.flare * 0.5), size: [top, Math.max(crownR, 0.5)] };

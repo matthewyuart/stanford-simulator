@@ -9,7 +9,8 @@ export default {
       "levels": 2, "twigs": 4, "twigAngle": 55, "twigLen": 0.5, "childRad": 0.31, "tipRad": 0.3,
       "clumpsPerM": 0, "clumpR": 1.95, "leafSize": 0.99, "density": 0.98, "flatten": 0, "stretch": 0.23, "cardAspect": 1.35, "cardSpin": 1, "leafTex": "cluster", "ramp": 0.37, "shell": 0, "fill": 0, "softness": 0.6,
       "radial": 6, "sway": 0.78,
-      "leaf": ["#263f1d", "#4d7a29", "#a6c85e"], "bark": ["#3d342a", "#6d604c"]
+      "glow": 0.5,
+      "leaf": ["#123a2c", "#3a7a30", "#c8ea62"], "bark": ["#3d342a", "#6d604c"]
     },
     "oakSmall": {
       "label": "Young oak", "kind": "branch", "seeds": [5, 11],
@@ -18,7 +19,8 @@ export default {
       "levels": 2, "twigs": 3, "twigAngle": 40, "twigLen": 0.55, "childRad": 0.62, "tipRad": 0.3,
       "clumpsPerM": 0, "clumpR": 1.4, "leafSize": 0.57, "density": 0.7, "flatten": 0.28, "leafTex": "cluster", "ramp": 0.49, "shell": 0.7, "fill": 0, "softness": 0.85,
       "radial": 6, "sway": 0.7,
-      "leaf": ["#263f1d", "#4d7a29", "#a6c85e"], "bark": ["#3d342a", "#6d604c"]
+      "glow": 0.45,
+      "leaf": ["#163f2c", "#428434", "#cdec6a"], "bark": ["#3d342a", "#6d604c"]
     },
     "eucalyptus": {
       "label": "Eucalyptus", "kind": "branch", "seeds": [2],
@@ -27,14 +29,15 @@ export default {
       "levels": 2, "twigs": 2, "twigAngle": 38, "twigLen": 0.55, "childRad": 0.6, "tipRad": 0.3,
       "clumpsPerM": 0, "clumpR": 2.7, "leafSize": 0.81, "density": 0.58, "flatten": 0, "cardSpin": 0.26, "leafTex": "cluster", "ramp": 0.63, "shell": 0, "fill": 0, "softness": 0.52,
       "radial": 6, "sway": 0.8,
-      "leaf": ["#33503e", "#6c9566", "#c9ddaa"], "bark": ["#8a8070", "#ddd5c4"]
+      "glow": 0.4,
+      "leaf": ["#1f4a40", "#5a9070", "#b8dc9c"], "bark": ["#8a8070", "#ddd5c4"]
     },
     "palm": {
       "label": "Canary date palm", "kind": "palm", "seeds": [1, 6],
       "height": 13, "trunkR": 0.5, "flare": 0.3, "lean": 0.03, "relief": 0.6, "knob": 1.55, "knobH": 1.7,
       "fronds": 90, "frondLen": 5.2, "frondW": 0.95, "rise": 1.25, "spread": 0.35, "droop": 1.0,
       "fold": 0.55, "planes": 1, "spines": 0.18, "leaflets": 60, "fruit": 6, "sway": 0.8,
-      "frond": ["#4a6428", "#a3bf55"], "bark": ["#6e5d4a", "#b39672"], "fruitCol": ["#a8501c", "#f09a3a"]
+      "frond": ["#3e6c2c", "#b2d45e"], "bark": ["#6e5d4a", "#b39672"], "fruitCol": ["#a8501c", "#f09a3a"]
     },
     "shrub": {
       "label": "Toyon shrub", "kind": "branch", "seeds": [4],
@@ -43,7 +46,8 @@ export default {
       "levels": 2, "twigs": 2, "twigAngle": 40, "twigLen": 0.5, "childRad": 0.7, "tipRad": 0.4,
       "clumpsPerM": 1.94, "clumpR": 0.5, "leafSize": 0.27, "density": 2.93, "flatten": 0.44, "stretch": 0.2, "cardAspect": 1.45, "cardSpin": 1, "leafTex": "cluster", "ramp": 1, "shell": 1, "fill": 0, "softness": 1,
       "radial": 4, "sway": 0.6,
-      "leaf": ["#1a3a30", "#467a2e", "#a8cc58"], "bark": ["#3d342a", "#6d604c"]
+      "glow": 0.35,
+      "leaf": ["#123a2c", "#3f7e30", "#b4dc5c"], "bark": ["#3d342a", "#6d604c"]
     },
     "shrubOlive": {
       "label": "Coyote brush", "kind": "branch", "seeds": [9],
@@ -52,15 +56,16 @@ export default {
       "levels": 1, "twigs": 2, "twigAngle": 40, "twigLen": 0.5, "childRad": 0.7, "tipRad": 0.4,
       "clumpsPerM": 0.9, "clumpR": 0.65, "leafSize": 0.28, "density": 2.4, "flatten": 0.3, "stretch": 0.2, "cardAspect": 1.1, "cardSpin": 1, "leafTex": "cluster", "ramp": 1, "shell": 1, "fill": 0, "softness": 0.7,
       "radial": 4, "sway": 0.6,
-      "leaf": ["#2a3a2a", "#66763a", "#bcc46c"], "bark": ["#3d342a", "#6d604c"]
+      "glow": 0.35,
+      "leaf": ["#24402a", "#66803a", "#cad276"], "bark": ["#3d342a", "#6d604c"]
     }
   },
   "grass": {
-    "lush": ["#557d36", "#86ad55", "#d6ea9a"], "dry": ["#a8884a", "#dcc07a", "#f6e6b4"],
+    "lush": ["#1c6a40", "#a2e04e", "#d6f07e"], "dry": ["#94783a", "#e6c464", "#fff2b4"],
     "shared": {
-      "rootMatch": true, "gust": 0.8, "sheen": 0.3, "lawn": 0.55, "clump": 0.12,
-      "taper": 1.1, "heightVar": 1.0, "spread": 0.06, "splay": 0.05, "curve": 0.15, "ao": 0.35, "tip": 0.4, "hueVar": 1, "facing": 0.15, "backlight": 0.6, "tipNoise": 0.6 },
-    "near": { "segs": 3, "spacing": 0.22, "blades": 1, "radius": 18, "bladeH": 0.5, "bladeW": 0.38, "lean": 0.03, "push": 1.4, "flowers": 0.35, "cards": 2 },
-    "far": { "segs": 2, "spacing": 0.55, "blades": 1, "radius": 46, "inner": 14, "bladeH": 0.5, "bladeW": 0.65, "lean": 0.15, "cards": 2 }
+      "rootMatch": false, "gust": 0.8, "sheen": 0.35, "lawn": 0.8, "clump": 0.12,
+      "taper": 1.1, "heightVar": 1.0, "spread": 0.06, "splay": 0.05, "curve": 0.15, "ao": 0.3, "tip": 0.4, "hueVar": 1, "bladeVar": 0.8, "facing": 0.4, "backlight": 0.25, "glow": 0.5, "tipNoise": 0.2 },
+    "near": { "segs": 3, "spacing": 0.22, "blades": 1, "radius": 18, "bladeH": 0.6, "bladeW": 0.38, "lean": 0.03, "push": 1.4, "flowers": 0.35, "cards": 2 },
+    "far": { "segs": 2, "spacing": 0.55, "blades": 1, "radius": 46, "inner": 14, "bladeH": 0.6, "bladeW": 0.65, "lean": 0.15, "cards": 2 }
   }
 };
