@@ -1152,7 +1152,7 @@ const OAK = FOLIAGE.trees.oak.leaf; // far canopy blobs
 //   one cheap canopy blob each, sized from the LiDAR crown, out to LOD.far.
 // Shrub sets (`bush`) only draw up close, within LOD.bush.
 const stanfordDebugLayers = {}; // named scene layers, for profiling from the console
-const LOD = { full: 220, imp: 650, far: 1500, bush: 130, props: 1 }, BAND = 0.8, IMP_BAND = 0.88, LEAF_R = 340;
+const LOD = { full: 220, imp: 650, far: 1500, bush: 130, props: 1 }, PALM_K = 1.4, BAND = 0.8, IMP_BAND = 0.88, LEAF_R = 340;
 const MAX_INST = 2500, MAX_IMP = 16000, MAX_FAR = 18000, MAX_BUSH = 6000;
 
 // ---- impostor atlas: each prototype rendered from 8 azimuths (horizontal, orthographic) into one row
@@ -1160,7 +1160,7 @@ const IMP_VIEWS = 8, IMP_CELL = 256;
 // Called again (with the previous target, reused in place) when the time of day moves the sun; lighting only:
 // the night grade, fog and sun shadows are switched off while baking (impostors get them at draw time).
 function bakeImpostors(renderer, protos, rt = null, only = null) { // only: re-bake just that row (spreads the cost)
-  const baked = protos.map((p, i) => ({ p, i })).filter(({ p }) => !p.always && !p.bush);
+  const baked = protos.map((p, i) => ({ p, i })).filter(({ p }) => !p.bush);
   if (!rt) {
     rt = new THREE.WebGLRenderTarget(IMP_VIEWS * IMP_CELL, baked.length * IMP_CELL, { type: THREE.HalfFloatType });
     rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter; rt.texture.magFilter = THREE.LinearFilter;
@@ -1233,7 +1233,7 @@ function forest(scene, protos, noCast, renderer) {
   const atlas = bakeImpostors(renderer, protos);
   atlas.rebake = (row = null) => bakeImpostors(renderer, protos, atlas.rt, row); // time of day: same target, same rows
   const quad = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0);
-  const sets = protos.map(({ group, leaves, always, bush }, k) => {
+  const sets = protos.map(({ group, leaves, always, bush, size }, k) => {
     const cap = bush ? MAX_BUSH : MAX_INST;
     const parts = group.children.map(m => {
       const im = new THREE.InstancedMesh(m.geometry, m.material, cap);
@@ -1251,7 +1251,7 @@ function forest(scene, protos, noCast, renderer) {
       imp.frustumCulled = false; imp.count = 0; imp.renderOrder = 1; scene.add(imp); noCast.push(imp);
       (stanfordDebugLayers.impostors ??= []).push(imp);
     }
-    return { items: [], always, bush, parts, imp };
+    return { items: [], always, bush, parts, imp, size, cast: parts.some(im => !noCast.includes(im)), shown: new Int32Array(cap).fill(-1), near: [] };
   });
   // Canopy blobs with smooth sphere normals: rounder (80 faces) out to MID_R, 20 faces beyond, where they are a
   // few pixels across. Both share one material, so the near/far switch is invisible.
@@ -1268,7 +1268,7 @@ function forest(scene, protos, noCast, renderer) {
     const y = heightAt(x, z) - 0.2;
     const m = mtx.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(sxz, sy, sxz)).toArray();
     const vr = Math.min(crown * 0.85, h * 0.33), bm = sets[k].bush ? null : mtx.compose(p.set(x, y + h - vr, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(crown, vr, crown)).toArray(); // blob spans the canopy, not the trunk
-    const it = { x, z, m, bm }, S = sets[k]; S.items.push(it);
+    const S = sets[k], H = S.size[0] * sy * 0.5, it = { x, z, m, bm, cy: y + H, r: Math.hypot(H, S.size[1] * sxz) + 1 }; S.items.push(it);
     const key = (Math.floor(x / 100) + 500) * 1000 + Math.floor(z / 100) + 500; (S.cells ??= new Map()).has(key) ? S.cells.get(key).push(it) : S.cells.set(key, [it]);
   };
   // Two cadences: full trees/shrubs re-pick every 25 m (they only touch nearby grid cells). Impostors and blobs
@@ -1280,6 +1280,7 @@ function forest(scene, protos, noCast, renderer) {
     for (let i = ci - cr; i <= ci + cr; i++) for (let j = cj - cr; j <= cj + cr; j++)
       for (const it of s.cells?.get((i + 500) * 1000 + j + 500) ?? []) fn(it, Math.hypot(it.x - pos.x, it.z - pos.z));
   };
+  const fullR = s => s.bush ? LOD.bush : s.always ? LOD.full * PALM_K : LOD.full; // palms: tall, so their full detail reaches further
   const impSets = sets.filter(s => s.imp);
   for (const s of impSets) s.impBack = new Float32Array(s.imp.instanceMatrix.array.length);
   const blobBack = blobs.map(b => new Float32Array(b.instanceMatrix.array.length));
@@ -1288,7 +1289,7 @@ function forest(scene, protos, noCast, renderer) {
     if (k < K) {
       const s = impSets[k]; let ni = 0;
       cellsAround(s, pos, LOD.imp + 130, (it, d) => {
-        if (d >= LOD.full * BAND - 130 && d < LOD.imp + 130 && ni < MAX_IMP) s.impBack.set(it.m, 16 * ni++); // overlap band, padded for travel
+        if (d >= fullR(s) * BAND - 130 && d < LOD.imp + 130 && ni < MAX_IMP) s.impBack.set(it.m, 16 * ni++); // overlap band, padded for travel
       });
       s.impN = ni; farJob.k++; return;
     }
@@ -1301,8 +1302,8 @@ function forest(scene, protos, noCast, renderer) {
     }
     for (const s of impSets) {
       s.imp.instanceMatrix.array.set(s.impBack.subarray(0, s.impN * 16)); s.imp.count = s.impN; s.imp.instanceMatrix.needsUpdate = true;
-      s.imp.material.uniforms.uBand.value.set(LOD.full * BAND, LOD.full, LOD.imp * IMP_BAND, LOD.imp);
-      for (const im of s.parts) im.material.uniforms.uLodFade.value.set(LOD.full * BAND, LOD.full, 1); // full trees dissolve out
+      s.imp.material.uniforms.uBand.value.set(fullR(s) * BAND, fullR(s), LOD.imp * IMP_BAND, LOD.imp);
+      for (const im of s.parts) im.material.uniforms.uLodFade.value.set(fullR(s) * BAND, fullR(s), 1); // full trees dissolve out
     }
     blobs.forEach((b, t) => { b.instanceMatrix.array.set(blobBack[t].subarray(0, nb[t] * 16)); b.count = nb[t]; b.instanceMatrix.needsUpdate = true; });
     blobMat.uniforms.uLodFade.value.set(LOD.imp * IMP_BAND, LOD.imp, -1); // blobs dissolve in as impostors leave
@@ -1317,16 +1318,45 @@ function forest(scene, protos, noCast, renderer) {
     if (!force && last && Math.hypot(pos.x - last.x, pos.z - last.z) < 25) return;
     last = { x: pos.x, z: pos.z };
     for (const s of sets) {
-      const near = [], fullR = s.always ? LOD.far : s.bush ? LOD.bush : LOD.full;
-      cellsAround(s, pos, fullR, (it, d) => { if (d < fullR) near.push([d, it]); });
+      const near = [], R = fullR(s) + 25; // padded for the 25 m of travel before the next pick
+      cellsAround(s, pos, R, (it, d) => { if (d < R) near.push([d, it]); });
       near.sort((a, b) => a[0] - b[0]);
-      const n = Math.min(near.length, s.bush ? MAX_BUSH : MAX_INST);
-      for (let i = 0; i < n; i++) for (const im of s.parts) im.instanceMatrix.array.set(near[i][1].m, i * 16);
-      for (const im of s.parts) { im.count = n; im.instanceMatrix.needsUpdate = true; }
+      s.near = near.slice(0, s.bush ? MAX_BUSH : MAX_INST).map(e => e[1]); s.shown.fill(-1);
+    }
+    cullAt = null; // re-cull against the camera next frame
+  };
+  // Every frame, just before drawing: only the near trees inside the view (or, for trees that cast, whose shadow
+  // can reach into it) go into the instance buffers, so the camera and shadow passes skip everything behind you.
+  const frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), sph = new THREE.Sphere(), shp = new THREE.Sphere();
+  let cullAt = null;
+  const cull = (camera, pos) => {
+    camera.updateMatrixWorld();
+    pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+    const e = pm.elements;
+    if (cullAt && e.every((v, i) => Math.abs(v - cullAt[i]) < 1e-5)) return; // camera hasn't moved
+    cullAt = e.slice();
+    frustum.setFromProjectionMatrix(pm);
+    const L = U.uLightDir.value, lh = Math.hypot(L.x, L.z), sx = -L.x / (lh || 1), sz = -L.z / (lh || 1);
+    const slope = Math.min(4, lh / Math.max(0.05, L.y)), shadows = U.uShadowOn.value > 0.01 && L.y > 0; // shadow length per metre of height
+    for (const s of sets) {
+      let n = 0, dirty = false;
+      for (let i = 0; i < s.near.length; i++) {
+        const it = s.near[i];
+        let vis = frustum.intersectsSphere(sph.set(p.set(it.x, it.cy, it.z), it.r));
+        if (!vis && s.cast && shadows && Math.hypot(it.x - pos.x, it.z - pos.z) < 140) { // its shadow: a sphere stretched along the light
+          const len = Math.min(120, (it.cy + it.r - heightAt(it.x, it.z)) * slope) * 0.5;
+          vis = frustum.intersectsSphere(shp.set(p.set(it.x + sx * len, it.cy, it.z + sz * len), it.r + len));
+        }
+        if (!vis) continue;
+        if (s.shown[n] !== i) { s.shown[n] = i; dirty = true; for (const im of s.parts) im.instanceMatrix.array.set(it.m, n * 16); }
+        n++;
+      }
+      if (n !== s.parts[0].count) dirty = true;
+      if (dirty) for (const im of s.parts) { im.count = n; im.instanceMatrix.needsUpdate = true; }
     }
   };
   const leafMats = protos.filter(p => !p.bush).map(p => p.leaves?.material).filter(Boolean);
-  return { plant, refresh, sets, leafMats, atlas };
+  return { plant, refresh, cull, sets, leafMats, atlas };
 }
 
 // ---------------------------------------------------------------- street furniture
@@ -1784,6 +1814,7 @@ createApp({
       trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos);
       for (const u of lmUpdates) u(dt, t, st);
     };
+    world.beforeRender = (cam, pos) => trees.cull(cam, pos); // kit.js: once per frame, after the camera is placed
     // Quality detail (0.45 low .. 1 high): grass density, full-tree and far-blob ranges, prop draw distances.
     world.setDetail = k => {
       blades.userData.density(0.35 + 0.65 * k); far.userData.density(0.3 + 0.7 * k);

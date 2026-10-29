@@ -488,6 +488,12 @@
   5.8 / 5.6 Mtris; this pane's timings swing a lot between runs, so read it as "no regression". GL error 0.
 - Presets (same day): oak, young oak and eucalyptus re-tuned by hand in treelab (lower, wider oak with drooping
   limbs; leaf cards only at twig tips, no inner fill). Trees are now ~2.3-3.2k tris each. Not re-benched.
+- Palm rebuilt (same day) from Phoenix canariensis botany instead of the old two-ring frond fan: diamond leaf-base
+  scars as a faceted lattice (dark grooves via `stripes`), a pineapple knob of pruned stubs, ~90 fronds on a
+  golden-angle spiral (young upright, old arching below the knob), each a bent rachis carrying V-folded alpha cards
+  painted with leaflets (spiny base), plus orange date stalks. New palm params: relief, knob, knobH, spread, fold,
+  planes, spines, leaflets, fruit, fruitCol. Shrubs re-tuned in treelab. Cost: ~6k tris per palm (old ~2.2k), and
+  all 429 palms draw at full detail; Palm Drive view 5.67 -> 8.49 Mtris, 20.4 -> 22.6 ms (High, 2048x1536, noisy pane).
 - fun-mode follow-up: roofs wound clockwise were indexed as ceilings (24% of roof samples fell through); all flat-ish triangles are floors now (56/56 random roof drops land). Shadow pass now restores noCast visibility instead of forcing it on (it was re-showing released webs). Webs: tree-top anchors (`world.treeTops`), web-zip straight at points too low to swing under, released webs fade over 0.6 s.
 - z-fighting fix (2026-10-28): walls and roofs flickered into patches of other colours/windows (Oval -> Memorial Church
   view; wall at 201.9, 28.3). Two causes. (1) Coplanar overlaps in the building chunks: OSM building parts, landmark
@@ -507,12 +513,6 @@
   above both roofs (towers, penthouses, the church clerestory) keep their height. Load cost ~140 ms + ~235 ms;
   wall spot 14.4 ms, 8.19 Mtris, 186 calls, GL error 0. Not covered: indexed or transformed landmark meshes in the
   coplanar pass; terrain.
-- Palm rebuilt (same day) from Phoenix canariensis botany instead of the old two-ring frond fan: diamond leaf-base
-  scars as a faceted lattice (dark grooves via `stripes`), a pineapple knob of pruned stubs, ~90 fronds on a
-  golden-angle spiral (young upright, old arching below the knob), each a bent rachis carrying V-folded alpha cards
-  painted with leaflets (spiny base), plus orange date stalks. New palm params: relief, knob, knobH, spread, fold,
-  planes, spines, leaflets, fruit, fruitCol. Shrubs re-tuned in treelab. Cost: ~6k tris per palm (old ~2.2k), and
-  all 429 palms draw at full detail; Palm Drive view 5.67 -> 8.49 Mtris, 20.4 -> 22.6 ms (High, 2048x1536, noisy pane).
 
 ## foliage 2026-10-29: Genshin / BotW look for grass, trees and sky
 Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree against a deep blue sky).
@@ -531,6 +531,27 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   grass adds ~0.4 ms of overdraw (10.7 ms at the old heights). GL error 0.
 - Seen while testing, not fixed: setting the clock to night before any daytime frame has rendered draws nothing
   (shadow sampler bound to a texture that isn't a depth map yet); fine once one day frame has rendered.
+
+## perf 2026-10-29: frame cost, frame cap, fans
+- Trees (stanford.js `forest`): palms were `always` full detail out to 1.5 km (429 x ~6k tris, drawn in both the camera
+  and shadow passes, ~5 Mtris/frame). Palms now bake into the impostor atlas like the other trees and draw full
+  detail within `LOD.full * PALM_K` (1.4 -> ~310 m on High). New per-frame view culling (`trees.cull`, called via
+  `world.beforeRender` from kit.js after the camera is placed): only near trees inside the view frustum, or whose
+  sun shadow can reach into it, go into the instance buffers. Spawn view 8.43 -> 1.89 Mtris.
+- Post (kit.js `LitePipeline`, bloomLite scenes): RenderPass > bloom > diffusion > PostShader > OutputPass was five
+  full-res half-float passes; now the scene renders to one target, bloom/diffusion build only their low-res glows,
+  and a single pass adds both, grades and writes sRGB to the canvas. Pixel-identical where the scene matched.
+  Canvas `antialias` off (it never applied: everything drew into post targets first). Other scenes keep the composer.
+- Shadows (kit.js `SHADOW`): the same 4x4 bilinear-weighted PCF, done as 4 hardware-filtered compares
+  (`sampler2DShadow`, depth texture compare mode + linear) instead of 16 taps, on every lit fragment.
+- Frame cap (kit.js `paced`, pause panel "Frame cap": 30 / 60 / Uncapped, localStorage `triton.fpsCap`, default 60):
+  120 Hz screens no longer draw 120 fps. No input for 8 s -> 30 fps, unfocused window -> 15 fps; any input restores.
+  The Auto governor's thresholds follow the cap, and a step up that doesn't hold backs off 15 s -> 4 min.
+- Numbers (1512x945 @ dpr 2 = 3024x1890, M4, hidden pane; throughput = 30 frames then one sync): look-0.6 view
+  16.5 -> 9.6 ms; spawn `triton.bench` 21.8 ms / 8.43 Mtris -> 13.8 ms / 1.89 Mtris (bench has a ~17 ms sync
+  floor in the hidden pane, so use throughput for GPU cost). GL error 0, no console errors.
+- Known gaps: pacing verified by simulation (60-165 Hz), not live (rAF doesn't run in the hidden pane). Leaves
+  (~1.8 ms) and grass (~1 ms) are now the biggest scene layers; impostors/blobs are not view-culled.
 - Top-down grass (same day): seen from above, the crossed tuft cards read as X marks over bare ground. New `topDown`
   (grass shared preset, slider "face camera above"): as the view onto a blade steepens (sine of elevation 0.3..0.8),
   cards turn ~80% toward the camera and lie back away from it (0.3-0.9 rad), the way camera-facing grass does in

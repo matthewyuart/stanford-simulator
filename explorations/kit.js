@@ -44,7 +44,7 @@ export const U = {
   uTime: { value: 0 },
   uWind: { value: new THREE.Vector2(1, 0.35) },
   uShadowOn: { value: 0 },
-  uShadowMap: { value: (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t; })() },
+  uShadowMap: { value: Object.assign(new THREE.DepthTexture(1, 1), { compareFunction: THREE.LessEqualCompare, needsUpdate: true }) }, // a sampler2DShadow needs a compare-mode depth texture bound, even unused
   uShadowMatrix: { value: new THREE.Matrix4() },
   uShadowTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
   uFocus: { value: new THREE.Vector3() }, // the character's chest: foliage between it and the camera dissolves
@@ -90,7 +90,7 @@ function mixPalette(a, b, t) {
 // Cloud shadows: the sky's cumulus deck (same noise, threshold and drift as sky.js) traced along the light onto
 // the world, so the shadows on the lawns are the clouds overhead. Off (uCloudShadow 0) at night.
 export const SHADOW = /* glsl */`
-uniform sampler2D uShadowMap, uCloudTex; uniform mat4 uShadowMatrix; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH; uniform vec2 uShadowTexel, uCloudDrift; uniform vec3 uCloudSun;
+uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex; uniform mat4 uShadowMatrix; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH; uniform vec2 uShadowTexel, uCloudDrift; uniform vec3 uCloudSun;
 float cloudShadow(vec3 wp){
   if (uCloudShadow <= 0.0) return 1.0;
   vec2 q = (wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y)) * (0.11 / uCloudH) + uCloudDrift;
@@ -104,13 +104,14 @@ float shadowAt(vec3 wp){
   vec4 sc = uShadowMatrix * vec4(wp, 1.0); vec3 p = sc.xyz / sc.w;
   if (p.x < 0. || p.x > 1. || p.y < 0. || p.y > 1. || p.z > 1.) return cs;
   // bilinear-weighted 4x4 PCF (a smooth 3x3 tent): shadow edges slide continuously instead of stepping a texel
-  // at a time, so eave and canopy shadows no longer leave dotted streaks on walls and lawns
+  // at a time, so eave and canopy shadows no longer leave dotted streaks on walls and lawns. The same filter as
+  // 16 depth compares, done as 4 hardware-filtered ones: each pair of texel columns (weights 1-f,1 and 1,f) is one
+  // bilinear compare placed between them by its weight ratio.
   vec2 t = p.xy / uShadowTexel - 0.5, f = fract(t), base = (floor(t) + 0.5) * uShadowTexel;
-  float s = 0.;
-  for (int x = -1; x <= 2; x++) for (int y = -1; y <= 2; y++) {
-    float w = (x == -1 ? 1.0 - f.x : x == 2 ? f.x : 1.0) * (y == -1 ? 1.0 - f.y : y == 2 ? f.y : 1.0);
-    s += w * step(p.z - 0.0008, texture2D(uShadowMap, base + vec2(x, y) * uShadowTexel).r);
-  }
+  vec2 wa = 2.0 - f, wb = 1.0 + f, oa = (1.0 / wa - 1.0) * uShadowTexel, ob = (1.0 + f / wb) * uShadowTexel;
+  float z = p.z - 0.0008;
+  float s = wa.x * wa.y * texture(uShadowMap, vec3(base + oa, z)) + wb.x * wa.y * texture(uShadowMap, vec3(base + vec2(ob.x, oa.y), z))
+          + wa.x * wb.y * texture(uShadowMap, vec3(base + vec2(oa.x, ob.y), z)) + wb.x * wb.y * texture(uShadowMap, vec3(base + ob, z));
   return mix(1.0, s / 9.0, min(uShadowOn, 1.0)) * cs;
 }`;
 
@@ -643,9 +644,11 @@ class DiffusionPass extends Pass {
     const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
     this.a = rt(); this.b = rt();
     const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
-    this.down = mat(`uniform sampler2D tSrc; uniform vec2 uPx; varying vec2 vUv;
-      void main(){ vec3 s = vec3(0.); for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) s += min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb, vec3(1.5));
-        gl_FragColor = vec4(s / 16.0, 1.0); }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
+    // uK > 0 (the merged pipeline): the bloom isn't in tSrc yet, so its low-res glow is added here
+    this.down = mat(`uniform sampler2D tSrc, t8, t16; uniform vec2 uPx; uniform float uK; varying vec2 vUv;
+      void main(){ vec3 s = vec3(0.), bl = uK > 0. ? uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb) : vec3(0.);
+        for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) s += min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb + bl, vec3(1.5));
+        gl_FragColor = vec4(s / 16.0, 1.0); }`, { tSrc: { value: null }, t8: { value: null }, t16: { value: null }, uK: { value: 0 }, uPx: { value: new THREE.Vector2() } });
     this.blur = mat(`uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
       void main(){ vec3 s = vec3(0.); float w = 0.;
         for (int i = -7; i <= 7; i++) { float k = exp(-float(i * i) / 18.0); s += texture2D(tSrc, vUv + uDir * float(i) * 2.2).rgb * k; w += k; }
@@ -658,12 +661,16 @@ class DiffusionPass extends Pass {
   }
   setSize(w, h) { const sw = Math.max(1, Math.round(w / 8)), sh = Math.max(1, Math.round(h / 8)); this.a.setSize(sw, sh); this.b.setSize(sw, sh); this.res = [sw, sh]; }
   run(renderer, mat, target) { this.quad.material = mat; renderer.setRenderTarget(target); this.quad.render(renderer); }
-  render(renderer, writeBuffer, readBuffer) {
-    const [sw, sh] = this.res;
-    this.down.uniforms.tSrc.value = readBuffer.texture; this.down.uniforms.uPx.value.set(1 / readBuffer.width, 1 / readBuffer.height);
+  glow(renderer, src, bloom = null) { // the 1/8-res glow (this.a); bloom: a BloomLitePass whose glow() already ran
+    const [sw, sh] = this.res, d = this.down.uniforms;
+    d.tSrc.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height);
+    d.uK.value = bloom ? bloom.strength : 0; if (bloom) { d.t8.value = bloom.a.texture; d.t16.value = bloom.c.texture; }
     this.run(renderer, this.down, this.a);
     this.blur.uniforms.tSrc.value = this.a.texture; this.blur.uniforms.uDir.value.set(1 / sw, 0); this.run(renderer, this.blur, this.b);
     this.blur.uniforms.tSrc.value = this.b.texture; this.blur.uniforms.uDir.value.set(0, 1 / sh); this.run(renderer, this.blur, this.a);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    this.glow(renderer, readBuffer);
     this.mix.uniforms.tDiffuse.value = readBuffer.texture; this.mix.uniforms.tGlow.value = this.a.texture;
     this.run(renderer, this.mix, this.renderToScreen ? null : writeBuffer);
   }
@@ -701,7 +708,7 @@ class BloomLitePass extends Pass {
     this.a.setSize(...s8); this.b.setSize(...s8); this.c.setSize(...s16); this.d.setSize(...s16); this.s8 = s8; this.s16 = s16;
   }
   run(renderer, mat, target) { this.quad.material = mat; renderer.setRenderTarget(target); this.quad.render(renderer); }
-  render(renderer, writeBuffer, readBuffer) {
+  glow(renderer, readBuffer) { // the 1/8 (this.a) and 1/16 (this.c) glow levels
     const [w8, h8] = this.s8, [w16, h16] = this.s16, bl = this.blur.uniforms;
     this.pre.uniforms.tSrc.value = readBuffer.texture; this.pre.uniforms.uPx.value.set(1 / readBuffer.width, 1 / readBuffer.height); this.run(renderer, this.pre, this.a);
     bl.tSrc.value = this.a.texture; bl.uDir.value.set(1 / w8, 0); this.run(renderer, this.blur, this.b);
@@ -709,8 +716,51 @@ class BloomLitePass extends Pass {
     this.down.uniforms.tSrc.value = this.a.texture; this.down.uniforms.uPx.value.set(1 / w8, 1 / h8); this.run(renderer, this.down, this.c);
     bl.tSrc.value = this.c.texture; bl.uDir.value.set(1 / w16, 0); this.run(renderer, this.blur, this.d);
     bl.tSrc.value = this.d.texture; bl.uDir.value.set(0, 1 / h16); this.run(renderer, this.blur, this.c);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    this.glow(renderer, readBuffer);
     const m = this.mix.uniforms; m.tDiffuse.value = readBuffer.texture; m.t8.value = this.a.texture; m.t16.value = this.c.texture; m.uK.value = this.strength;
     this.run(renderer, this.mix, this.renderToScreen ? null : writeBuffer);
+  }
+}
+
+// The bloomLite scenes' post chain in two full-resolution passes instead of five: the scene renders into one
+// half-float target, bloom and diffusion build their low-res glows from it, and a single pass adds both glows,
+// grades (PostShader) and writes sRGB straight to the canvas. Same look as RenderPass > bloom > diffusion >
+// PostShader > OutputPass, without three extra full-screen read+writes (~46 MB each at 3024x1890).
+// Speaks just enough of EffectComposer's API (setPixelRatio, setSize, render) for createApp.
+class LitePipeline {
+  constructor(renderer, scene, camera, bloom, diffusion, post) {
+    Object.assign(this, { renderer, scene, camera, bloom, diffusion, post, pr: renderer.getPixelRatio(), w: 1, h: 1 });
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const P = post.uniforms;
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { ...P, tDiffuse: { value: this.rt.texture }, t8: { value: bloom.a.texture }, t16: { value: bloom.c.texture }, uK: { value: 0 },
+        tGlow: { value: diffusion.a.texture }, uAmount: { value: 0 } },
+      vertexShader: QUAD_VS, depthTest: false, depthWrite: false,
+      fragmentShader: PostShader.fragmentShader
+        .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, t8, t16, tGlow; uniform float uK, uAmount;')
+        .replace('vec3 c = texture2D(tDiffuse, vUv).rgb;', `vec3 c = texture2D(tDiffuse, vUv).rgb;
+    if (uK > 0.) c += uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb);  // BloomLitePass mix
+    if (uAmount > 0.) { vec3 b = texture2D(tGlow, vUv).rgb;                            // DiffusionPass mix
+      vec3 screen = 1.0 - (1.0 - clamp(c, 0., 1.)) * (1.0 - clamp(b, 0., 1.) * 0.85); c = mix(c, max(c, screen), uAmount); }`)
+        .replace('gl_FragColor = vec4(c, 1.0);', 'gl_FragColor = linearToOutputTexel(vec4(c, 1.0));'), // OutputPass: sRGB out
+    });
+    this.quad = new FullScreenQuad(this.mat);
+  }
+  setPixelRatio(pr) { this.pr = pr; this.setSize(this.w, this.h); }
+  setSize(w, h) {
+    this.w = w; this.h = h; const W = Math.floor(w * this.pr), H = Math.floor(h * this.pr);
+    this.rt.setSize(W, H); this.bloom.setSize(W, H); this.diffusion.setSize(W, H);
+  }
+  render() {
+    const { renderer, rt, bloom, diffusion, mat } = this, u = mat.uniforms;
+    renderer.setRenderTarget(rt); renderer.render(this.scene, this.camera);
+    const b = bloom.enabled, d = diffusion.enabled;
+    if (b) bloom.glow(renderer, rt);
+    if (d) diffusion.glow(renderer, rt, b ? bloom : null);
+    u.uK.value = b ? bloom.strength : 0; u.uAmount.value = d ? diffusion.uniforms.uAmount.value : 0;
+    renderer.setRenderTarget(null); this.quad.render(renderer);
   }
 }
 
@@ -757,7 +807,8 @@ const dampAngle = (a, b, rate, dt) => { const d = Math.atan2(Math.sin(b - a), Ma
 
 export function createApp(cfg) {
   const dpr = Math.min(devicePixelRatio, 2);
-  const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+  // no canvas MSAA: every scene draws into a post target first, so the canvas only ever gets one full-screen quad
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight);
   renderer.toneMapping = THREE.NoToneMapping;
   document.body.prepend(renderer.domElement);
@@ -883,32 +934,47 @@ export function createApp(cfg) {
   });
 
   // ---- post
-  const composer = new EffectComposer(renderer);
-  composer.setPixelRatio(dpr); composer.setSize(innerWidth, innerHeight);
-  composer.addPass(new RenderPass(scene, camera));
   const bloom = cfg.bloomLite ? new BloomLitePass(cfg.bloom ?? 0.12, cfg.bloomThreshold ?? 0.9) // HDR-highlight bloom
     : new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), cfg.bloom ?? 0.55, 0.7, 0.92);
-  composer.addPass(bloom);
   const diffusion = new DiffusionPass(cfg.diffusion ?? 0);
-  composer.addPass(diffusion);
   const post = new ShaderPass(PostShader);
   post.uniforms.uGrain.value = cfg.grain ?? 0.03; post.uniforms.uPoster.value = cfg.poster ?? 0;
   post.uniforms.uVignette.value = cfg.vignette ?? 0.35;
   if (cfg.grade) { const g = post.uniforms; g.uShoulder.value = 1; g.uLift.value.fromArray(cfg.grade.lift ?? [0, 0, 0]); g.uGain.value.fromArray(cfg.grade.gain ?? [0, 0, 0]); g.uSat.value = cfg.grade.sat ?? 1; }
-  composer.addPass(post);
-  composer.addPass(new OutputPass());
+  let composer;
+  if (cfg.bloomLite) composer = new LitePipeline(renderer, scene, camera, bloom, diffusion, post); // two full-res passes
+  else {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(diffusion); composer.addPass(post); composer.addPass(new OutputPass());
+  }
+  composer.setPixelRatio(dpr); composer.setSize(innerWidth, innerHeight);
 
   // quality controls live in the pause panel; the fps readout toggles with ` and stays hidden by default
   const qSel = document.createElement('label');
   qSel.innerHTML = `<span>Quality</span><select>${['auto', ...TIERS].map(t => `<option value="${t}">${t === 'auto' ? 'Auto' : QUALITY[t].name}</option>`).join('')}</select>`;
   const fpsBox = document.createElement('label');
   fpsBox.innerHTML = '<span>Show FPS</span><input type="checkbox">';
+  // frame cap: 120 Hz screens would otherwise draw every frame twice as often for no visible gain (and spin the
+  // fans). Idle (no input for 8 s) drops to 30 fps, an unfocused window to 15; any input snaps back.
+  const CAPS = { 30: '30 fps', 60: '60 fps', 0: 'Uncapped' };
+  const capSel = document.createElement('label');
+  capSel.innerHTML = `<span>Frame cap</span><select>${Object.entries(CAPS).map(([v, n]) => `<option value="${v}">${n}</option>`).join('')}</select>`;
+  let fpsCap = +(store.get('triton.fpsCap') ?? 60) || 0, lastInput = performance.now();
+  capSel.querySelector('select').value = String(fpsCap);
+  capSel.querySelector('select').addEventListener('change', e => { fpsCap = +e.target.value; store.set('triton.fpsCap', String(fpsCap)); });
+  for (const ev of ['keydown', 'mousemove', 'mousedown', 'wheel', 'pointerlockchange', 'focus']) addEventListener(ev, () => { lastInput = performance.now(); }, { passive: true });
+  const capMs = now => { // the current frame interval target (0: every display frame)
+    if (!document.hasFocus()) return 1000 / 15;
+    if (now - lastInput > 8000 && !locked()) return 1000 / 30;
+    if (now - lastInput > 8000) return Math.max(fpsCap ? 1000 / fpsCap : 0, 1000 / 30);
+    return fpsCap ? 1000 / fpsCap : 0;
+  };
   const panel = cfg.panel ? tuningPanel([
     ['Bloom', 0, 1.5, bloom.strength, v => bloom.strength = v],
     ['Diffusion', 0, 1, diffusion.uniforms.uAmount.value, v => diffusion.uniforms.uAmount.value = v],
     ['Grain', 0, 0.12, post.uniforms.uGrain.value, v => post.uniforms.uGrain.value = v],
     ...(day ? [['Time', 0, 24, day.hour, v => day.set(v)]] : []),
-  ], requestLock, [qSel, fpsBox, ...(day ? [Object.assign(document.createElement('label'), { innerHTML: '<span>Clock</span><input type="checkbox">' })] : [])]) : null;
+  ], requestLock, [qSel, capSel, fpsBox, ...(day ? [Object.assign(document.createElement('label'), { innerHTML: '<span>Clock</span><input type="checkbox">' })] : [])]) : null;
   if (day) { // time slider shows HH:MM and follows keys / the clock; the checkbox runs a slow clock (1 game min per s)
     day.set(day.hour); // again, now that the bloom pass exists
     const rows = panel ? [...panel.querySelectorAll('label')] : [];
@@ -934,7 +1000,8 @@ export function createApp(cfg) {
     const S = cfg.sun.extent ?? 90;
     sun?.rt.dispose(); sun?.rt.depthTexture.dispose();
     const rt = new THREE.WebGLRenderTarget(size, size);
-    rt.depthTexture = new THREE.DepthTexture(size, size);
+    rt.depthTexture = new THREE.DepthTexture(size, size); // compare mode + linear: each lookup is a 2x2 PCF in hardware
+    Object.assign(rt.depthTexture, { compareFunction: THREE.LessEqualCompare, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     U.uShadowMap.value = rt.depthTexture; U.uShadowOn.value = 1; U.uShadowTexel.value.set(1 / size, 1 / size);
     sun = { ...(sun ?? {
       cam: new THREE.OrthographicCamera(-S, S, S, -S, 1, 1400),
@@ -945,7 +1012,7 @@ export function createApp(cfg) {
   if (cfg.sun) { shadowMap(cfg.sun.size ?? 2048); sun.cam.layers.enable(1); } // layer 1: shadow-only casters (tree canopies)
 
   // ---- quality: preset + (in Auto) a resolution governor driven by real frame times
-  let Q = null, auto = false, scale = 1, frames = 0, acc = 0, n = 0, calm = 0, fpsShown = 0;
+  let Q = null, auto = false, scale = 1, frames = 0, acc = 0, n = 0, calm = 0, fpsShown = 0, raisedAt = -1e9, holdUntil = 0, backoff = 15000;
   const applyRes = () => {
     const d = Math.max(0.5, Math.min(dpr, Q.dpr) * scale);
     renderer.setPixelRatio(d); composer.setPixelRatio(d); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
@@ -963,19 +1030,21 @@ export function createApp(cfg) {
   };
   qSel.querySelector('select').addEventListener('change', e => setQuality(e.target.value));
   window.triton.setQuality = setQuality;
-  const govern = rawDt => { // called every frame with the real (unclamped) frame time
+  const govern = (rawDt, cap) => { // called every frame with the real (unclamped) frame time and the cap's interval
     if (rawDt > 0.25 || document.hidden) return; // tab switches / hitches aren't load
     acc += rawDt; n++;
     if (acc < 1) return;
     const ms = acc / n * 1000; acc = 0; n = 0; fpsShown = 1000 / ms;
     fpsEl.textContent = `${Math.round(fpsShown)} fps · ${ms.toFixed(1)} ms · ${Q.name}${auto ? ' (auto)' : ''} · ${renderer.getPixelRatio().toFixed(2)}x`;
     if (!auto) return;
-    const tier = TIERS.indexOf(TIERS.find(t => QUALITY[t] === Q));
-    if (ms > 19) { // under ~52 fps: shed resolution first, then detail
+    const tier = TIERS.indexOf(TIERS.find(t => QUALITY[t] === Q)), now = performance.now();
+    // thresholds follow the cap: holding 60 (or the idle 30) is "calm", falling well behind it is load
+    if (ms > Math.max(19, cap * 1.15)) { // under ~52 fps (or the cap): shed resolution first, then detail
       calm = 0;
+      if (now - raisedAt < 6000) { holdUntil = now + backoff; backoff = Math.min(240000, backoff * 2); } // the last step up didn't hold: wait longer before retrying
       if (scale > 0.6) { scale = Math.max(0.6, scale - 0.1); applyRes(); } else if (tier > 0) { scale = 1; setTier(TIERS[tier - 1]); }
-    } else if (ms < 14.5 && ++calm >= 3) { // comfortably over ~68 fps for 3 s: give quality back
-      calm = 0;
+    } else if (ms < Math.max(14.5, cap * 1.06) && ++calm >= 3 && now > holdUntil) { // keeping up for 3 s: give quality back
+      calm = 0; raisedAt = now;
       if (scale < 1) { scale = Math.min(1, scale + 0.1); applyRes(); } else if (tier < TIERS.length - 1) setTier(TIERS[tier + 1]);
     }
   };
@@ -1281,7 +1350,7 @@ export function createApp(cfg) {
 
   const frame = (_, bench = false) => {
     const raw = clock.getDelta(), dt = bench ? 1 / 30 : Math.min(raw, 0.05), t = clock.elapsedTime; // stepped (debug) frames advance 1/30 s
-    if (!bench) govern(raw);
+    if (!bench) govern(raw, capMs(performance.now()));
     frames++;
     const R = RIGS[rig];
 
@@ -1392,13 +1461,21 @@ export function createApp(cfg) {
     for (const b of world.billboards) b.rotation.y = Math.atan2(camera.position.x - b.position.x, camera.position.z - b.position.z);
     post.uniforms.uTime.value = t;
     sky.position.copy(camera.position); // the dome travels with the eye, so big worlds never leave it
+    world.beforeRender?.(camera, pos); // per-frame view culling (stanford.js: near trees)
     if (sun && U.uShadowOn.value > 0.01 && (frames % Q.shadowEvery === 0 || bench)) renderShadows(pos); // no depth pass at night (strength 0)
     bloom.enabled = Q.post && bloom.strength > 0.001;            // skip passes that would draw nothing
     diffusion.enabled = Q.post && diffusion.uniforms.uAmount.value > 0.001;
     composer.render();
   };
+  let lastDraw = 0;
+  const paced = now => { // skip display frames to hold the cap; keeps the phase so 144 Hz still averages 60
+    const iv = capMs(now), el = now - lastDraw;
+    if (iv && el < iv - 1.5) return;
+    lastDraw = iv && el < iv * 2 ? lastDraw + iv : now; // on schedule: stay on the grid; fell behind: restart from now
+    frame();
+  };
   setQuality(store.get('triton.quality') || 'auto');
-  { const t0 = performance.now(); renderer.compileAsync(scene, camera).then(() => { performance.measure('load:compileAsync', { start: t0, end: performance.now() }); renderer.setAnimationLoop(frame); }); }
+  { const t0 = performance.now(); renderer.compileAsync(scene, camera).then(() => { performance.measure('load:compileAsync', { start: t0, end: performance.now() }); renderer.setAnimationLoop(paced); }); }
   // Debug: render frames on demand (works even when the tab isn't painting) and post a PNG to the dev server.
   window.triton.snap = async (name = 'snap', frames = 6) => {
     for (let i = 0; i < frames; i++) frame(0, true);
