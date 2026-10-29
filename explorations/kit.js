@@ -999,10 +999,11 @@ export function createApp(cfg) {
   // ---- web-swing (after Insomniac's Spider-Man; fun mode): hold to shoot a web at what's inside the aim zone (the
   // [ ] brackets mid-screen). Webs stick only to real things: the drawn buildings (world.raycast) or the top of a tree
   // (world.treeTops), with a clear line from the hand. A high point swings you (the rope only pulls, a push carries
-  // you along your heading, and at the top of the forward arc you let go; hold on to chain the next web). A point
+  // you along your heading, and you don't swing back past the top of the arc). A point
   // that isn't high enough to swing under is a web-zip: arms shoot out, the web connects, one hard yank launches you
-  // at the point and the web lets go, so you fly there rather than being reeled in. One web per second (WEB_CD): hold
-  // the key and they keep firing on that beat. Shift reels in; Jump lets go with a jump.
+  // at the point and the web lets go, so you fly there rather than being reeled in. One web per second (WEB_CD). A
+  // swing lasts until you let go of the key or jump, and the next web needs a fresh press; held zips chain on the
+  // beat. Shift reels in; Jump lets go with a jump.
   // A released web stays where it was and fades out.
   const WEB_CD = 1.0; // s between webs (swing or zip)
   const SWING = { range: 62, maxSpeed: 38, reel: 1.2, reelFast: 9, clear: 1.4, kick: 4, push: 10, releaseUp: 3.5, jumpUp: 7, zipShoot: 0.16, zipSpeed: 40 };
@@ -1057,7 +1058,8 @@ export function createApp(cfg) {
     camera.getWorldDirection(camF); camF.y = 0; camF.normalize();
     aim.set(c.x - pos.x, 0, c.z - pos.z); if (aim.lengthSq() < 1e-4) aim.copy(camF); aim.normalize(); // the swing carries you toward what you shot
     hookAt.set(c.x, c.y, c.z); ropeL = hookAt.distanceTo(rd.set(pos.x, pos.y + 1.6, pos.z));
-    hook = hookAt; ropeShow = 0; fling = false; mv.hand = -mv.hand; mv.webCD = WEB_CD; // no spamming: the next web is a second away mv.rising = false; ghostFade = Math.min(ghostFade, 0.6);
+    hook = hookAt; ropeShow = 0; fling = false; mv.hand = -mv.hand; ghostFade = Math.min(ghostFade, 0.6);
+    mv.webCD = WEB_CD; // no spamming: the next web is a second away
     if (c.zip) { setMode('zip'); window.triton.lastWeb = 'zip'; return true; }
     const floor = heightAt(hookAt.x, hookAt.z) + SWING.clear + 1.6; // lowest the hand may swing to
     ropeMax = Math.min(ropeL, hookAt.y - floor); // longer than that: zipped in fast
@@ -1073,6 +1075,7 @@ export function createApp(cfg) {
   const releaseHook = (jump = false) => {
     if (!hook) return;
     const zip = mv.mode === 'zip'; dropWeb(); fling = true; setMode('air');
+    if (!zip) mv.webLatch = true; // a swing is over: the next web needs a fresh press, not just the cooldown
     if (zip) { if (jump) vy = Math.max(vy, JUMP_V); return; } // let go before the yank: just drop
     if (jump) vy = Math.max(vy, 0) + SWING.jumpUp; else if (vy > -2) vy += SWING.releaseUp; // let go on the upswing: launch
     vel.x *= 1.06; vel.z *= 1.06;
@@ -1158,7 +1161,8 @@ export function createApp(cfg) {
     if (mv.mode === 'glide' && !has('glide')) setMode('air');
     // -- web
     const webWant = has('web') && (hookHeld || fun.down('web', keys));
-    if (webWant && !hook && mv.webCD <= 0) { if (!findAnchor()) mv.webCD = 0.1; }
+    if (!webWant) mv.webLatch = false; // the key came up: the next press can fire
+    if (webWant && !hook && !mv.webLatch && mv.webCD <= 0) { if (!findAnchor()) mv.webCD = 0.1; }
     else if (!webWant && hook && mv.mode !== 'zip') releaseHook(); // a fired zip always gets its yank (a tap is enough)
     if (!has('web') && hook) releaseHook();
 
@@ -1216,10 +1220,10 @@ export function createApp(cfg) {
         const out = vel.x * rd.x + vy * rd.y + vel.z * rd.z;
         if (out > 0) { vel.x -= rd.x * out; vy -= rd.y * out; vel.z -= rd.z * out; }
       }
-      // at the top of the forward arc (under or past the anchor) let go, so a swing never carries you back
-      if (vy > 1) mv.rising = true;
-      const ahead = (pos.x - hook.x) * aim.x + (pos.z - hook.z) * aim.z;
-      if (mv.rising && vy <= 0.3 && mv.t > 0.35 && ahead > -0.35 * ropeL) releaseHook();
+      // the swing lasts until you let go (or jump); past the top of the forward arc it doesn't carry you back:
+      // speed against your heading bleeds off, so you settle under the anchor instead
+      const back = vel.x * aim.x + vel.z * aim.z;
+      if (back < 0) { const k = 1 - Math.exp(-4 * dt); vel.x -= aim.x * back * k; vel.z -= aim.z * back * k; }
     }
     // -- collision: swept, so no speed goes through a wall; hitting one drops the speed into it
     if (sweep(p0)) {
