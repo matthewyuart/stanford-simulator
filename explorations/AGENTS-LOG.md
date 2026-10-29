@@ -594,3 +594,12 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   - Bench at 201.9, 28.3: 8.6 ms, 2.29 Mtris, 168 calls, GL error 0 (2560x1600).
   - Known gaps: ~840 exact-coplanar pairs remain. Some are in faces pushed by two rules at once; others are in
     shared/indexed tiny prototype meshes at the origin. Ground is not in the pass.
+
+- Road -> grass borders, after Fortnite's (same day): car roads get a dusty shoulder strip (paint, road width +3.4 m)
+  under the curb; path verges widened (+2 m). The grass mask now has a soft ramp beside every road and path (grey
+  band, drawn with 'darken' so it never lifts a black), and a shared noise threshold (`TURF_EDGE` in stanford.js)
+  breaks that ramp into ragged grass/dirt patches. The painted turf (groundMat) and the blades (maskField) use the
+  same function, so they agree. The bare shoulder gets gravelly grain and a darker fringe at the turf line.
+  Blades stop 0.3 m from the road edge (was 0.6). The grass `edge` fade (4 extra noisy mask taps per vertex,
+  ~0.5 ms) is now 0 in the presets: the ramp already thins grass at roads; it stays as a slider for hard edges.
+  Spawn view (2048x1536): 10.3 ms; GL error 0.
