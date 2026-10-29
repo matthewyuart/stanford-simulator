@@ -151,7 +151,7 @@ export function funSettings() {
   render();
 
   // the web aim zone (fractions of the screen) and the marker on the point a web would take right now
-  const ZONE = { w: 0.34, h: 0.3 };
+  const ZONE = { w: 0.34, h: 0.36 };
   const zone = document.createElement('div'); zone.className = 'fun-zone'; zone.innerHTML = '<i></i><i></i><b></b>';
   const mark = document.createElement('div'); mark.className = 'fun-mark';
   document.body.append(zone, mark);
