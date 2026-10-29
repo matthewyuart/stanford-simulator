@@ -334,7 +334,7 @@ const PostShader = {
     vec3 c = texture2D(tDiffuse, vUv).rgb;
     if (uSpeed > 0.001) { // speed blur: the edges streak in toward the middle, the centre stays sharp (whatever was
       vec2 d = vUv - 0.5;   // already added to c, like bloom, is kept: only the scene's own detail is smeared)
-      float m = uSpeed * smoothstep(0.12, 0.55, length(d));
+      float m = uSpeed * smoothstep(0.234, 0.535, length(d)); // reaches 70% of the way in from the edges it used to
       if (m > 0.002) {
         vec3 base = texture2D(tDiffuse, vUv).rgb, sum = vec3(0.);
         float j = hash(gl_FragCoord.xy); // per-pixel jitter: one smooth smear instead of stepped copies
@@ -1178,16 +1178,15 @@ export function createApp(cfg) {
     const dx = pos.x - from.x, dy = pos.y - from.y, dz = pos.z - from.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2));
     pos.copy(from); cN.set(0, 0, 0); let hit = false;
     for (let i = 0; i < n; i++) {
-      pos.x += dx / n; pos.y += dy / n; pos.z += dz / n;
       const py = pos.y;
+      pos.x += dx / n; pos.y += dy / n; pos.z += dz / n;
       const p = world.collide?.(pos, 0.45); if (p?.n) { cN.x += p.x; cN.z += p.z; hit = true; }
       resolve(world.colliders, pos, 0.45);
-    }
       if (vert && pos.y < py) { const g = heightAt(pos.x, pos.z, py); if (pos.y < g) pos.y = g; }
       else if (vert && pos.y > py) { const c = world.ceiling?.(pos.x, pos.z, py + 1.75, pos.y + 1.8); if (c != null) pos.y = Math.min(pos.y, c - 1.8); }
+    }
     return hit;
   };
-  const smooth01 = x => x * x * (3 - 2 * x);
   // Last line of defence: whatever moved you this frame (a rope, pushes from two walls at once), the frame never
   // ends on the far side of a wall. A wall crossed at waist or shoulder height puts you back on the near side.
   const unCross = from => {
@@ -1202,6 +1201,7 @@ export function createApp(cfg) {
       mv.contactN.set(h.nx / nl, 0, h.nz / nl); mv.contactT = 0;
     }
   };
+  const smooth01 = x => x * x * (3 - 2 * x);
   // one frame on foot: abilities, integration, collision, ground. Returns nothing; updates pos, vel, vy, air, mv.
   const stepFoot = (dt, moving) => {
     const has = a => !!fun?.has(a), tapped = a => !!fun && taps.has(fun.code(a));

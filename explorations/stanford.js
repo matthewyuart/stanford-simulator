@@ -720,22 +720,6 @@ function separateCoplanar(srcs, D = 0.08) {
     const box = ax >= ay && ax >= az ? oy > 0.05 && oz > 0.05 : ay >= az ? ox > 0.05 && oz > 0.05 : ox > 0.05 && oy > 0.05;
     return box && !apart(p.q, q.q) && !apart(q.q, p.q);
   };
-  const under = new Map(); // run -> [run in front of it, how far it must step back to be D behind that one's plane, ...]
-  const later = (p, q) => p.c < q.c || (p.c === q.c && p.o < q.o); // q was built after p
-  for (const [k, L] of buckets) { // pairs within a bucket and with the next plane-offset bucket (sweep along x)
-    const cz = k % STEP - 512, next = buckets.get(k + STEP) ?? [], inNext = new Set(next);
-    const all = L.concat(next).sort((p, q) => p.x0 - q.x0);
-    for (let i = 0; i < all.length; i++) {
-      const p = all[i];
-      for (let m = i + 1; m < all.length && all[m].x0 <= p.x1; m++) {
-        const q = all[m], fp = srcs[p.c].fixed, fq = srcs[q.c].fixed;
-        if ((inNext.has(p) && inNext.has(q)) || p.run === q.run || (fp && fq)) continue; // next bucket's pair, one face, or two fixed
-        if (Math.max(Math.floor(p.z0 / 32), Math.floor(q.z0 / 32)) !== cz) continue; // counted in the strip both first share
-        if (Math.abs(p.pd - q.pd) >= D - 0.003 || p.nx * q.nx + p.ny * q.ny + p.nz * q.nz < 0.999 || !overlap(p, q)) continue;
-        if (p.s !== q.s) { // back to back: only two-sided faces show each other's back; both step out to D apart
-          if (srcs[p.c].double && srcs[q.c].double && !srcs[p.c].rigid && !srcs[q.c].rigid) { const g = p.s * (p.pd - q.pd); p.out = Math.max(p.out, (D - g) / 2); q.out = Math.max(q.out, (D - g) / 2); } // g < 0: they face into each other
-          continue;
-        }
   // Landmark meshes (`rigid`) are closed one-sided shells: a face of one moved on its own opens a slit you can see
   // the sky through. So they move by whole connected pieces (triangles welded by shared corners), never by face.
   for (const src of srcs) if (src.rigid && !src.comp) {
@@ -753,6 +737,22 @@ function separateCoplanar(srcs, D = 0.08) {
   }
   const shifts = new Map(); // "source:piece" -> the largest step asked of it (along a face's facing)
   const shift = (t, k) => { const id = `${t.c}:${srcs[t.c].comp[t.o / 9]}`, e = shifts.get(id); if (!e || Math.abs(k) > Math.abs(e.k)) shifts.set(id, { t, k }); };
+  const under = new Map(); // run -> [run in front of it, how far it must step back to be D behind that one's plane, ...]
+  const later = (p, q) => p.c < q.c || (p.c === q.c && p.o < q.o); // q was built after p
+  for (const [k, L] of buckets) { // pairs within a bucket and with the next plane-offset bucket (sweep along x)
+    const cz = k % STEP - 512, next = buckets.get(k + STEP) ?? [], inNext = new Set(next);
+    const all = L.concat(next).sort((p, q) => p.x0 - q.x0);
+    for (let i = 0; i < all.length; i++) {
+      const p = all[i];
+      for (let m = i + 1; m < all.length && all[m].x0 <= p.x1; m++) {
+        const q = all[m], fp = srcs[p.c].fixed, fq = srcs[q.c].fixed;
+        if ((inNext.has(p) && inNext.has(q)) || p.run === q.run || (fp && fq)) continue; // next bucket's pair, one face, or two fixed
+        if (Math.max(Math.floor(p.z0 / 32), Math.floor(q.z0 / 32)) !== cz) continue; // counted in the strip both first share
+        if (Math.abs(p.pd - q.pd) >= D - 0.003 || p.nx * q.nx + p.ny * q.ny + p.nz * q.nz < 0.999 || !overlap(p, q)) continue;
+        if (p.s !== q.s) { // back to back: only two-sided faces show each other's back; both step out to D apart
+          if (srcs[p.c].double && srcs[q.c].double && !srcs[p.c].rigid && !srcs[q.c].rigid) { const g = p.s * (p.pd - q.pd); p.out = Math.max(p.out, (D - g) / 2); q.out = Math.max(q.out, (D - g) / 2); } // g < 0: they face into each other
+          continue;
+        }
         const g = p.s * (q.pd - p.pd); // how far q stands in front of p
         const [back, front] = fp ? [p, q] : fq ? [q, p] : Math.abs(g) < 0.005 ? (later(p, q) ? [p, q] : [q, p]) : g > 0 ? [p, q] : [q, p];
         const need = D - back.s * (front.pd - back.pd), sb = srcs[back.c], sf = srcs[front.c];
@@ -789,6 +789,15 @@ function separateCoplanar(srcs, D = 0.08) {
       moved.add(src);
     }
   }
+  for (const { t, k } of shifts.values()) {
+    const src = srcs[t.c], P = src.P, piece = src.comp[t.o / 9], s = t.s * k, mx = t.nx * s, my = t.ny * s, mz = t.nz * s;
+    const e = src.inv, lx = e && e[0] * mx + e[3] * my + e[6] * mz, ly = e && e[1] * mx + e[4] * my + e[7] * mz, lz = e && e[2] * mx + e[5] * my + e[8] * mz;
+    for (let i = 0; i < src.comp.length; i++) if (src.comp[i] === piece) for (let v = i * 9; v < i * 9 + 9; v += 3) {
+      P[v] += mx; P[v + 1] += my; P[v + 2] += mz;
+      if (src.L) { src.L[v] += lx; src.L[v + 1] += ly; src.L[v + 2] += lz; }
+    }
+    moved.add(src);
+  }
   return moved;
 }
 
@@ -805,15 +814,6 @@ function tuckWallTops(chs, roofs = []) {
       const ny = uz * vx - ux * vz, a = Math.hypot(uy * vz - uz * vy, ny, ux * vy - uy * vx);
       if (a < 0.01 || Math.abs(ny) < 0.15 * a) continue; // walls and slivers are not roofs
       const t = [P[o], P[o + 1], P[o + 2], P[o + 3], P[o + 4], P[o + 5], P[o + 6], P[o + 7], P[o + 8]];
-  for (const { t, k } of shifts.values()) {
-    const src = srcs[t.c], P = src.P, piece = src.comp[t.o / 9], s = t.s * k, mx = t.nx * s, my = t.ny * s, mz = t.nz * s;
-    const e = src.inv, lx = e && e[0] * mx + e[3] * my + e[6] * mz, ly = e && e[1] * mx + e[4] * my + e[7] * mz, lz = e && e[2] * mx + e[5] * my + e[8] * mz;
-    for (let i = 0; i < src.comp.length; i++) if (src.comp[i] === piece) for (let v = i * 9; v < i * 9 + 9; v += 3) {
-      P[v] += mx; P[v + 1] += my; P[v + 2] += mz;
-      if (src.L) { src.L[v] += lx; src.L[v + 1] += ly; src.L[v + 2] += lz; }
-    }
-    moved.add(src);
-  }
       const d = (t[5] - t[8]) * (t[0] - t[6]) + (t[6] - t[3]) * (t[2] - t[8]); if (Math.abs(d) < 1e-9) continue;
       t.push(Math.min(t[0], t[3], t[6]), Math.max(t[0], t[3], t[6]), Math.min(t[2], t[5], t[8]), Math.max(t[2], t[5], t[8]), 1 / d); // bbox, 1/det
       const i0 = Math.floor(t[9] / G), i1 = Math.floor(t[10] / G), j0 = Math.floor(t[11] / G), j1 = Math.floor(t[12] / G);
