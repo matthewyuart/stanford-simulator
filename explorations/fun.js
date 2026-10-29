@@ -69,7 +69,7 @@ const CSS = `
 .fps { top: 58px !important; }
 /* web aim zone: [ ] in the middle of the screen; webs only fly to what's inside it */
 .fun-zone { position: fixed; left: 50%; top: 50%; z-index: 2; pointer-events: none; transform: translate(-50%, -50%); opacity: 0; transition: opacity .2s; }
-.fun-zone.on { opacity: .55; } .fun-zone.armed { opacity: .95; }
+.fun-zone.on { opacity: .55; } .fun-zone.armed { opacity: .95; } .fun-zone.cool { opacity: .3; }
 .fun-zone i { position: absolute; top: 0; bottom: 0; width: 18px; border: 2px solid #fff; filter: drop-shadow(0 1px 2px rgba(20,20,60,.5)); transition: transform .15s; }
 .fun-zone i:first-child { left: 0; border-right: 0; } .fun-zone i:nth-child(2) { right: 0; border-left: 0; }
 .fun-zone.armed i:first-child { transform: translateX(6px); } .fun-zone.armed i:nth-child(2) { transform: translateX(-6px); }
@@ -151,7 +151,7 @@ export function funSettings() {
   render();
 
   // the web aim zone (fractions of the screen) and the marker on the point a web would take right now
-  const ZONE = { w: 0.34, h: 0.36 };
+  const ZONE = { w: 0.34, h: 0.3 };
   const zone = document.createElement('div'); zone.className = 'fun-zone'; zone.innerHTML = '<i></i><i></i><b></b>';
   const mark = document.createElement('div'); mark.className = 'fun-mark';
   document.body.append(zone, mark);
@@ -161,8 +161,8 @@ export function funSettings() {
   return {
     // zone half-extents in NDC (the drawn brackets, which have a minimum pixel size)
     zoneNDC() { const r = zone.getBoundingClientRect(); return { x: r.width / innerWidth, y: r.height / innerHeight }; },
-    aimHUD(show, target) { // target: { x, y } in pixels (+ zip), or null
-      zone.classList.toggle('on', show); zone.classList.toggle('armed', show && !!target);
+    aimHUD(show, target, cooling = false) { // target: { x, y } in pixels (+ zip), or null; cooling: the next web isn't ready
+      zone.classList.toggle('on', show); zone.classList.toggle('armed', show && !!target && !cooling); zone.classList.toggle('cool', show && cooling);
       mark.classList.toggle('on', show && !!target); mark.classList.toggle('zip', !!target?.zip);
       if (show && target) { mark.style.left = `${target.x}px`; mark.style.top = `${target.y}px`; }
     },
