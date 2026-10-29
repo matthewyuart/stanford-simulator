@@ -489,3 +489,21 @@
 - Presets (same day): oak, young oak and eucalyptus re-tuned by hand in treelab (lower, wider oak with drooping
   limbs; leaf cards only at twig tips, no inner fill). Trees are now ~2.3-3.2k tris each. Not re-benched.
 - fun-mode follow-up: roofs wound clockwise were indexed as ceilings (24% of roof samples fell through); all flat-ish triangles are floors now (56/56 random roof drops land). Shadow pass now restores noCast visibility instead of forcing it on (it was re-showing released webs). Webs: tree-top anchors (`world.treeTops`), web-zip straight at points too low to swing under, released webs fade over 0.6 s.
+- z-fighting fix (2026-10-28): walls and roofs flickered into patches of other colours/windows (Oval -> Memorial Church
+  view; wall at 201.9, 28.3). Two causes. (1) Coplanar overlaps in the building chunks: OSM building parts, landmark
+  massing over footprints and party walls put ~54k triangle pairs on the same plane. New `separateCoplanar()` in
+  stanford.js runs once before the chunks become meshes (~120 ms at load): a face covered by a later same-facing face
+  steps back 4 cm per face over it, back-to-back faces both step out 4 cm; consecutive coplanar triangles (a wall quad,
+  a roof cap) move as one so no diagonal seams. (2) Depth precision: camera near 0.1 -> 0.3 in kit.js (3x precision; the
+  rig keeps >= 0.35 m off walls). No runtime cost (same draws/tris; spot view 14.6 ms, 8.42 Mtris, 187 calls). GL error 0.
+  Known gap: non-building meshes (landmark styleMat parts, terrain skirts) are not covered by the pass.
+  Follow-up (same day): `separateCoplanar` now takes { P, N, fixed } sources, tests real triangle overlap (2D SAT,
+  5 cm margin) after the bbox check, and steps a face clear of the covering face's actual plane (they bucket up to
+  2 cm apart). Landmark meshes (non-indexed, world-space) join as `fixed`: they cover building faces but never move,
+  and back-to-back pairs with them are skipped (moving them garbled the Quad arcades). New `tuckWallTops()` runs on
+  the chunk arrays before they become meshes: a walls() quad with roof on both sides at the wall line (chunk roofs
+  and landmark roofs, sampled 6 cm each side every 2 m) is cut to 3 cm under the higher roof, in place when the cut
+  is straight, else re-emitted as columns. Fixes the pale wall/fascia lines along roof valleys. Walls rising well
+  above both roofs (towers, penthouses, the church clerestory) keep their height. Load cost ~140 ms + ~235 ms;
+  wall spot 14.4 ms, 8.19 Mtris, 186 calls, GL error 0. Not covered: indexed or transformed landmark meshes in the
+  coplanar pass; terrain.

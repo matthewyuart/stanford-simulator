@@ -644,6 +644,162 @@ function cap(ch, rings, y, col) {
   for (const f of THREE.ShapeUtils.triangulateShape(contour, holes)) tri(ch, f.map(i => [[all[i].x, y, all[i].y]]), [0, 1, 0], col);
 }
 
+// Overlapping pieces (OSM building parts, landmark massing over a footprint, neighbours sharing a party wall) put
+// faces on the same plane, and those z-fight into flickering patches of the other face's colour and windows.
+// Separate them by a few cm: a face covered by a later same-facing one steps back (one step per face over it),
+// and two faces back to back both step out, so each side shows its own face. Facing is the stored normal
+// (roof and cap winding is not consistent). Sources are { P, N } flat world-space triangle lists (chunk arrays or
+// non-indexed geometry arrays); later sources win. A `fixed` source (hand-modelled landmark meshes, whose own
+// overlaps are deliberate) only covers others and never moves.
+function separateCoplanar(srcs, d = 0.04) {
+  const tris = [], buckets = new Map(), keys = new Set(); // keys: plane buckets holding a movable face
+  const order = srcs.map((s, c) => c).sort((a, b) => !!srcs[a].fixed - !!srcs[b].fixed); // movable first
+  order.forEach(c => { const { P, N, fixed } = srcs[c];
+    for (let o = 0; o < P.length; o += 9) {
+      const ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2], vx = P[o + 6] - P[o], vy = P[o + 7] - P[o + 1], vz = P[o + 8] - P[o + 2];
+      let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const a = Math.hypot(nx, ny, nz);
+      if (a < 0.02) continue;
+      nx /= a; ny /= a; nz /= a;
+      if (nx < -1e-4 || (nx < 1e-4 && (ny < -1e-4 || (ny < 1e-4 && nz < 0)))) { nx = -nx; ny = -ny; nz = -nz; } // unsigned plane
+      const pd = nx * P[o] + ny * P[o + 1] + nz * P[o + 2];
+      // in-plane 2D corners: drop the dominant axis
+      const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), i0 = ax >= ay && ax >= az ? 1 : 0, i1 = ax >= ay && ax >= az ? 2 : ay >= az ? 2 : 1;
+      const t = { c, o, nx, ny, nz, pd, s: Math.sign(N[o] * nx + N[o + 1] * ny + N[o + 2] * nz) || 1, rank: 0, back: 0, out: 0,
+        q: [P[o + i0], P[o + i1], P[o + 3 + i0], P[o + 3 + i1], P[o + 6 + i0], P[o + 6 + i1]],
+        x0: Math.min(P[o], P[o + 3], P[o + 6]), x1: Math.max(P[o], P[o + 3], P[o + 6]), y0: Math.min(P[o + 1], P[o + 4], P[o + 7]),
+        y1: Math.max(P[o + 1], P[o + 4], P[o + 7]), z0: Math.min(P[o + 2], P[o + 5], P[o + 8]), z1: Math.max(P[o + 2], P[o + 5], P[o + 8]) };
+      const kn = `${Math.round(nx * 40)},${Math.round(ny * 40)},${Math.round(nz * 40)},`, kd = Math.floor(pd / 0.03), k = kn + kd;
+      if (fixed && !keys.has(k) && !keys.has(kn + (kd - 1)) && !keys.has(kn + (kd + 1))) continue; // nothing movable to cover
+      if (!fixed) keys.add(k);
+      tris.push(t);
+      t.b = buckets.get(k) ?? buckets.set(k, []).get(k); t.b.push(t);
+    }
+  });
+  // a run of consecutive coplanar triangles (a wall quad, a roof cap) is one face: it never covers itself, and it
+  // moves as one, or its seams open into lines
+  const same = (p, q) => p.c === q.c && q.o === p.o + 9 && p.s === q.s && Math.abs(p.pd - q.pd) < 0.005 && p.nx * q.nx + p.ny * q.ny + p.nz * q.nz > 0.9999;
+  const runs = [];
+  tris.forEach((t, i) => { if (!i || !same(tris[i - 1], t)) runs.push([]); t.run = runs.length; runs.at(-1).push(t); });
+  const apart = (A, B) => { // separating axis on A's edges: overlap thinner than 5 cm counts as apart
+    for (let e = 0; e < 6; e += 2) {
+      const f = (e + 2) % 6, ex = A[f] - A[e], ey = A[f + 1] - A[e + 1], l = Math.hypot(ex, ey) || 1, nx = -ey / l, ny = ex / l;
+      let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+      for (let v = 0; v < 6; v += 2) { const pa = A[v] * nx + A[v + 1] * ny, pb = B[v] * nx + B[v + 1] * ny; a0 = Math.min(a0, pa); a1 = Math.max(a1, pa); b0 = Math.min(b0, pb); b1 = Math.max(b1, pb); }
+      if (a1 <= b0 + 0.05 || b1 <= a0 + 0.05) return true;
+    }
+    return false;
+  };
+  const overlap = (p, q) => { // in-plane bounding boxes overlap by more than a sliver, then the triangles themselves
+    const ox = Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0), oy = Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0), oz = Math.min(p.z1, q.z1) - Math.max(p.z0, q.z0);
+    const ax = Math.abs(p.nx), ay = Math.abs(p.ny), az = Math.abs(p.nz);
+    const box = ax >= ay && ax >= az ? oy > 0.1 && oz > 0.1 : ay >= az ? ox > 0.1 && oz > 0.1 : ox > 0.1 && oy > 0.1;
+    return box && !apart(p.q, q.q) && !apart(q.q, p.q);
+  };
+  for (const [k, L] of buckets) { // pairs within a bucket and with the next plane-offset bucket (sweep along x)
+    const j = k.lastIndexOf(','), next = buckets.get(k.slice(0, j + 1) + (+k.slice(j + 1) + 1)) ?? [];
+    const all = L.concat(next).sort((p, q) => p.x0 - q.x0);
+    for (let i = 0; i < all.length; i++) {
+      const p = all[i];
+      for (let m = i + 1; m < all.length && all[m].x0 <= p.x1; m++) {
+        const q = all[m];
+        if ((p.b === next && q.b === next) || p.run === q.run || (srcs[p.c].fixed && srcs[q.c].fixed)) continue; // next bucket's pair, one face, or two fixed
+        if (Math.abs(p.pd - q.pd) > 0.02 || p.nx * q.nx + p.ny * q.ny + p.nz * q.nz < 0.999 || !overlap(p, q)) continue;
+        // steps clear the other face's actual plane (they can be up to 2 cm apart), not just its bucket
+        if (p.s !== q.s && (srcs[p.c].fixed || srcs[q.c].fixed)) continue; // a landmark only ever covers
+        if (p.s !== q.s) { p.out = Math.max(p.out, p.s * (q.pd - p.pd) + d); q.out = Math.max(q.out, q.s * (p.pd - q.pd) + d); continue; }
+        const [under, top] = p.c < q.c || (p.c === q.c && p.o < q.o) ? [p, q] : [q, p]; // the later-built face stays on top
+        under.rank++; under.back = Math.max(under.back, under.s * (under.pd - top.pd) + d);
+      }
+    }
+  }
+  for (const run of runs) {
+    const rank = Math.min(3, Math.max(...run.map(t => t.rank))), back = Math.max(...run.map(t => t.back)), out = Math.max(...run.map(t => t.out));
+    const k = rank ? -(back + (rank - 1) * d) : out; // metres along the face's facing
+    if (k) for (const t of run) {
+      if (srcs[t.c].fixed) continue;
+      const P = srcs[t.c].P, s = t.s * k;
+      for (let v = 0; v < 9; v += 3) { P[t.o + v] += t.nx * s; P[t.o + v + 1] += t.ny * s; P[t.o + v + 2] += t.nz * s; }
+    }
+  }
+}
+
+// Where two roofs meet over a wall (party walls, abutting wings, a cornice under a neighbour's eave), the wall top
+// stood a few cm above both roof surfaces and showed as a pale line along the valley. A wall quad (as walls() emits
+// them) with roof on both sides is cut down, column by column, to just under the higher of the two. A wall that
+// rises well above both (a tower, a taller wing, a parapet with its own cap) has its own roof there and keeps it.
+// `roofs`: extra world-space triangle lists (landmark meshes) that count as roof but are not cut.
+function tuckWallTops(chs, roofs = []) {
+  const G = 5, grid = new Map(), cell = (i, j) => (i + 32768) * 65536 + j + 32768;
+  for (const P of [...chs.map(ch => ch.P), ...roofs]) {
+    for (let o = 0; o < P.length; o += 9) {
+      const ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2], vx = P[o + 6] - P[o], vy = P[o + 7] - P[o + 1], vz = P[o + 8] - P[o + 2];
+      const ny = uz * vx - ux * vz, a = Math.hypot(uy * vz - uz * vy, ny, ux * vy - uy * vx);
+      if (a < 0.01 || Math.abs(ny) < 0.15 * a) continue; // walls and slivers are not roofs
+      const t = [P[o], P[o + 1], P[o + 2], P[o + 3], P[o + 4], P[o + 5], P[o + 6], P[o + 7], P[o + 8]];
+      const d = (t[5] - t[8]) * (t[0] - t[6]) + (t[6] - t[3]) * (t[2] - t[8]); if (Math.abs(d) < 1e-9) continue;
+      t.push(Math.min(t[0], t[3], t[6]), Math.max(t[0], t[3], t[6]), Math.min(t[2], t[5], t[8]), Math.max(t[2], t[5], t[8]), 1 / d); // bbox, 1/det
+      const i0 = Math.floor(t[9] / G), i1 = Math.floor(t[10] / G), j0 = Math.floor(t[11] / G), j1 = Math.floor(t[12] / G);
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = cell(i, j); (grid.get(k) ?? grid.set(k, []).get(k)).push(t); }
+    }
+  }
+  const roofTop = (x, z) => { // highest roof surface over (x, z), or -Infinity
+    let top = -Infinity;
+    const L = grid.get(cell(Math.floor(x / G), Math.floor(z / G))); if (!L) return top;
+    for (let i = 0; i < L.length; i++) {
+      const t = L[i]; if (x < t[9] - 1e-3 || x > t[10] + 1e-3 || z < t[11] - 1e-3 || z > t[12] + 1e-3) continue;
+      const w0 = ((t[5] - t[8]) * (x - t[6]) + (t[6] - t[3]) * (z - t[8])) * t[13], w1 = ((t[8] - t[2]) * (x - t[6]) + (t[0] - t[6]) * (z - t[8])) * t[13], w2 = 1 - w0 - w1;
+      if (w0 >= -1e-4 && w1 >= -1e-4 && w2 >= -1e-4) top = Math.max(top, w0 * t[1] + w1 * t[4] + w2 * t[7]);
+    }
+    return top;
+  };
+  const eq = (P, a, b) => Math.abs(P[a] - P[b]) < 1e-4;
+  for (const ch of chs) {
+    const P = ch.P, W = ch.W, n0 = P.length;
+    for (let o = 0; o + 18 <= n0; o += 9) {
+      // walls() quad: [A0, B0, B1] [A0, B1, A1], A0/B0 on the bottom, B1/A1 straight above them
+      if (!eq(P, o, o + 9) || !eq(P, o + 1, o + 10) || !eq(P, o + 2, o + 11) || !eq(P, o + 6, o + 12) || !eq(P, o + 7, o + 13) || !eq(P, o + 8, o + 14)) continue;
+      const A0 = o, B0 = o + 3, B1 = o + 6, A1 = o + 15;
+      if (!eq(P, A0 + 1, B0 + 1) || !eq(P, B1 + 1, A1 + 1) || !eq(P, A0, A1) || !eq(P, A0 + 2, A1 + 2) || !eq(P, B0, B1) || !eq(P, B0 + 2, B1 + 2)) continue;
+      const y0 = P[A0 + 1], y1 = P[A1 + 1], ax = P[A0], az = P[A0 + 2], bx = P[B0], bz = P[B0 + 2], L = Math.hypot(bx - ax, bz - az);
+      const nx = ch.N[o], nz = ch.N[o + 2], nl = Math.hypot(nx, nz);
+      if (y1 - y0 < 0.05 || L < 0.3 || nl < 0.5 || Math.abs(ch.N[o + 1]) > 0.1) { o += 9; continue; }
+      const ex = nx / nl * 0.06, ez = nz / nl * 0.06, mx = (ax + bx) / 2, mz = (az + bz) / 2;
+      if (roofTop(mx - ex, mz - ez) === -Infinity || roofTop(mx + ex, mz + ez) === -Infinity) { o += 9; continue; } // open air on a side
+      const m = Math.max(2, Math.ceil(L / 2) + 1), h = [];
+      let cut = false;
+      for (let i = 0; i < m; i++) {
+        const t = i / (m - 1), px = ax + (bx - ax) * t, pz = az + (bz - az) * t;
+        const hi = roofTop(px - ex, pz - ez), ho = roofTop(px + ex, pz + ez), c = Math.max(hi, ho) - 0.03;
+        const y = hi > -Infinity && ho > -Infinity && c < y1 - 0.005 && y1 - c < 2.5 ? Math.max(y0, c) : y1;
+        h.push(y); if (y < y1) cut = true;
+      }
+      if (!cut) { o += 9; continue; }
+      const a1 = h[0], b1 = h[m - 1];
+      if (h.every((y, i) => a1 + (b1 - a1) * i / (m - 1) <= y + 0.005)) { // straight cut: lower the two top corners
+        const vA = W[A1 / 3 * 4 + 1] - (y1 - a1), vB = W[B1 / 3 * 4 + 1] - (y1 - b1);
+        P[A1 + 1] = a1; W[A1 / 3 * 4 + 1] = vA;
+        for (const B of [B1, o + 12]) { P[B + 1] = b1; W[B / 3 * 4 + 1] = vB; }
+        o += 9; continue;
+      }
+      // re-emit the quad as columns under the cut line, then collapse the original two triangles
+      const ground = P[A0 + 1] - W[A0 / 3 * 4 + 1], uA = W[A0 / 3 * 4], uB = W[B0 / 3 * 4], v = A0 / 3;
+      const vert = (t, y) => {
+        for (const [k, n] of Object.entries(ATTRS)) for (let j = 0; j < n; j++) ch[k].push(ch[k][v * n + j]);
+        const pi = ch.P.length - 3, wi = ch.W.length - 4;
+        ch.P[pi] = ax + (bx - ax) * t; ch.P[pi + 1] = y; ch.P[pi + 2] = az + (bz - az) * t;
+        ch.W[wi] = uA + (uB - uA) * t; ch.W[wi + 1] = y - ground;
+      };
+      for (let i = 0; i + 1 < m; i++) {
+        if (h[i] - y0 < 0.01 && h[i + 1] - y0 < 0.01) continue;
+        const t0 = i / (m - 1), t1 = (i + 1) / (m - 1);
+        vert(t0, y0); vert(t1, y0); vert(t1, h[i + 1]); vert(t0, y0); vert(t1, h[i + 1]); vert(t0, h[i]);
+      }
+      for (let k = 3; k < 18; k++) P[o + k] = P[o + (k % 3)];
+      o += 9;
+    }
+  }
+}
+
 // ---------------------------------------------------------------- building styles
 // Research descriptors (data/styles/*.json, see SCHEMA.md) override a deterministic per-building default
 // drawn from Stanford's palette, so even unresearched buildings differ from their neighbours.
@@ -1500,12 +1656,29 @@ createApp({
     theDish(scene);
     const lmRoots = scene.children.slice(lmFrom);
     const mat = buildingMat();
+    // landmark meshes: their roofs count for tucking chunk walls, and they cover chunk faces in separateCoplanar
+    const I4 = new THREE.Matrix4(), lm = new Set(), lmRoofs = [];
+    for (const r of lmRoots) {
+      r.updateMatrixWorld(true);
+      r.traverse(o => {
+        if (!o.isMesh || o.isInstancedMesh || !o.geometry.attributes.position) return;
+        const g = o.geometry, flat = !g.index && g.attributes.normal && o.matrixWorld.equals(I4);
+        if (flat) lm.add(g);
+        lmRoofs.push(flat ? g.attributes.position.array : (g.index ? g.toNonIndexed() : g.clone()).applyMatrix4(o.matrixWorld).attributes.position.array);
+      });
+    }
+    tuckWallTops([...chunks.values()], lmRoofs);
     for (const ch of chunks.values()) {
       const g = new THREE.BufferGeometry();
       const names = { P: 'position', N: 'normal', C: 'aCol', T: 'aTrim', Q: 'aGlass', W: 'aWall', F: 'aWin', G: 'aWin2', D: 'aGround' };
       for (const [k, n] of Object.entries(ATTRS)) g.setAttribute(names[k], new THREE.Float32BufferAttribute(ch[k], n));
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, mat); scene.add(m); world.solids.push(m); (stanfordDebugLayers.buildings ??= []).push(m);
+    }
+    { // flat surfaces: building chunks, then the landmark meshes laid over them (read-only)
+      const geos = stanfordDebugLayers.buildings.map(m => m.geometry);
+      separateCoplanar([...geos, ...lm].map(g => ({ P: g.attributes.position.array, N: g.attributes.normal.array, fixed: lm.has(g) })));
+      for (const g of geos) { g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); g.boundingBox = null; }
     }
 
 

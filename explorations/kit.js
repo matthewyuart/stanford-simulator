@@ -765,7 +765,9 @@ export function createApp(cfg) {
 
   const scene = new THREE.Scene();
   let rig = cfg.rig ?? 0;
-  const camera = new THREE.PerspectiveCamera(RIGS[rig].fov, innerWidth / innerHeight, 0.1, 4000);
+  // near 0.3 (the rig keeps >= 0.35 m off walls): 3x the depth precision of 0.1, so bands a few cm proud of a
+  // wall (plinths, cornices) stop z-fighting with it from a few hundred metres away
+  const camera = new THREE.PerspectiveCamera(RIGS[rig].fov, innerWidth / innerHeight, 0.3, 4000);
 
   U.uFogNear.value = cfg.fogNear ?? 25; U.uFogFar.value = cfg.fogFar ?? 520;
   U.uShade.value = cfg.shade ?? 0; U.uShadeModel.value = cfg.shadeModel ?? 0;
