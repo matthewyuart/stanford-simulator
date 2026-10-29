@@ -573,3 +573,24 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   - Ground near window: colour paint now B-spline instead of Catmull-Rom, so curbs and verges are soft instead of
     stair-stepped 12.5 cm texels (a little softer overall).
   - Trees: shade and mid leaf colours lifted on every species (e.g. oak #123a2c/#3a7a30 -> #225a3a/#4f9236).
+- Solidity + z-fighting round 3 (2026-10-29):
+  - Sky walls: 1,091 hand-placed collision lines (posts, columns, piers, rack lines, landmark outlines) had no
+    height and defaulted to `top = Infinity`, blocking at any altitude. Every such line now gets its height from
+    the drawn geometry on it (`SOLID.topAlong`, per <= 4 m piece), or waist height if nothing is drawn there; props
+    (racks, shelters, furniture) pass their own. 0 infinite lines left.
+  - Overlap pass now covers every static opaque mesh: building chunks plus all landmark meshes, including indexed
+    ones (made non-indexed) and transformed ones (moved in their own frame). Shared geometries only cover.
+    Same-facing faces closer than 8 cm end up 8 cm apart; a face under a stack steps back past the faces over it.
+    Two-sided back-to-back faces are pushed to 8 cm apart. The pass runs up to 3 rounds, with buckets keyed by
+    normal, plane and 32 m z-strip (numeric keys). Load cost ~510 ms (was ~235).
+  - The 24-bit depth buffer at near 0.3 resolves ~4 cm at 450 m, which is why the old 4 cm step still shimmered on
+    Memorial Church from the Oval.
+  - Debug detector: `explorations/.snaps/detect.js`, ignored; run `import('/.snaps/detect.js')` then `.report()`.
+    Overlapping pairs: ~70.7k -> ~34.6k, and most of what's left is 7.5-10 cm apart.
+  - Movement (kit.js): the sweep now checks roofs and ceilings at every step while airborne. The ceiling check
+    also runs when a rope pulls you up. A new `unCross()` guard ray-checks each frame's move at 0.9 m and 1.5 m
+    and puts you back on the near side of any wall crossed. Stress test at 188.5, 66.4 (sprint + jumps into the
+    wall, 120 frames): 0 crossings.
+  - Bench at 201.9, 28.3: 8.6 ms, 2.29 Mtris, 168 calls, GL error 0 (2560x1600).
+  - Known gaps: ~840 exact-coplanar pairs remain. Some are in faces pushed by two rules at once; others are in
+    shared/indexed tiny prototype meshes at the origin. Ground is not in the pass.

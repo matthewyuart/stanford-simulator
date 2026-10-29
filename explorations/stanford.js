@@ -644,35 +644,44 @@ function cap(ch, rings, y, col) {
   for (const f of THREE.ShapeUtils.triangulateShape(contour, holes)) tri(ch, f.map(i => [[all[i].x, y, all[i].y]]), [0, 1, 0], col);
 }
 
-// Overlapping pieces (OSM building parts, landmark massing over a footprint, neighbours sharing a party wall) put
-// faces on the same plane, and those z-fight into flickering patches of the other face's colour and windows.
-// Separate them by a few cm: a face covered by a later same-facing one steps back (one step per face over it),
-// and two faces back to back both step out, so each side shows its own face. Facing is the stored normal
-// (roof and cap winding is not consistent). Sources are { P, N } flat world-space triangle lists (chunk arrays or
-// non-indexed geometry arrays); later sources win. A `fixed` source (hand-modelled landmark meshes, whose own
-// overlaps are deliberate) only covers others and never moves.
-function separateCoplanar(srcs, d = 0.04) {
-  const tris = [], buckets = new Map(), keys = new Set(); // keys: plane buckets holding a movable face
+// Overlapping pieces (OSM building parts, landmark massing over a footprint, neighbours sharing a party wall, a
+// landmark's own layered parts) put faces on the same plane or a few cm apart, and those z-fight into flickering
+// patches of the other face's colour and windows; from a few hundred metres the 24-bit depth buffer can't tell
+// faces under ~5 cm apart. So overlapping same-facing faces closer than D end up D apart: the one behind (on the
+// same plane: the earlier-built one) steps back, past wherever the faces over it end up; over a `fixed` face the
+// face in front steps out instead. Faces back to back in two-sided sources both step out, to D apart. Facing is
+// the stored normal where there is one (roof and cap winding is not consistent). Sources: { P, N } flat world-space
+// triangle lists; `L` + `inv` (inverse of the mesh's linear transform) when P is a world copy of local positions L.
+// Returns the sources it moved.
+function separateCoplanar(srcs, D = 0.08) {
+  const W = 0.09, tris = [], buckets = new Map(), keys = new Set(); // keys: plane buckets holding a movable face
+  const STEP = 1024, KEY = (kn, kd, cz) => (kn * 262144 + kd + 131072) * STEP + cz + 512; // numeric: kd + 1 is key + STEP
   const order = srcs.map((s, c) => c).sort((a, b) => !!srcs[a].fixed - !!srcs[b].fixed); // movable first
   order.forEach(c => { const { P, N, fixed } = srcs[c];
     for (let o = 0; o < P.length; o += 9) {
       const ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2], vx = P[o + 6] - P[o], vy = P[o + 7] - P[o + 1], vz = P[o + 8] - P[o + 2];
       let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const a = Math.hypot(nx, ny, nz);
-      if (a < 0.02) continue;
+      if (a < 0.002) continue; // (arch and trim pieces run small)
       nx /= a; ny /= a; nz /= a;
-      if (nx < -1e-4 || (nx < 1e-4 && (ny < -1e-4 || (ny < 1e-4 && nz < 0)))) { nx = -nx; ny = -ny; nz = -nz; } // unsigned plane
-      const pd = nx * P[o] + ny * P[o + 1] + nz * P[o + 2];
+      const flip = nx < -1e-4 || (nx < 1e-4 && (ny < -1e-4 || (ny < 1e-4 && nz < 0)));
+      if (flip) { nx = -nx; ny = -ny; nz = -nz; } // unsigned plane
+      const pd = nx * P[o] + ny * P[o + 1] + nz * P[o + 2], z0 = Math.min(P[o + 2], P[o + 5], P[o + 8]), z1 = Math.max(P[o + 2], P[o + 5], P[o + 8]);
+      // bucket: normal, plane offset, and the 32 m z-strips it spans (one bucket per height across the map is slow)
+      const c0 = Math.floor(z0 / 32), c1 = Math.floor(z1 / 32); if (c1 - c0 > 64) continue; // a sliver spanning the map
+      const k0 = KEY((Math.round(nx * 40) + 40) * 6561 + (Math.round(ny * 40) + 40) * 81 + Math.round(nz * 40) + 40, Math.floor(pd / W), c0);
+      if (fixed) { // only where a movable face could meet it
+        let near = false;
+        for (let k = k0; k <= k0 + c1 - c0 && !near; k++) near = keys.has(k - STEP) || keys.has(k) || keys.has(k + STEP);
+        if (!near) continue;
+      }
       // in-plane 2D corners: drop the dominant axis
       const ax = Math.abs(nx), ay = Math.abs(ny), az = Math.abs(nz), i0 = ax >= ay && ax >= az ? 1 : 0, i1 = ax >= ay && ax >= az ? 2 : ay >= az ? 2 : 1;
-      const t = { c, o, nx, ny, nz, pd, s: Math.sign(N[o] * nx + N[o + 1] * ny + N[o + 2] * nz) || 1, rank: 0, back: 0, out: 0,
+      const t = { c, o, nx, ny, nz, pd, s: N ? Math.sign(N[o] * nx + N[o + 1] * ny + N[o + 2] * nz) || 1 : flip ? -1 : 1, out: 0, fwd: 0,
         q: [P[o + i0], P[o + i1], P[o + 3 + i0], P[o + 3 + i1], P[o + 6 + i0], P[o + 6 + i1]],
         x0: Math.min(P[o], P[o + 3], P[o + 6]), x1: Math.max(P[o], P[o + 3], P[o + 6]), y0: Math.min(P[o + 1], P[o + 4], P[o + 7]),
-        y1: Math.max(P[o + 1], P[o + 4], P[o + 7]), z0: Math.min(P[o + 2], P[o + 5], P[o + 8]), z1: Math.max(P[o + 2], P[o + 5], P[o + 8]) };
-      const kn = `${Math.round(nx * 40)},${Math.round(ny * 40)},${Math.round(nz * 40)},`, kd = Math.floor(pd / 0.03), k = kn + kd;
-      if (fixed && !keys.has(k) && !keys.has(kn + (kd - 1)) && !keys.has(kn + (kd + 1))) continue; // nothing movable to cover
-      if (!fixed) keys.add(k);
+        y1: Math.max(P[o + 1], P[o + 4], P[o + 7]), z0, z1 };
       tris.push(t);
-      t.b = buckets.get(k) ?? buckets.set(k, []).get(k); t.b.push(t);
+      for (let k = k0; k <= k0 + c1 - c0; k++) { if (!fixed) keys.add(k); (buckets.get(k) ?? buckets.set(k, []).get(k)).push(t); }
     }
   });
   // a run of consecutive coplanar triangles (a wall quad, a roof cap) is one face: it never covers itself, and it
@@ -692,35 +701,58 @@ function separateCoplanar(srcs, d = 0.04) {
   const overlap = (p, q) => { // in-plane bounding boxes overlap by more than a sliver, then the triangles themselves
     const ox = Math.min(p.x1, q.x1) - Math.max(p.x0, q.x0), oy = Math.min(p.y1, q.y1) - Math.max(p.y0, q.y0), oz = Math.min(p.z1, q.z1) - Math.max(p.z0, q.z0);
     const ax = Math.abs(p.nx), ay = Math.abs(p.ny), az = Math.abs(p.nz);
-    const box = ax >= ay && ax >= az ? oy > 0.1 && oz > 0.1 : ay >= az ? ox > 0.1 && oz > 0.1 : ox > 0.1 && oy > 0.1;
+    const box = ax >= ay && ax >= az ? oy > 0.05 && oz > 0.05 : ay >= az ? ox > 0.05 && oz > 0.05 : ox > 0.05 && oy > 0.05;
     return box && !apart(p.q, q.q) && !apart(q.q, p.q);
   };
+  const under = new Map(); // run -> [run in front of it, how far it must step back to be D behind that one's plane, ...]
+  const later = (p, q) => p.c < q.c || (p.c === q.c && p.o < q.o); // q was built after p
   for (const [k, L] of buckets) { // pairs within a bucket and with the next plane-offset bucket (sweep along x)
-    const j = k.lastIndexOf(','), next = buckets.get(k.slice(0, j + 1) + (+k.slice(j + 1) + 1)) ?? [];
+    const cz = k % STEP - 512, next = buckets.get(k + STEP) ?? [], inNext = new Set(next);
     const all = L.concat(next).sort((p, q) => p.x0 - q.x0);
     for (let i = 0; i < all.length; i++) {
       const p = all[i];
       for (let m = i + 1; m < all.length && all[m].x0 <= p.x1; m++) {
-        const q = all[m];
-        if ((p.b === next && q.b === next) || p.run === q.run || (srcs[p.c].fixed && srcs[q.c].fixed)) continue; // next bucket's pair, one face, or two fixed
-        if (Math.abs(p.pd - q.pd) > 0.02 || p.nx * q.nx + p.ny * q.ny + p.nz * q.nz < 0.999 || !overlap(p, q)) continue;
-        // steps clear the other face's actual plane (they can be up to 2 cm apart), not just its bucket
-        if (p.s !== q.s && (srcs[p.c].fixed || srcs[q.c].fixed)) continue; // a landmark only ever covers
-        if (p.s !== q.s) { p.out = Math.max(p.out, p.s * (q.pd - p.pd) + d); q.out = Math.max(q.out, q.s * (p.pd - q.pd) + d); continue; }
-        const [under, top] = p.c < q.c || (p.c === q.c && p.o < q.o) ? [p, q] : [q, p]; // the later-built face stays on top
-        under.rank++; under.back = Math.max(under.back, under.s * (under.pd - top.pd) + d);
+        const q = all[m], fp = srcs[p.c].fixed, fq = srcs[q.c].fixed;
+        if ((inNext.has(p) && inNext.has(q)) || p.run === q.run || (fp && fq)) continue; // next bucket's pair, one face, or two fixed
+        if (Math.max(Math.floor(p.z0 / 32), Math.floor(q.z0 / 32)) !== cz) continue; // counted in the strip both first share
+        if (Math.abs(p.pd - q.pd) >= D - 0.003 || p.nx * q.nx + p.ny * q.ny + p.nz * q.nz < 0.999 || !overlap(p, q)) continue;
+        if (p.s !== q.s) { // back to back: only two-sided faces show each other's back; both step out to D apart
+          if (srcs[p.c].double && srcs[q.c].double) { const g = p.s * (p.pd - q.pd); p.out = Math.max(p.out, (D - g) / 2); q.out = Math.max(q.out, (D - g) / 2); } // g < 0: they face into each other
+          continue;
+        }
+        const g = p.s * (q.pd - p.pd); // how far q stands in front of p
+        const [back, front] = fp ? [p, q] : fq ? [q, p] : Math.abs(g) < 0.005 ? (later(p, q) ? [p, q] : [q, p]) : g > 0 ? [p, q] : [q, p];
+        const need = D - back.s * (front.pd - back.pd);
+        if (srcs[back.c].fixed) front.fwd = Math.max(front.fwd, need);
+        else (under.get(back.run) ?? under.set(back.run, []).get(back.run)).push(front.run, need);
       }
     }
   }
+  // A run steps back far enough to sit D behind where each face over it ends up (which may itself step back, so a
+  // stack of three coplanar faces becomes three layers, not two that land on the same plane again)
+  const backBy = new Map();
+  const stepBack = r => {
+    if (backBy.has(r)) return backBy.get(r);
+    backBy.set(r, 0); // a cycle (faces covering each other) stops here
+    const e = under.get(r); let k = 0;
+    if (e) for (let i = 0; i < e.length; i += 2) k = Math.max(k, e[i + 1] + stepBack(e[i]));
+    k = Math.min(k, 4 * D); backBy.set(r, k); return k;
+  };
+  const moved = new Set();
   for (const run of runs) {
-    const rank = Math.min(3, Math.max(...run.map(t => t.rank))), back = Math.max(...run.map(t => t.back)), out = Math.max(...run.map(t => t.out));
-    const k = rank ? -(back + (rank - 1) * d) : out; // metres along the face's facing
+    const r = run[0].run, k = under.has(r) ? -stepBack(r) : Math.max(...run.map(t => Math.max(t.out, t.fwd))); // metres along the face's facing
     if (k) for (const t of run) {
-      if (srcs[t.c].fixed) continue;
-      const P = srcs[t.c].P, s = t.s * k;
-      for (let v = 0; v < 9; v += 3) { P[t.o + v] += t.nx * s; P[t.o + v + 1] += t.ny * s; P[t.o + v + 2] += t.nz * s; }
+      const src = srcs[t.c]; if (src.fixed) continue;
+      const P = src.P, s = t.s * k, mx = t.nx * s, my = t.ny * s, mz = t.nz * s;
+      for (let v = 0; v < 9; v += 3) { P[t.o + v] += mx; P[t.o + v + 1] += my; P[t.o + v + 2] += mz; }
+      if (src.L) { // the same step in the mesh's own frame
+        const e = src.inv, lx = e[0] * mx + e[3] * my + e[6] * mz, ly = e[1] * mx + e[4] * my + e[7] * mz, lz = e[2] * mx + e[5] * my + e[8] * mz;
+        for (let v = 0; v < 9; v += 3) { src.L[t.o + v] += lx; src.L[t.o + v + 1] += ly; src.L[t.o + v + 2] += lz; }
+      }
+      moved.add(src);
     }
   }
+  return moved;
 }
 
 // Where two roofs meet over a wall (party walls, abutting wings, a cornice under a neighbour's eave), the wall top
@@ -944,6 +976,14 @@ function collide(pos, rad = 0.45) {
   return push;
 }
 
+// distance between 2D segments ab and cd
+function segSegDist(ax, az, bx, bz, cx, cz, dx, dz) {
+  const pt = (px, pz, sx, sz, ex, ez) => { const vx = ex - sx, vz = ez - sz, L2 = vx * vx + vz * vz, t = L2 > 0 ? Math.min(1, Math.max(0, ((px - sx) * vx + (pz - sz) * vz) / L2)) : 0; return Math.hypot(px - sx - vx * t, pz - sz - vz * t); };
+  const o = (px, pz, qx, qz, rx, rz) => Math.sign((qx - px) * (rz - pz) - (qz - pz) * (rx - px));
+  if (o(ax, az, bx, bz, cx, cz) * o(ax, az, bx, bz, dx, dz) < 0 && o(cx, cz, dx, dz, ax, az) * o(cx, cz, dx, dz, bx, bz) < 0) return 0;
+  return Math.min(pt(ax, az, cx, cz, dx, dz), pt(bx, bz, cx, cz, dx, dz), pt(cx, cz, ax, az, bx, bz), pt(dx, dz, ax, az, bx, bz));
+}
+
 // ---------------------------------------------------------------- solid index (every drawn building triangle)
 // Steep triangles are walls: height-aware collision (you step over anything under STEP_UP, walk under anything
 // above your head, and a wall only blocks the part of it that's really there). Flat-ish ones are roofs, ledges and
@@ -1040,6 +1080,25 @@ function solidIndex(meshes) {
         const ax = w[0], az = w[1], ex = w[2] - ax, ez = w[3] - az, L2 = ex * ex + ez * ez;
         const t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / L2));
         if (Math.hypot(x - ax - ex * t, z - az - ez * t) < r) top = Math.max(top, span(w, t, sp)[1]);
+      }
+      return top;
+    },
+    // tallest drawn geometry on a collision line (a 2D segment with radius r): wall triangles passing within
+    // r + 0.25 of it, and roofs/ledges over its ends and middle; -Infinity when nothing is drawn there
+    topAlong(ax, az, bx, bz, r) {
+      let top = -Infinity; mark++;
+      const m = r + 0.25, i0 = Math.floor((Math.min(ax, bx) - m) / C), i1 = Math.floor((Math.max(ax, bx) + m) / C);
+      const j0 = Math.floor((Math.min(az, bz) - m) / C), j1 = Math.floor((Math.max(az, bz) + m) / C);
+      const pts = [[ax, az], [bx, bz], [(ax + bx) / 2, (az + bz) / 2]];
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+        for (const id of wallCells.get(K(i, j)) ?? []) {
+          const w = walls[id]; if (!w || KIND[id] !== 1 || stamp[id] === mark) continue; stamp[id] = mark;
+          if (segSegDist(ax, az, bx, bz, w[0], w[1], w[2], w[3]) < m) top = Math.max(top, w[5], w[7], w[9]);
+        }
+        for (const id of surfCells.get(K(i, j)) ?? []) {
+          if (KIND[id] !== 2) continue;
+          for (const [x, z] of pts) { const h = surf(id, x, z); if (h > top) top = h; }
+        }
       }
       return top;
     },
@@ -1473,7 +1532,7 @@ function streetProps(scene) {
   // bike racks on their concrete pads, bikes parked nose-in from both sides
   for (const { x, z, tx, tz, nx, nz } of RACK_PADS) {
     const rot = -Math.atan2(tz, tx);
-    put('rack', x, z, rot); addSeg(x - tx * 5, z - tz * 5, x + tx * 5, z + tz * 5, 0.6);
+    put('rack', x, z, rot); addSeg(x - tx * 5, z - tz * 5, x + tx * 5, z + tz * 5, 0.6, heightAt(x, z) + 1.1);
     for (let i = 0; i < 13; i++) for (const s of [-1, 1]) if (r() < 0.82) {
       const u = -4.5 + i * 0.75 + (s > 0 ? 0.37 : 0);
       put('bike', x + tx * u + nx * s * 0.75, z + tz * u + nz * s * 0.75, rot + Math.PI / 2 + (r() - 0.5) * 0.12, null, pick(r(), BIKE_COLS));
@@ -1492,7 +1551,7 @@ function streetProps(scene) {
   // Everything OSM maps (tools/build_furniture.py): 1,700 benches, picnic tables, stop signs, signals, lamps, bins,
   // bollards, bike hoops, bus stops, hydrants, blue-light phones, boards and sculptures, where they really stand.
   if (FURN) {
-    const SOLID = { picnic: 0.9, sculpture: 0.95, shelter: 0, infoboard: 0.5, bluephone: 0.25, postbox: 0.3 };
+    const SOLID = { picnic: 0.9, sculpture: 0.95, shelter: 0, infoboard: 0.5, bluephone: 0.25, postbox: 0.3 }, TALL = { picnic: 0.8, sculpture: 3, infoboard: 2.2, bluephone: 2.8, postbox: 1.3 };
     for (const [ti, xd, zd, mr, size] of FURN.items) {
       const type = FURN.types[ti], x = xd / 10, z = zd / 10, rot = mr / 1000;
       if (type === 'hoops') { // one hoop per two bikes, 0.75 m apart along the rack line
@@ -1500,9 +1559,9 @@ function streetProps(scene) {
         for (let k = 0; k < n; k++) { const u = (k - (n - 1) / 2) * 0.75; put('hoop', x + tx * u, z + tz * u, rot + Math.PI / 2); }
         continue;
       }
-      if (type === 'busstop' && size) { put('shelter', x, z, rot); const c = Math.cos(rot), s = Math.sin(rot); addSeg(x - c * 1.6 - s * 0.7, z + s * 1.6 - c * 0.7, x + c * 1.6 - s * 0.7, z - s * 1.6 - c * 0.7, 0.2); }
+      if (type === 'busstop' && size) { put('shelter', x, z, rot); const c = Math.cos(rot), s = Math.sin(rot); addSeg(x - c * 1.6 - s * 0.7, z + s * 1.6 - c * 0.7, x + c * 1.6 - s * 0.7, z - s * 1.6 - c * 0.7, 0.2, heightAt(x, z) + 2.8); }
       put(type, x, z, rot);
-      if (SOLID[type]) addSeg(x, z, x, z, SOLID[type]);
+      if (SOLID[type]) addSeg(x, z, x, z, SOLID[type], heightAt(x, z) + TALL[type]);
     }
   }
   // the Burghers of Calais: six figures at street level among Memorial Court's beds
@@ -1687,14 +1746,13 @@ createApp({
     theDish(scene);
     const lmRoots = scene.children.slice(lmFrom);
     const mat = buildingMat();
-    // landmark meshes: their roofs count for tucking chunk walls, and they cover chunk faces in separateCoplanar
-    const I4 = new THREE.Matrix4(), lm = new Set(), lmRoofs = [];
+    // landmark meshes: their roofs count for tucking chunk walls
+    const I4 = new THREE.Matrix4(), lmRoofs = [];
     for (const r of lmRoots) {
       r.updateMatrixWorld(true);
       r.traverse(o => {
         if (!o.isMesh || o.isInstancedMesh || !o.geometry.attributes.position) return;
         const g = o.geometry, flat = !g.index && g.attributes.normal && o.matrixWorld.equals(I4);
-        if (flat) lm.add(g);
         lmRoofs.push(flat ? g.attributes.position.array : (g.index ? g.toNonIndexed() : g.clone()).applyMatrix4(o.matrixWorld).attributes.position.array);
       });
     }
@@ -1705,11 +1763,6 @@ createApp({
       for (const [k, n] of Object.entries(ATTRS)) g.setAttribute(names[k], new THREE.Float32BufferAttribute(ch[k], n));
       g.computeBoundingSphere();
       const m = new THREE.Mesh(g, mat); scene.add(m); world.solids.push(m); (stanfordDebugLayers.buildings ??= []).push(m);
-    }
-    { // flat surfaces: building chunks, then the landmark meshes laid over them (read-only)
-      const geos = stanfordDebugLayers.buildings.map(m => m.geometry);
-      separateCoplanar([...geos, ...lm].map(g => ({ P: g.attributes.position.array, N: g.attributes.normal.array, fixed: lm.has(g) })));
-      for (const g of geos) { g.attributes.position.needsUpdate = true; g.computeBoundingSphere(); g.boundingBox = null; }
     }
 
 
@@ -1778,13 +1831,53 @@ createApp({
 
     const propsUpdate = streetProps(scene);
     const odFrom = scene.children.length; outdoorLandmarks(scene);
+    { // flat surfaces: building chunks, then every landmark mesh (they win ties)
+      const t0 = performance.now(), srcs = stanfordDebugLayers.buildings.map(m => ({ P: m.geometry.attributes.position.array, N: m.geometry.attributes.normal.array, double: true, geo: m.geometry }));
+      const meshes = [], uses = new Map();
+      for (const r of [...lmRoots, ...scene.children.slice(odFrom)]) r.traverse(o => {
+        if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh || !o.geometry?.attributes?.position) return;
+        meshes.push(o); uses.set(o.geometry, (uses.get(o.geometry) ?? 0) + 1);
+      });
+      const worldSrc = (o, extra) => {
+        o.updateWorldMatrix(true, false);
+        const g = o.geometry, pa = g.attributes.position, na = g.attributes.normal, M = o.matrixWorld;
+        if (M.equals(I4)) return { P: pa.array, N: na?.array, geo: g, ...extra };
+        const P = new Float32Array(pa.array), N = na ? new Float32Array(na.array) : null, v = new V3(), nm = new THREE.Matrix3().getNormalMatrix(M);
+        for (let i = 0; i < P.length; i += 3) {
+          v.fromArray(P, i).applyMatrix4(M).toArray(P, i);
+          if (N) v.fromArray(N, i).applyMatrix3(nm).toArray(N, i);
+        }
+        return { P, N, L: pa.array, inv: new THREE.Matrix3().setFromMatrix4(M).invert().elements, geo: g, ...extra };
+      };
+      for (const o of meshes) {
+        const mats = [o.material].flat(), g = o.geometry, pa = g.attributes.position;
+        if (mats.some(m => m.transparent || !m.depthWrite) || g.morphAttributes.position || pa.isInterleavedBufferAttribute || pa.itemSize !== 3) continue;
+        const shared = uses.get(g) > 1; // one geometry drawn in several places: it covers, but can't move for all of them
+        if (g.index && !shared) { o.geometry = g.toNonIndexed(); g.dispose(); }
+        if (o.geometry.index) continue;
+        srcs.push(worldSrc(o, { fixed: shared, double: mats.some(m => m.side === THREE.DoubleSide) }));
+      }
+      // again on the moved faces: a face stepped back can land a few cm in front of the next one behind it
+      const t1 = performance.now(), moved = new Set();
+      for (let pass = 0; pass < 3; pass++) { const m = separateCoplanar(srcs); if (!m.size) break; for (const s of m) moved.add(s); }
+      for (const s of moved) { s.geo.attributes.position.needsUpdate = true; s.geo.computeBoundingSphere(); s.geo.boundingBox = null; }
+      performance.measure('load:separateCoplanar', { start: t0, end: performance.now(), detail: { prep: t1 - t0 } });
+    }
     const walk = walkOverlay([...lmRoots, ...scene.children.slice(odFrom)]);
     // feet and wheels pass their current height (y): they stand on landmark surfaces within a step of it
     // every drawn building triangle: walls collide by height, roofs/ledges/stairs are walkable, rays find real geometry
     SOLID = solidIndex([...world.solids.filter(m => m.material === mat), ...lmRoots]);
-    for (const s of segs) if (s[5] === Infinity && s[4] < 0.3) { // landmark lines: as tall as the walls they trace
-      const top = Math.max(SOLID.wallTop(s[0], s[1], 0.8), SOLID.wallTop(s[2], s[3], 0.8), SOLID.wallTop((s[0] + s[2]) / 2, (s[1] + s[3]) / 2, 0.8));
-      if (top > -Infinity) s[5] = top;
+    // Lines and posts placed without a height (landmark outlines, columns, piers) stop as high as what's drawn on
+    // them, a piece at a time: left at Infinity they were invisible walls all the way up into the sky. Nothing
+    // drawn there (a hedge or rail drawn elsewhere): waist height.
+    for (const s of segs.slice()) if (s[5] === Infinity) {
+      const [ax, az, bx, bz, r] = s, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4));
+      for (let k = n - 1; k >= 0; k--) {
+        const x0 = ax + (bx - ax) * k / n, z0 = az + (bz - az) * k / n, x1 = ax + (bx - ax) * (k + 1) / n, z1 = az + (bz - az) * (k + 1) / n;
+        let top = SOLID.topAlong(x0, z0, x1, z1, r);
+        if (top === -Infinity) top = heightAt((x0 + x1) / 2, (z0 + z1) / 2) + 1.2;
+        if (k) addSeg(x0, z0, x1, z1, r, top); else { s[2] = x1; s[3] = z1; s[5] = top; }
+      }
     }
     world.height = (x, z, y) => { const g = drawnHeightAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y), SOLID.surfaceAt(x, z, y)); };
     world.ceiling = (x, z, y0, y1) => SOLID.ceilingAt(x, z, y0, y1);
@@ -1823,7 +1916,7 @@ createApp({
       if (stanfordDebug.pos) trees.refresh(stanfordDebug.pos, true);
     };
     world.relight = () => { for (let i = 0; i < trees.atlas.rows; i++) setTimeout(() => trees.atlas.rebake(i), i * 20); }; // time of day: impostors re-baked a row at a time when the sun moves
-    const stanfordDebug = window.stanford = { solid: SOLID, layers: stanfordDebugLayers, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, proj, pos: null, courtC, churchM, DISH, ovalC,
+    const stanfordDebug = window.stanford = { solid: SOLID, segs, collide, layers: stanfordDebugLayers, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, proj, pos: null, courtC, churchM, DISH, ovalC,
       go(lat, lon) { const [x, z] = proj(lat, lon); this.pos.set(x, heightAt(x, z), z); } };
     return world;
   },

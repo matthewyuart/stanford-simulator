@@ -1159,19 +1159,38 @@ export function createApp(cfg) {
     return h;
   };
   const HANG = 1.9; // (player.js HANG_Y) feet below the ledge while hanging (hands on the edge)
-  const p0 = new V3(), cN = new V3();
+  const p0 = new V3(), cN = new V3(), gO = new V3(), gD = new V3();
   // Move from `from` to the integrated pos in steps shorter than the body's radius, so nothing is tunnelled through.
-  const sweep = from => {
+  // `vert`: also stop on roofs and under ceilings met along the way (a diagonal fall or a rope's pull can cross a
+  // roof edge between where the frame starts and where it ends)
+  const sweep = (from, vert = false) => {
     const dx = pos.x - from.x, dy = pos.y - from.y, dz = pos.z - from.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2));
     pos.copy(from); cN.set(0, 0, 0); let hit = false;
     for (let i = 0; i < n; i++) {
       pos.x += dx / n; pos.y += dy / n; pos.z += dz / n;
+      const py = pos.y;
       const p = world.collide?.(pos, 0.45); if (p?.n) { cN.x += p.x; cN.z += p.z; hit = true; }
       resolve(world.colliders, pos, 0.45);
     }
+      if (vert && pos.y < py) { const g = heightAt(pos.x, pos.z, py); if (pos.y < g) pos.y = g; }
+      else if (vert && pos.y > py) { const c = world.ceiling?.(pos.x, pos.z, py + 1.75, pos.y + 1.8); if (c != null) pos.y = Math.min(pos.y, c - 1.8); }
     return hit;
   };
   const smooth01 = x => x * x * (3 - 2 * x);
+  // Last line of defence: whatever moved you this frame (a rope, pushes from two walls at once), the frame never
+  // ends on the far side of a wall. A wall crossed at waist or shoulder height puts you back on the near side.
+  const unCross = from => {
+    if (!world.raycast) return;
+    for (const hh of [0.9, 1.5]) {
+      gD.subVectors(pos, from); const L = gD.length(); if (L < 1e-3) return;
+      gD.divideScalar(L); gO.set(from.x, from.y + hh, from.z);
+      const h = world.raycast(gO, gD, L + 0.3); if (!h || !h.wall) continue;
+      const k = Math.max(0, h.d - 0.45) / L; pos.set(from.x + (pos.x - from.x) * k, from.y + (pos.y - from.y) * k, from.z + (pos.z - from.z) * k);
+      const nl = Math.hypot(h.nx, h.nz) || 1, vn = (vel.x * h.nx + vel.z * h.nz) / nl;
+      if (vn < 0) { vel.x -= h.nx / nl * vn; vel.z -= h.nz / nl * vn; }
+      mv.contactN.set(h.nx / nl, 0, h.nz / nl); mv.contactT = 0;
+    }
+  };
   // one frame on foot: abilities, integration, collision, ground. Returns nothing; updates pos, vel, vy, air, mv.
   const stepFoot = (dt, moving) => {
     const has = a => !!fun?.has(a), tapped = a => !!fun && taps.has(fun.code(a));
@@ -1297,7 +1316,7 @@ export function createApp(cfg) {
       if (back < 0) { const k = 1 - Math.exp(-4 * dt); vel.x -= aim.x * back * k; vel.z -= aim.z * back * k; }
     }
     // -- collision: swept, so no speed goes through a wall; hitting one drops the speed into it
-    if (sweep(p0)) {
+    if (sweep(p0, !ground)) {
       const l = Math.hypot(cN.x, cN.z);
       if (l > 1e-5) {
         mv.contactN.set(cN.x / l, 0, cN.z / l); mv.contactT = 0;
@@ -1305,7 +1324,8 @@ export function createApp(cfg) {
         if (mv.mode === 'launch') setMode('air'); // launched into a wall: a ledge grab or wall run can take over
       }
     }
-    if (!ground && vy > 0) { // heads hit ceilings and roofs from below
+    unCross(p0);
+    if (!ground && (vy > 0 || pos.y > p0.y)) { // heads hit ceilings and roofs from below (a jump, or a rope's pull)
       const c = world.ceiling?.(pos.x, pos.z, p0.y + 1.75, pos.y + 1.8);
       if (c != null) { pos.y = Math.min(pos.y, c - 1.8); vy = 0; }
     }
