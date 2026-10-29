@@ -601,3 +601,11 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   overlapping itself is left alone. Building chunks keep the per-face rule. Verified on 8 views around Hoover Tower
   against a pass-off render (identical), on the Quad, and on Memorial Church from the Oval. Load ~470-600 ms;
   user's spot 266.9, -11.9: 10 ms, 2.28 Mtris, 195 calls, GL error 0.
+- Road -> grass borders, after Fortnite's (same day): car roads get a dusty shoulder strip (paint, road width +3.4 m)
+  under the curb; path verges widened (+2 m). The grass mask now has a soft ramp beside every road and path (grey
+  band, drawn with 'darken' so it never lifts a black), and a shared noise threshold (`TURF_EDGE` in stanford.js)
+  breaks that ramp into ragged grass/dirt patches. The painted turf (groundMat) and the blades (maskField) use the
+  same function, so they agree. The bare shoulder gets gravelly grain and a darker fringe at the turf line.
+  Blades stop 0.3 m from the road edge (was 0.6). The grass `edge` fade (4 extra noisy mask taps per vertex,
+  ~0.5 ms) is now 0 in the presets: the ramp already thins grass at roads; it stays as a slider for hard edges.
+  Spawn view (2048x1536): 10.3 ms; GL error 0.
