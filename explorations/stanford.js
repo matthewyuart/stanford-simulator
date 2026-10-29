@@ -575,7 +575,7 @@ function groundMat(gp) {
       if (wm > 0.0) { col = mix(col, cd < 400.0 ? texBspline(uGroundM, um, ${MID_N}.0).rgb : texture2D(uGroundM, um).rgb, wm); m = mix(m, cd < 600.0 ? texBspline(uMaskM, um, ${MID_MN}.0) : texture2D(uMaskM, um), wm); }
       vec2 ul = (vWorld.xz - uRectL.xy) / uRectL.z; float wl = localW(ul);
       if (wl > 0.0) {
-        col = mix(col, near ? texCatrom(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl);
+        col = mix(col, near ? texBspline(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl); // B-spline: soft edges, no texel stairs
         m = mix(m, near ? texBspline(uMaskL, ul, ${LOCAL_MN}.0) : texture2D(uMaskL, ul), wl);
       }
       // Grassy ground is painted in the blades' own colours, brighter where the clumps are thick and a little
@@ -583,7 +583,7 @@ function groundMat(gp) {
       vec2 wd = normalize(uWind), p = vWorld.xz;
       float clumps = smoothstep(0.25, 0.6, grassPatch(p)), hue = vnoise(p * 0.05 + 3.0);
       float gust = pow(sin(dot(p, wd) * 0.16 - uTime * 0.8 + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5, 3.0);
-      vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.2 + clumps * 0.45 + gust * 0.12, 0.0, 1.0));
+      vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.5 + clumps * 0.35 + gust * 0.12, 0.0, 1.0));
       turf *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), hue);
       col = mix(col, turf, smoothstep(0.42, 0.58, m.r));
       float p120 = vnoise(vWorld.xz / 120.0), p45 = vnoise(vWorld.xz / 45.0 + 7.0), p12 = vnoise(vWorld.xz / 12.0 + 3.0);
@@ -1238,6 +1238,7 @@ function forest(scene, protos, noCast, renderer) {
     const parts = group.children.map(m => {
       const im = new THREE.InstancedMesh(m.geometry, m.material, cap);
       im.frustumCulled = false; im.count = 0; im.isLeaves = m === leaves; scene.add(im);
+      im.layers.mask = m.layers.mask; // shadow-only canopy casters (trees.js) stay on layer 1
       if (im.isLeaves) im.renderOrder = 2; // alpha-tested cards after all plain opaques (cheaper on tile GPUs)
       (stanfordDebugLayers[bush ? 'bushes' : im.isLeaves ? 'leaves' : 'treeBodies'] ??= []).push(im);
       if (im.isLeaves || bush) noCast.push(im);
@@ -1577,7 +1578,7 @@ const start = (() => { // Palm Drive, just past the Oval, looking down the axis 
 })();
 
 createApp({
-  floor: 'none', shade: 0.58, shadeModel: 1, grain: 0, poster: 48, bloom: 0.13, bloomLite: true, diffusion: 0.06, vignette: 0.12,
+  floor: 'none', shade: 0.58, shadeModel: 1, grain: 0, poster: 48, bloom: 0.35, bloomThreshold: 0.8, bloomLite: true, diffusion: 0.16, vignette: 0.12,
   grade: { lift: [0, 0.005, 0.02], gain: [0.02, 0.008, 0], sat: 1.05 }, // highlight shoulder + tiny 3-way grade (look-research #6)
   fogNear: 200, fogFar: 4000, fogPow: 1.5,
   rig: 1, zoom: 1.8, panel: true, bounds: 2400, start, sprintSpeed: 16, avatar: 'student', wind: [0.8, 0.5],

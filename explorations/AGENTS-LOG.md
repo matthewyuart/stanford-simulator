@@ -507,3 +507,48 @@
   above both roofs (towers, penthouses, the church clerestory) keep their height. Load cost ~140 ms + ~235 ms;
   wall spot 14.4 ms, 8.19 Mtris, 186 calls, GL error 0. Not covered: indexed or transformed landmark meshes in the
   coplanar pass; terrain.
+- Palm rebuilt (same day) from Phoenix canariensis botany instead of the old two-ring frond fan: diamond leaf-base
+  scars as a faceted lattice (dark grooves via `stripes`), a pineapple knob of pruned stubs, ~90 fronds on a
+  golden-angle spiral (young upright, old arching below the knob), each a bent rachis carrying V-folded alpha cards
+  painted with leaflets (spiny base), plus orange date stalks. New palm params: relief, knob, knobH, spread, fold,
+  planes, spines, leaflets, fruit, fruitCol. Shrubs re-tuned in treelab. Cost: ~6k tris per palm (old ~2.2k), and
+  all 429 palms draw at full detail; Palm Drive view 5.67 -> 8.49 Mtris, 20.4 -> 22.6 ms (High, 2048x1536, noisy pane).
+
+## foliage 2026-10-29: Genshin / BotW look for grass, trees and sky
+Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree against a deep blue sky).
+- Grass: the tuft texture is repainted with 11 wider blades and a per-blade random value in green; new `bladeVar`
+  shades each painted blade on its own (darker/cooler vs lighter/warmer), which gives the field depth. New `glow`
+  pushes sunlit tips past 1.0 (strongest looking toward the sun) so the existing bloom pass haloes them; it fades
+  out with `uShadowOn`, so moonlight doesn't glow. Colours: dark teal roots -> saturated lime tips, `rootMatch`
+  off; lawns 0.48 m, meadows 0.6 m; dry grass a warmer gold. Sliders: blade by blade, sun glow (bloom).
+- Trees: `glow` preset key for leaf cards (sunlit side and backlight pushed into HDR, daytime only); every species
+  re-coloured with darker, cooler crown interiors and brighter lit leaves. Slider: sun glow (bloom).
+- Post: bloom 0.13 -> 0.35 with threshold 0.9 -> 0.8, diffusion 0.06 -> 0.16 (stanford.js and LAB_LOOK). Same
+  passes, so no extra cost.
+- Sky (sky.js 13:00 and 17:30 keys): deeper cyan-blue zenith and mid, cyan-white horizon, cyan cloud shadows.
+- grasslab: `grasslab.replant()` rebuilds the context trees after a tree preset edit.
+- Cost (map spawn view, High, 2560x1440): 11.0 ms with the new shading off vs 11.1-11.2 ms on (noise); the taller
+  grass adds ~0.4 ms of overdraw (10.7 ms at the old heights). GL error 0.
+- Seen while testing, not fixed: setting the clock to night before any daytime frame has rendered draws nothing
+  (shadow sampler bound to a texture that isn't a depth map yet); fine once one day frame has rendered.
+- Top-down grass (same day): seen from above, the crossed tuft cards read as X marks over bare ground. New `topDown`
+  (grass shared preset, slider "face camera above"): as the view onto a blade steepens (sine of elevation 0.3..0.8),
+  cards turn ~80% toward the camera and lie back away from it (0.3-0.9 rad), the way camera-facing grass does in
+  ColinLeung-NiloCat/UnityURP-MobileDrawMeshInstancedIndirectExample. From above, each blade's colour ramp starts at
+  the ground's own colour at its root (ghibli-grass idea), and per-card / per-blade shade and root AO fade out, so the
+  ground between painted blades reads as grass. Ground paint is lighter to match (stanford.js turf and grasslab
+  ground mix 0.2/0.35 -> 0.5..0.85 toward the tip colour; vRootMix follows). Side views unchanged. Labs now fill keys
+  missing from an older local draft with the saved values. Cost: steep view 18.5 -> 18.9 ms, game camera no
+  measurable change (1696x1664, interleaved medians; the pane is noisy).
+- Shadows, edges, brighter trees (same day):
+  - Tree shadows: leaf cards face the camera, so canopies never cast. Each branch tree now carries a shadow-only
+    caster (trees.js): one 20-tri icosahedron per leaf clump (0.8x the clump, flatten/stretch applied), on layer 1,
+    which only the sun's shadow camera renders (kit.js enables layer 1 on it; forest() copies the layer to the
+    instanced copy, so it is culled with its tree). Preset `shadow` scales it (0 = none). Soft blobby canopy
+    shadows on lawns and paths; ~0.1 ms in the grove west of the Oval (11.2 vs 11.3 ms, 1696x1664).
+  - Grass roots: new `rootLift` (0.85) starts the side-on root colour at the ground's own colour, lush base lifted
+    (#1c6a40 -> #2a7a44), root AO 0.3 -> 0.12, so lawn edges no longer end in a dark wall. New `edge` (near 0.6 m,
+    far 1 m): blades shorten toward a mask edge (4-tap blurred mask) so lawns fade out at paths.
+  - Ground near window: colour paint now B-spline instead of Catmull-Rom, so curbs and verges are soft instead of
+    stair-stepped 12.5 cm texels (a little softer overall).
+  - Trees: shade and mid leaf colours lifted on every species (e.g. oak #123a2c/#3a7a30 -> #225a3a/#4f9236).

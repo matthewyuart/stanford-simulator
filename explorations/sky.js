@@ -79,14 +79,14 @@ const KEYS = [
     cloudLit: '#ffffff', cloudShade: '#a8b8de', rim: '#ffffff', cover: 0.5,
     fog: [0.0006, 0.0004, 1 / 30, 0.9, 0.22], shadow: 1, cshadow: 0.28, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.8, bloom: 0, stars: 0 }),
   K(13, { // noon: deep blue zenith, white cumulus
-    skyTop: '#2c70d8', skyMid: '#80b4ee', horizon: '#dbe7f0', band: '#ffffff', bandAmt: 0, glow: '#262420',
-    sun: '#fffaf0', shade: '#7c8cca', shadeAmt: 0.56, fill: [0.42, 0.50, 0.58], bounce: [0.30, 0.22, 0.12],
-    cloudLit: '#ffffff', cloudShade: '#b4c4e4', rim: '#ffffff', cover: 0.55,
+    skyTop: '#1c6cd0', skyMid: '#4aa4ea', horizon: '#c6ecf6', band: '#ffffff', bandAmt: 0, glow: '#262420',
+    sun: '#fffaf0', shade: '#7c8cca', shadeAmt: 0.56, fill: [0.40, 0.52, 0.62], bounce: [0.30, 0.22, 0.12],
+    cloudLit: '#ffffff', cloudShade: '#a6cdee', rim: '#ffffff', cover: 0.55,
     fog: [0.00055, 0.0002, 1 / 35, 0.9, 0.22], shadow: 1, cshadow: 0.3, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.7, bloom: 0, stars: 0 }),
   K(17.5, { // golden afternoon: the original Stanford palette
-    skyTop: '#3b78cc', skyMid: '#8db6e4', horizon: '#efe0c9', band: '#ffd6ae', bandAmt: 0.12, glow: '#3c2a12',
-    sun: '#fff0d6', shade: '#7f86bd', shadeAmt: 0.58, fill: [0.40, 0.47, 0.60], bounce: [0.34, 0.24, 0.12],
-    cloudLit: '#fff8ec', cloudShade: '#b2b6da', rim: '#fff2d8', cover: 0.5,
+    skyTop: '#2a6ccc', skyMid: '#62a8e6', horizon: '#e6ecdc', band: '#ffd6ae', bandAmt: 0.12, glow: '#3c2a12',
+    sun: '#fff0d6', shade: '#7f86bd', shadeAmt: 0.58, fill: [0.40, 0.48, 0.62], bounce: [0.34, 0.24, 0.12],
+    cloudLit: '#fff8ec', cloudShade: '#aec4e6', rim: '#fff2d8', cover: 0.5,
     fog: [0.00055, 0.00025, 1 / 32, 0.9, 0.18], shadow: 1, cshadow: 0.28, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.85, bloom: 0, stars: 0 }),
   K(19.4, { // golden hour: warmer bounce, bluer fill
     skyTop: '#4466ba', skyMid: '#a4acd8', horizon: '#ffd4a2', band: '#ffb27c', bandAmt: 0.5, glow: '#ff9840',

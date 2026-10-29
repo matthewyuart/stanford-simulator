@@ -15,7 +15,7 @@ const everywhere = { glsl: name => `float ${name}(vec2 p){ return 1.0; }\n` };
 const LUSH_U = { uLabLush: { value: 1 }, uLabSplit: { value: 0 } };
 const lushField = { uniforms: LUSH_U, glsl: name => `uniform float uLabLush, uLabSplit; float ${name}(vec2 p){ return mix(uLabLush, smoothstep(-3.0, 3.0, p.x), uLabSplit); }\n` };
 const lab = { lush: 1, split: false, trees: true };
-let scene, orbit = null, layers = [], groundMat;
+let scene, orbit = null, layers = [], groundMat, plant = null;
 
 // ground painted like the map's: the same dry/lush root colours the blades start from
 function ground() {
@@ -31,7 +31,7 @@ function ground() {
       varying vec3 vWorld, vN;
       void main(){
         float l = mix(uLabLush, smoothstep(-3.0, 3.0, vWorld.x), uLabSplit);
-        vec3 col = mix(mix(uDryA, uLushA, l), mix(uDryB, uLushB, l), 0.35);
+        vec3 col = mix(mix(uDryA, uLushA, l), mix(uDryB, uLushB, l), 0.6);
         vec3 n = normalize(vN);
         col = toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.05), uShade * 0.8);
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
@@ -59,11 +59,16 @@ createApp({
     scene.add(ground());
     rebuild();
     const trees = new THREE.Group(); trees.name = 'context trees'; scene.add(trees);
-    for (const [x, z, k, s] of [[-26, -30, 'oak', 0], [34, -22, 'oakSmall', 1], [-48, 18, 'oak', 1], [58, 30, 'eucalyptus', 0]]) {
-      const P = presets.trees[k]; if (!P) continue;
-      const t = makeTree(P, P.seeds[s % P.seeds.length]); t.group.position.set(x, height.js(x, z) - 0.2, z); trees.add(t.group);
-      world.colliders.push({ x, z, r: t.trunkR + 0.3 });
-    }
+    plant = () => { // (again after a tree preset changes: grasslab.replant())
+      for (const t of [...trees.children]) { trees.remove(t); t.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); } }); }
+      world.colliders.length = 0;
+      for (const [x, z, k, s] of [[-26, -30, 'oak', 0], [34, -22, 'oakSmall', 1], [-48, 18, 'oak', 1], [58, 30, 'eucalyptus', 0]]) {
+        const P = presets.trees[k]; if (!P) continue;
+        const t = makeTree(P, P.seeds[s % P.seeds.length]); t.group.position.set(x, height.js(x, z) - 0.2, z); trees.add(t.group);
+        world.colliders.push({ x, z, r: t.trunkR + 0.3 });
+      }
+    };
+    plant();
     world.trees = trees;
     world.update = (dt, t, st) => { // as on the map: the near ring sits 6 m ahead of the view, the far ring 30 m ahead
       const c = orbit && !orbit.st.walking ? orbit.st.target : st.pos;
@@ -88,11 +93,11 @@ let pending = 0;
 const changed = () => { file.touched(); clearTimeout(pending); pending = setTimeout(rebuild, 80); };
 
 const SHARED = [
-  ['Blade shape', [['taper', 0.2, 2.5, 0.01, 'width taper'], ['heightVar', 0, 1.6, 0.01, 'height spread'], ['spread', 0, 0.4, 0.005, 'tuft spread m'], ['splay', 0, 1.2, 0.01, 'splay rad'], ['curve', 0, 1.5, 0.01, 'tip curl'], ['lawn', 0.05, 1, 0.01, 'lawn height ×'], ['clump', 0, 0.9, 0.01, 'bare cells']]],
-  ['Colour + light', [['tip', 0, 0.6, 0.01, 'tip lighter'], ['tipNoise', 0, 1, 0.01, 'tip patches'], ['ao', 0, 0.7, 0.01, 'root shade'], ['hueVar', 0, 2, 0.01, 'patch hue'], ['facing', 0, 0.8, 0.01, 'sun-facing'], ['backlight', 0, 1.5, 0.01, 'backlight'], ['sheen', 0, 1.2, 0.01, 'gust sheen'], ['gust', 0, 4, 0.05, 'gust speed']]],
+  ['Blade shape', [['taper', 0.2, 2.5, 0.01, 'width taper'], ['heightVar', 0, 1.6, 0.01, 'height spread'], ['spread', 0, 0.4, 0.005, 'tuft spread m'], ['splay', 0, 1.2, 0.01, 'splay rad'], ['curve', 0, 1.5, 0.01, 'tip curl'], ['lawn', 0.05, 1, 0.01, 'lawn height ×'], ['topDown', 0, 1, 0.01, 'face camera above'], ['clump', 0, 0.9, 0.01, 'bare cells']]],
+  ['Colour + light', [['tip', 0, 0.6, 0.01, 'tip lighter'], ['tipNoise', 0, 1, 0.01, 'tip patches'], ['rootLift', 0, 1, 0.01, 'root = ground'], ['ao', 0, 0.7, 0.01, 'root shade'], ['hueVar', 0, 2, 0.01, 'patch hue'], ['bladeVar', 0, 1, 0.01, 'blade by blade'], ['facing', 0, 0.8, 0.01, 'sun-facing'], ['backlight', 0, 1.5, 0.01, 'backlight'], ['glow', 0, 2, 0.01, 'sun glow (bloom)'], ['sheen', 0, 1.2, 0.01, 'gust sheen'], ['gust', 0, 4, 0.05, 'gust speed']]],
 ];
-const NEAR = [['cards', 0, 3, 1, 'tuft cards'], ['bladeH', 0.05, 1.5, 0.01, 'blade height'], ['bladeW', 0.01, 0.3, 0.002, 'blade width'], ['spacing', 0.15, 1.2, 0.01, 'tuft spacing'], ['blades', 1, 16, 1, 'blades / tuft'], ['lean', 0, 1.2, 0.01], ['segs', 1, 6, 1, 'segments'], ['radius', 4, 40, 1, 'ring radius'], ['push', 0, 3, 0.05, 'walk push'], ['flowers', 0, 1, 0.01]];
-const FAR = [['cards', 0, 3, 1, 'tuft cards'], ['bladeH', 0.05, 1.5, 0.01, 'blade height'], ['bladeW', 0.01, 0.4, 0.002, 'blade width'], ['spacing', 0.3, 2.5, 0.01, 'tuft spacing'], ['blades', 1, 10, 1, 'blades / tuft'], ['lean', 0, 1.2, 0.01], ['segs', 1, 4, 1, 'segments'], ['radius', 20, 90, 1, 'ring radius'], ['inner', 4, 40, 1, 'hole radius']];
+const NEAR = [['cards', 0, 3, 1, 'tuft cards'], ['bladeH', 0.05, 1.5, 0.01, 'blade height'], ['bladeW', 0.01, 0.8, 0.002, 'blade width'], ['spacing', 0.15, 1.2, 0.01, 'tuft spacing'], ['blades', 1, 16, 1, 'blades / tuft'], ['lean', 0, 1.2, 0.01], ['segs', 1, 6, 1, 'segments'], ['radius', 4, 40, 1, 'ring radius'], ['push', 0, 3, 0.05, 'walk push'], ['edge', 0, 2, 0.05, 'edge fade m'], ['flowers', 0, 1, 0.01]];
+const FAR = [['cards', 0, 3, 1, 'tuft cards'], ['bladeH', 0.05, 1.5, 0.01, 'blade height'], ['bladeW', 0.01, 1.0, 0.002, 'blade width'], ['spacing', 0.3, 2.5, 0.01, 'tuft spacing'], ['blades', 1, 10, 1, 'blades / tuft'], ['lean', 0, 1.2, 0.01], ['segs', 1, 4, 1, 'segments'], ['radius', 20, 90, 1, 'ring radius'], ['inner', 4, 40, 1, 'hole radius'], ['edge', 0, 3, 0.05, 'edge fade m']];
 
 function panel() {
   ui.clear(body); ui.into(body);
@@ -116,4 +121,4 @@ function panel() {
 }
 import('./foliage-presets.js').then(m => { saved = m.default; panel(); });
 panel();
-window.grasslab = { presets, rebuild, orbit, layers: () => layers };
+window.grasslab = { presets, rebuild, replant: () => plant(), orbit, layers: () => layers };
