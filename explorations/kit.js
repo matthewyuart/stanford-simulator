@@ -857,7 +857,7 @@ export function createApp(cfg) {
       const s = `pos ${pos.x.toFixed(1)}, ${pos.y.toFixed(2)}, ${pos.z.toFixed(1)}  ground ${heightAt(pos.x, pos.z).toFixed(2)}  yaw ${yaw.toFixed(2)}`;
       navigator.clipboard?.writeText(s).catch(() => {}); console.log('[triton]', s);
       const t = document.createElement('div'); t.textContent = 'copied: ' + s;
-      t.style.cssText = 'position:fixed;left:50%;top:48px;transform:translateX(-50%);z-index:5;font:500 12px/1 system-ui,sans-serif;color:#fff;background:rgba(20,24,40,.6);padding:7px 11px;border-radius:6px;pointer-events:none';
+      t.style.cssText = 'position:fixed;left:50%;top:48px;transform:translateX(-50%);z-index:5;font:12px/1 "Inter",system-ui,sans-serif;color:#fff;background:rgba(20,24,40,.6);padding:7px 11px;border-radius:6px;pointer-events:none';
       document.body.append(t); setTimeout(() => t.remove(), 2500);
     }
   });

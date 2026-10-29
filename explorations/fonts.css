@@ -1,0 +1,4 @@
+/* Inter Light everywhere (free, SIL Open Font License; served by Google Fonts). Only the 300 face is loaded, so every
+   weight a page asks for renders light, never faux-bolded. */
+@import url('https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;1,300&display=swap');
+html, body, *, *::before, *::after { font-family: 'Inter', system-ui, sans-serif !important; font-synthesis: none; }

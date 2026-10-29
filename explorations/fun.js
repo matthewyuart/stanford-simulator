@@ -39,7 +39,7 @@ const CSS = `
 .fun-gear.on i { display: block; }
 .fun-panel { position: fixed; top: 60px; right: 12px; z-index: 6; width: min(360px, calc(100vw - 24px)); max-height: calc(100vh - 80px); overflow: auto;
   padding: 16px 18px 14px; color: var(--ink, #fff); background: rgba(14,18,70,.62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255,255,255,.14); font-family: 'Cormorant Garamond', Georgia, serif; transform-origin: top right;
+  border: 1px solid rgba(255,255,255,.14); font-family: 'Inter', system-ui, sans-serif; transform-origin: top right;
   transition: opacity .18s, transform .18s; }
 .fun-panel.hidden { opacity: 0; transform: scale(.96); pointer-events: none; }
 .fun-panel h2 { margin: 0 0 12px; font-size: 12px; font-weight: 500; letter-spacing: .32em; text-transform: uppercase; color: var(--dim, #ccc); }
@@ -55,7 +55,7 @@ const CSS = `
 .fun-row .fun-sw { width: 32px; height: 18px; } .fun-row .fun-sw::after { width: 12px; height: 12px; } .fun-row .fun-sw.on::after { transform: translateX(14px); }
 .fun-off .fun-row, .fun-off .fun-keys { opacity: .45; }
 .fun-keys { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; font-size: 15px; }
-.fun-key { min-width: 86px; padding: 4px 10px; font: 500 12px/1.2 ui-monospace, Menlo, monospace; letter-spacing: .04em; color: #fff; text-align: center;
+.fun-key { min-width: 86px; padding: 4px 10px; font: 12px/1.2 'Inter', system-ui, sans-serif; letter-spacing: .06em; color: #fff; text-align: center;
   background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.3); border-radius: 3px; cursor: pointer; }
 .fun-key:hover { background: rgba(255,90,42,.3); }
 .fun-key.wait { background: #c2361f; border-color: #ffb199; animation: funPulse .8s infinite alternate; }
