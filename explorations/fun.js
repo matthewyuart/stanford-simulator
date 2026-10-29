@@ -67,6 +67,16 @@ const CSS = `
   background: none; border: 1px solid rgba(255,255,255,.35); cursor: pointer; }
 .fun-foot button:hover { background: rgba(255,90,42,.35); }
 .fps { top: 58px !important; }
+/* web aim zone: [ ] in the middle of the screen; webs only fly to what's inside it */
+.fun-zone { position: fixed; left: 50%; top: 50%; z-index: 2; pointer-events: none; transform: translate(-50%, -50%); opacity: 0; transition: opacity .2s; }
+.fun-zone.on { opacity: .55; } .fun-zone.armed { opacity: .95; }
+.fun-zone i { position: absolute; top: 0; bottom: 0; width: 18px; border: 2px solid #fff; filter: drop-shadow(0 1px 2px rgba(20,20,60,.5)); transition: transform .15s; }
+.fun-zone i:first-child { left: 0; border-right: 0; } .fun-zone i:nth-child(2) { right: 0; border-left: 0; }
+.fun-zone.armed i:first-child { transform: translateX(6px); } .fun-zone.armed i:nth-child(2) { transform: translateX(-6px); }
+.fun-zone b { position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px; border-radius: 50%; background: #fff; opacity: .8; }
+.fun-mark { position: fixed; z-index: 2; width: 16px; height: 16px; margin: -8px 0 0 -8px; pointer-events: none; border: 2px solid #fff; transform: rotate(45deg) scale(.6);
+  opacity: 0; transition: opacity .12s, transform .12s; filter: drop-shadow(0 1px 2px rgba(20,20,60,.6)); }
+.fun-mark.on { opacity: 1; transform: rotate(45deg) scale(1); } .fun-mark.zip { border-radius: 50%; transform: scale(1); }
 `;
 
 export function funSettings() {
@@ -140,7 +150,22 @@ export function funSettings() {
   document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement && isOpen) open(false); });
   render();
 
+  // the web aim zone (fractions of the screen) and the marker on the point a web would take right now
+  const ZONE = { w: 0.34, h: 0.3 };
+  const zone = document.createElement('div'); zone.className = 'fun-zone'; zone.innerHTML = '<i></i><i></i><b></b>';
+  const mark = document.createElement('div'); mark.className = 'fun-mark';
+  document.body.append(zone, mark);
+  const sizeZone = () => { zone.style.width = `${Math.max(180, innerWidth * ZONE.w)}px`; zone.style.height = `${Math.max(140, innerHeight * ZONE.h)}px`; };
+  sizeZone(); addEventListener('resize', sizeZone);
+
   return {
+    // zone half-extents in NDC (the drawn brackets, which have a minimum pixel size)
+    zoneNDC() { const r = zone.getBoundingClientRect(); return { x: r.width / innerWidth, y: r.height / innerHeight }; },
+    aimHUD(show, target) { // target: { x, y } in pixels (+ zip), or null
+      zone.classList.toggle('on', show); zone.classList.toggle('armed', show && !!target);
+      mark.classList.toggle('on', show && !!target); mark.classList.toggle('zip', !!target?.zip);
+      if (show && target) { mark.style.left = `${target.x}px`; mark.style.top = `${target.y}px`; }
+    },
     get on() { return S.on; },
     set on(v) { S.on = !!v; save(); render(); },
     get isOpen() { return isOpen; },

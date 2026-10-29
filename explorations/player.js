@@ -596,7 +596,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
       let pivotH = 1.0;
       if (mode === 'foot') {
         _tq.identity(); // world-space tilt: hang off the web (the body lines up with the rope)
-        if ((fm === 'swing' || fm === 'zip') && F.hook) { tmp.set(F.hook.x - pos.x, F.hook.y - pos.y - 1.45, F.hook.z - pos.z).normalize(); _tq.setFromUnitVectors(_y.set(0, 1, 0), tmp2.set(0, 1, 0).lerp(tmp, fm === 'zip' ? 0.95 : 0.7).normalize()); pivotH = fm === 'zip' ? 1.0 : 1.45; } // zip: laid out flat along the line, superman-style
+        if ((fm === 'swing' || fm === 'zip') && F.hook) { tmp.set(F.hook.x - pos.x, F.hook.y - pos.y - 1.45, F.hook.z - pos.z).normalize(); _tq.setFromUnitVectors(_y.set(0, 1, 0), tmp2.set(0, 1, 0).lerp(tmp, fm === 'zip' ? 0.5 - 0.25 * smooth(0.7, 1, F.zip ?? 0) : 0.7).normalize()); pivotH = fm === 'zip' ? 1.25 : 1.45; } // zip: leaning into the line, coming upright to land
         tiltQ.slerp(_tq, 1 - Math.exp(-10 * dt));
         // body-local: roll the feet onto the wall, pitch into the glide
         const roll = fm === 'wall' && !F.vert ? (F.wallSide ?? 0) * 0.62 : 0, pitch = fm === 'glide' ? 0.14 : fm === 'wall' && F.vert ? -0.12 : 0;
@@ -793,6 +793,30 @@ function poseSwing(P, rope, k, vy, t) {
   return P;
 }
 
+// Web-zip (Spider-Man's web pull): both hands reach up the line, then haul it in hand over hand to the chest and
+// pull through to the hips, knees tucked, legs swinging forward to land. k: 0 just fired .. 1 arrived.
+function poseZip(P, rope, w, k, t) {
+  const reach = 1 - smooth(0.0, 0.3, k), pull = smooth(0.05, 0.5, k), thru = smooth(0.65, 1, k);
+  const haul = Math.sin(k * 26) * 0.04 * (1 - thru) * pull; // hand-over-hand tugs while the line comes in
+  P.hp.set(0, HIPS_Y, 0);
+  qe(P.q[HIPS], -0.1 - 0.35 * thru, 0, 0); qe(P.q[SPN], 0.12 + 0.1 * pull, 0, 0); qe(P.q[CHS], 0.12 + 0.15 * pull - 0.1 * thru, w ? 0.12 : -0.12, 0);
+  qe(P.q[NECK], -0.1, 0, 0); qe(P.q[HEAD], -0.2 - 0.1 * reach, 0, 0);
+  for (let j = 0; j < 2; j++) {
+    const sg = j ? -1 : 1, lead = j === w ? 1 : 0;
+    qe(P.q[th(j)], -(0.5 + 0.8 * pull) * (lead ? 1.1 : 0.85) - 0.45 * thru, 0, sg * 0.08);
+    qe(P.q[sh(j)], 0.8 + 1.0 * pull - 0.6 * thru + (lead ? 0 : 0.25), 0, 0);
+    qe(P.q[ft(j)], 0.35 - 0.3 * thru, 0, 0);
+    qe(P.q[hand(j)], 0.5, 0, 0); // fists round the line
+  }
+  // grip points on the line: out in front at first, then in to the chest, then pulled through down by the hips
+  const cx = 0, cy = 1.28 - 0.32 * thru, cz = 0.14 - 0.06 * thru, r = 0.5 * reach + 0.16 * (1 - reach) * (1 - thru) + 0.04;
+  for (let j = 0; j < 2; j++) {
+    const front = j === w ? 1 : 0, rr = r + (front ? 0.06 : -0.06) + (front ? haul : -haul), off = j ? -0.055 : 0.055;
+    armIK(P, j, (j ? _tg2 : _tg).set(cx + off, cy, cz).addScaledVector(rope, rr), j ? POLE_EL_R : POLE_EL_L);
+  }
+  return P;
+}
+
 // Gliding: both hands on the bar overhead, legs together and swaying under you.
 function poseGlide(P, t) {
   const sw = Math.sin(t * 2.2) * 0.12;
@@ -829,7 +853,7 @@ const _rest = newPose(), _tuck = newPose(), _super = newPose(), _crouch = newPos
 // Everything on foot: picks and mixes the poses above for the mover's state (kit.js fx).
 function poseFoot(P, { fm, F, ph, sp, t, vy, rope, ledge }) {
   if (fm === 'swing' && rope) return poseSwing(P, rope, F.hand > 0 ? 1 : 0, vy, t);
-  if (fm === 'zip' && rope) return poseSwing(P, rope, F.hand > 0 ? 1 : 0, -9, t); // legs trailing straight behind
+  if (fm === 'zip' && rope) return poseZip(P, rope, F.hand > 0 ? 1 : 0, F.zip ?? 0, t);
   if (fm === 'glide') return poseGlide(P, t);
   if (fm === 'hang') return poseHang(P, t, HANG_Y, F.shimmy ?? 0, 0);
   if (fm === 'climb') return poseHang(P, t, ledge, 0, F.climb ?? 0);
