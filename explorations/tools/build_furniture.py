@@ -15,9 +15,7 @@ osm = json.load(open(os.path.join(ROOT, 'data', 'stanford-osm.json')))['elements
 fur = json.load(open(os.path.join(ROOT, 'data', 'osm-furniture.json')))['elements']
 nodes = {e['id']: proj(e['lat'], e['lon']) for e in osm + fur if e['type'] == 'node' and 'lat' in e}
 
-WIDTH = {'primary': 14, 'primary_link': 8, 'secondary': 10, 'tertiary': 8, 'residential': 7, 'unclassified': 6, 'living_street': 5,
-         'service': 4.5, 'pedestrian': 6, 'footway': 2.4, 'cycleway': 3, 'path': 1.8, 'steps': 2.5, 'track': 3, 'bridleway': 2}
-CAR = {'primary', 'primary_link', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'service'}
+from roadwidth import WIDTH, CAR, width as road_width  # same cross-sections as the painted ground
 roads = [w for w in osm if w['type'] == 'way' and w.get('tags', {}).get('highway') in WIDTH]
 on_way = collections.defaultdict(list)  # node id -> [(way, index)]
 for w in roads:
@@ -30,7 +28,7 @@ for w in roads:
     for a, b in zip(p, p[1:]):
         for gx in range(int(min(a[0], b[0]) // 20), int(max(a[0], b[0]) // 20) + 1):
             for gz in range(int(min(a[1], b[1]) // 20), int(max(a[1], b[1]) // 20) + 1):
-                segs[(gx, gz)].append((a, b, WIDTH[hw], hw in CAR))
+                segs[(gx, gz)].append((a, b, road_width(w['tags']), hw in CAR))
 
 def nearest(x, z, car=None, r=25):
     best = None
@@ -64,7 +62,7 @@ def approach(nid, t):
         j = i - 1 if fwd == 'forward' else i + 1
         if 0 <= j < len(ids) and p[j] and p[i]:
             dx, dz = p[i][0] - p[j][0], p[i][1] - p[j][1]; L = math.hypot(dx, dz) or 1
-            return dx / L, dz / L, WIDTH[w['tags']['highway']]
+            return dx / L, dz / L, road_width(w['tags'])
     return None
 
 seen = set()

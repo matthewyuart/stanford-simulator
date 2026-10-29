@@ -191,6 +191,7 @@ const AREAS = Object.fromEntries(Object.entries(data.areas).map(([k, list]) => [
 const LAKE_BED = AREAS.water.filter((a, i) => data.areas.water[i].n === 'Lake Lagunita');
 AREAS.water = AREAS.water.filter(a => !LAKE_BED.includes(a));
 const ROADS = data.roads.map(r => { const p = pts(r.slice(2)); return { w: r[0], cls: r[1], p, box: bbox(p) }; });
+for (const [i, back, fwd, bl, br, pl, pr] of data.lanes ?? []) ROADS[i].lanes = { back, fwd, bl, br, pl, pr }; // car-road cross-sections (tools/roadwidth.py)
 const fillAreas = (c, list, col) => { c.fillStyle = col; for (const a of list) if (inView(a.box)) { trace(c, a.rings); c.fill('evenodd'); } };
 const strokeRoads = (c, pick, colFn, extra = 0) => {
   for (const { w, cls, p, box } of ROADS) {
@@ -289,8 +290,10 @@ const SEQ_TREES = [[-328.5, -120.5, 8.2], [-380.5, -131.5, 4.0], [-383.5, -101.5
   .map(([x, z, c]) => [x, z, Math.max(1.6, 0.55 * c)]);
 const PAVED = [...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA].map(r => ({ r, box: bbox(r) }));
 
-// Lane markings on car roads (only in the sharp local window, where 12 cm lines resolve): Stanford's
-// campus roads carry a double yellow centre line and, on the wider ones, white bike-lane lines.
+// Lane markings on car roads (only in the sharp local window, where 12 cm lines resolve), laid out from each road's
+// OSM cross-section (tools/roadwidth.py): kerb to kerb are parking, bike lane, the backward lanes, the forward lanes,
+// bike lane, parking. Two-way roads get a double yellow centre line, lanes running the same way a dashed white
+// divider, bike lanes a solid white line. Lanes share whatever width is left once bike lanes and parking are taken.
 const offsetLine = (p, d) => p.map((q, i) => {
   const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
   return [q[0] - dz / l * d, q[1] + dx / l * d];
@@ -300,10 +303,20 @@ function roadMarkings(c) {
     c.strokeStyle = col; c.lineWidth = w; c.setLineDash(dash ?? []);
     c.beginPath(); c.moveTo(...p[0]); for (const q of p.slice(1)) c.lineTo(...q); c.stroke();
   };
-  for (const { w, cls, p, box } of ROADS) {
-    if (cls !== 1 || w < 6.5 || !inView(box)) continue;
-    for (const s of [-0.16, 0.16]) line(offsetLine(p, s), '#e3b740', 0.17);
-    if (w >= 8) for (const s of [-1, 1]) line(offsetLine(p, s * (w / 2 - 1.7)), '#efece2', 0.18);
+  for (const { w, cls, p, box, lanes: L } of ROADS) {
+    if (cls !== 1 || !L || !inView(box)) continue;
+    const n = L.back + L.fwd, half = w / 2 - 0.3; // 0.3 m gutter each side
+    if (!n) continue;
+    let x = -half + (L.pl ? 2.2 : 0) + (L.bl ? 1.7 : 0);
+    const lw = (half - (L.pr ? 2.2 : 0) - (L.br ? 1.7 : 0) - x) / n;
+    if (lw < 2.4) continue; // squeezed by a mapped sidewalk: paint nothing rather than lanes that don't fit
+    if (L.bl) line(offsetLine(p, x), '#efece2', 0.15);
+    for (let k = 1; k < n; k++) {
+      x += lw;
+      if (k === L.back) for (const s of [-0.09, 0.09]) line(offsetLine(p, x + s), '#e3b740', 0.11);
+      else line(offsetLine(p, x), '#efece2', 0.12, [3, 9]);
+    }
+    if (L.br) line(offsetLine(p, x + lw), '#efece2', 0.15);
   }
   c.setLineDash([]);
 }

@@ -603,3 +603,52 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   Blades stop 0.3 m from the road edge (was 0.6). The grass `edge` fade (4 extra noisy mask taps per vertex,
   ~0.5 ms) is now 0 in the presets: the ramp already thins grass at roads; it stays as a slider for hard edges.
   Spawn view (2048x1536): 10.3 ms; GL error 0.
+
+## roads 2026-10-29: road widths, lanes and sidewalks measured against the real campus
+- **Reference:** the Google 3D Tiles layer couldn't load (no Map Tiles key in any browser origin, and 5173 was down),
+  so roads were measured on Google Maps satellite at z21 in the browser (visual reference only; nothing traced or
+  stored). Scale from Maps' own scale bar: 0.0773 m per screenshot px. Cross-sections were read off road-aligned
+  strips with a 1 m ruler.
+- **Measured, curb to curb:**
+  - Palm Drive 13.2 m on every segment (OSM says 2 to 4 lanes), with 4.7 m palm strips and 3.2 m side paths.
+  - Santa Teresa (1+1 lanes, bike lanes both sides) 10.8 m.
+  - Campus Drive (one-way, 2 lanes + bike lane) 8.5 m.
+  - Campus Drive East 8.2 m, with a ~6 m planted median.
+  - Jane Stanford Way (1+1) 7.0 m. Lomita (1+1) 7.3 m.
+  - Old fixed widths were 7 to 10 m by highway type.
+- **New `tools/roadwidth.py`** (shared by build_stanford.py and build_furniture.py):
+  - Car-road width = lanes × 3.2 m + bike lanes × 1.7 m + parking × 2.2 m + 0.3 m gutter a side. This fits every
+    sample within ~0.4 m.
+  - Lanes come from the OSM `lanes`, `lanes:forward`/`lanes:backward`, `oneway`, `cycleway[:left|:right|:both]`,
+    `parking[:lane]` and `width` tags.
+  - One-lane links have a 4.2 m floor. Service roads and living streets keep their old widths.
+  - `OVERRIDE` holds per-road measurements by name (Palm Drive).
+  - Mapped sidewalks (`footway=sidewalk`) are 1.8 m.
+- **build_stanford.py:**
+  - Each car road is checked against mapped parallel paths every 4 m. Where a sidewalk is mapped closer than the
+    tag width allows, the road narrows so its curb stops 0.15 m short of it (34 roads; floor 0.7× the tag width).
+  - A side tagged `sidewalk=both|left|right` with no mapped path beside it gets a synthesised 1.8 m sidewalk behind
+    a 1.5 m planting strip (Palm Drive: 4.7 m). 98 sidewalks were added.
+  - New `data.lanes` holds `[roadIndex, back, fwd, bikeL, bikeR, parkL, parkR]` for 598 car roads.
+- **stanford.js `roadMarkings`:** markings are laid out from each road's cross-section.
+  - A double yellow is painted only between opposing lanes, so one-way roads lose the wrong centre line.
+  - Dashed white dividers (3 m on, 9 m off) separate same-direction lanes.
+  - Solid white bike-lane lines are painted on the tagged sides only.
+  - Nothing is painted where lanes would be under 2.4 m.
+  - The Fortnite border (dusty shoulder, grey mask ramp, `TURF_EDGE`) is unchanged; it now follows the new widths.
+- **Bench** (spawn, High, 2048x1536):
+  - Before 9.9–10.0 ms, 183 calls, 1.85 Mtris.
+  - After 9.2–9.4 ms, 183 calls, 1.85 Mtris.
+  - GL error 0. The ground paint is CPU canvas work; the new strokes are a handful per road.
+- **Snapshots:** `.snaps/roads-cmp-{palm,campus,teresa,cde,jsw}.png` (satellite | before | after, 46×34 m) and
+  `.snaps/roads-strip-*.png` (ruler strips).
+- **Known gaps:**
+  - The OSM centrelines can sit 0.5–1 m off the real centreline; roads stay centred on them.
+  - Asymmetric layouts (a bike lane on one side only) are still centred.
+  - Synthesised sidewalks don't stop at intersections; the car road paints over them there.
+  - Furniture uses the tag width, not the sidewalk-clamped width.
+  - Turn pockets: OSM `lanes` on short intersection segments widens those segments, as in reality, but with a
+    hard step.
+  - The 3D Tiles alignment is still unchecked. The user needs to press G on a local server and enter a key.
+  - `kit.js` `sweep()` on main has its two `if (vert …)` lines outside the loop that declares `py`, so any airborne
+    step throws `py is not defined`. It was patched locally to test and is not committed.

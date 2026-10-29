@@ -93,10 +93,48 @@ for e in osm:
         if name == 'Hoover Tower': kind = 5
         buildings.append({'id': f"{e['type'][0]}{e['id']}", 'k': kind, 'h': round(h, 1), 'n': name, 'r': [flat(r) for r in rs]})
 
-WIDTH = {'primary': 14, 'primary_link': 8, 'secondary': 10, 'tertiary': 8, 'residential': 7, 'unclassified': 6, 'living_street': 5,
-         'service': 4.5, 'pedestrian': 6, 'footway': 2.4, 'cycleway': 3, 'path': 1.8, 'steps': 2.5, 'track': 3, 'bridleway': 2}
-CAR = {'primary', 'primary_link', 'secondary', 'tertiary', 'residential', 'unclassified', 'living_street', 'service'}
-roads, paved = [], []
+from roadwidth import WIDTH, CAR, cross_section, width as road_width, OVERRIDE, SIDEWALK_W
+roads, paved, lanes = [], [], []
+PATHS = {'footway', 'cycleway', 'path', 'pedestrian', 'bridleway'}
+pathseg = {}  # 10 m grid of walk/cycle path segments, for finding the sidewalk that runs beside a road
+for w in ways.values():
+    t = w.get('tags', {})
+    if t.get('highway') not in PATHS or t.get('area') == 'yes' or t.get('footway') == 'crossing': continue
+    p = [nodes[i] for i in w['nodes'] if i in nodes]; pw = road_width(t)
+    for a, b in zip(p, p[1:]):
+        for gx in range(int(min(a[0], b[0]) // 10) - 1, int(max(a[0], b[0]) // 10) + 2):
+            for gz in range(int(min(a[1], b[1]) // 10) - 1, int(max(a[1], b[1]) // 10) + 2): pathseg.setdefault((gx, gz), []).append((a, b, pw))
+
+def beside(pts, R=14):
+    """Gap (m) from the centreline to the near edge of a parallel mapped path, left and right (None = no path there)."""
+    out = ([], []); n = 0
+    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+        L = math.hypot(bx - ax, bz - az)
+        if L < 1e-6: continue
+        tx, tz = (bx - ax) / L, (bz - az) / L; nx_, nz_ = -tz, tx  # +n = right of the drawing direction
+        for k in range(int(L // 4) + 1):
+            u0 = k * 4 + 2 if k * 4 + 2 < L else L / 2; x, z = ax + tx * u0, az + tz * u0
+            n += 1; best = [None, None]
+            for a, b, pw in pathseg.get((int(x // 10), int(z // 10)), ()):
+                dx, dz = b[0] - a[0], b[1] - a[1]; l2 = dx * dx + dz * dz
+                if l2 < 1 or abs(dx * tx + dz * tz) < 0.94 * math.sqrt(l2): continue
+                u = ((x - a[0]) * dx + (z - a[1]) * dz) / l2
+                if not 0 <= u <= 1: continue
+                s_ = (a[0] + dx * u - x) * nx_ + (a[1] + dz * u - z) * nz_; g = abs(s_) - pw / 2; i = s_ > 0
+                if abs(s_) < R and (best[i] is None or g < best[i]): best[i] = g
+            for i in (0, 1):
+                if best[i] is not None: out[i].append(best[i])
+    q = lambda v: sorted(v)[len(v) // 4] if len(v) >= max(2, 0.4 * n) else None
+    return q(out[0]), q(out[1]), [len(v) / max(n, 1) for v in out]
+
+def offset(pts, d):
+    res = []
+    for i, (x, z) in enumerate(pts):
+        a, b = pts[max(0, i - 1)], pts[min(len(pts) - 1, i + 1)]; L = math.hypot(b[0] - a[0], b[1] - a[1]) or 1
+        res.append((x - (b[1] - a[1]) / L * d, z + (b[0] - a[0]) / L * d))
+    return res
+
+clamped = synth = 0
 for w in ways.values():
     t = w.get('tags', {}); hw = t.get('highway')
     if hw not in WIDTH or t.get('indoor') == 'yes' or t.get('tunnel'): continue
@@ -106,7 +144,24 @@ for w in ways.values():
     # surface class: 0 concrete walk, 1 asphalt road, 2 decomposed-granite path, 3 asphalt mall, 4 steps
     mall = 'Mall' in t.get('name', '') or hw == 'pedestrian'
     cls = 3 if mall else 1 if hw in CAR else 2 if hw in ('path', 'track', 'bridleway') or t.get('surface') in ('fine_gravel', 'gravel', 'dirt', 'ground', 'compacted') else 4 if hw == 'steps' else 0
-    if len(pts) >= 2: roads.append([WIDTH[hw], cls] + flat(pts))
+    if len(pts) < 2: continue
+    wd = road_width(t)
+    if cls == 1 and hw != 'service':
+        x = cross_section(t); gl, gr, frac = beside(pts)
+        # the curb stops short of a mapped sidewalk beside it (centred road: the nearer side decides)
+        lim = min(g for g in (gl, gr, 99) if g is not None) - 0.15
+        if 2 * lim < wd: wd = round(max(2 * lim, 0.7 * wd), 2); clamped += 1
+        lay = [x['back'], x['fwd'], *x['bike'], *x['park']]
+        # sidewalk tagged on a side with no mapped path there: synthesise one behind a planting strip
+        sw = t.get('sidewalk', '')
+        for i, flag in ((0, sw in ('both', 'left') or t.get('sidewalk:left') == 'yes' or t.get('sidewalk:both') == 'yes'),
+                        (1, sw in ('both', 'right') or t.get('sidewalk:right') == 'yes' or t.get('sidewalk:both') == 'yes')):
+            if flag and frac[i] < 0.25:
+                d = wd / 2 + OVERRIDE.get(t.get('name'), {}).get('strip', 1.5) + SIDEWALK_W / 2
+                roads.append([SIDEWALK_W, 0] + flat(offset(pts, d if i else -d))); synth += 1
+    roads.append([wd, cls] + flat(pts))
+    if cls == 1 and hw != 'service': lanes.append([len(roads) - 1] + lay)
+print(f'car roads: {len(lanes)} with lane layouts, {clamped} narrowed to a mapped sidewalk, {synth} sidewalks synthesised')
 
 areas = {'grass': [], 'wood': [], 'water': [], 'pitch': [], 'stadium': [], 'garden': []}
 for e in osm:
@@ -158,7 +213,7 @@ with open('data/stanford-height.bin', 'wb') as f: f.write(((H - lo) * 100).round
 
 json.dump({'origin': [LAT0, LON0], 'ground': round(H0, 2),
            'height': {'x0': round(x0, 2), 'z0': round(z0, 2), 'd': D, 'nx': nx, 'nz': nz, 'lo': round(lo, 2)},
-           'buildings': buildings, 'roads': roads, 'paved': paved, 'areas': areas, 'trees': trees, 'palms': palms},
+           'buildings': buildings, 'roads': roads, 'lanes': lanes, 'paved': paved, 'areas': areas, 'trees': trees, 'palms': palms},
           open('data/stanford.json', 'w'), separators=(',', ':'))
 print(f'{len(buildings)} buildings, {len(roads)} roads, {len(paved)} plazas, {len(trees)//2} trees, {len(palms)//2} palms, '
       + ', '.join(f'{k} {len(v)}' for k, v in areas.items()), f'| grid {nx}x{nz} heights {H.min():.1f}..{H.max():.1f} m')
