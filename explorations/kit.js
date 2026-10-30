@@ -333,7 +333,7 @@ const PostShader = {
     vec3 c = texture2D(tDiffuse, vUv).rgb;
     if (uSpeed > 0.001) { // speed blur: the edges streak in toward the middle, the centre stays sharp (whatever was
       vec2 d = vUv - 0.5;   // already added to c, like bloom, is kept: only the scene's own detail is smeared)
-      float m = uSpeed * smoothstep(0.12, 0.55, length(d));
+      float m = uSpeed * smoothstep(0.234, 0.535, length(d)); // reaches 70% of the way in from the edges it used to
       if (m > 0.002) {
         vec3 base = texture2D(tDiffuse, vUv).rgb, sum = vec3(0.);
         float j = hash(gl_FragCoord.xy); // per-pixel jitter: one smooth smear instead of stepped copies
