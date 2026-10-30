@@ -1,7 +1,8 @@
 # Bakes OpenStreetMap + elevation data into the compact 1:1 world file the Stanford scene loads.
-#   python3 tools/build_stanford.py   (reads data/stanford-osm.json + data/stanford-dem.json)
+#   python3 tools/build_stanford.py   (reads data/stanford-osm.json + data/stanford-dem.json, and data/osm-paved.json
+#   for parking lots when present)
 # Output: data/stanford.json (vector features, meters) and data/stanford-height.bin (Uint16 cm grid).
-import json, math, struct
+import json, math, os, struct
 import numpy as np
 from scipy.interpolate import RectBivariateSpline
 from scipy.ndimage import gaussian_filter
@@ -142,6 +143,21 @@ for w in ways.values():
 
 trees = [c for e in osm if e['type'] == 'node' and e.get('tags', {}).get('natural') == 'tree' for c in (q(nodes[e['id']][0]), q(nodes[e['id']][1]))]
 
+# Parking lots: surface car parks from a separate Overpass dump (data/osm-paved.json: amenity=parking ways and
+# relations, which the main extract leaves out), so they paint as asphalt instead of lawn. Underground and
+# multi-storey parking are buildings or out of sight.
+lots = []
+if os.path.exists('data/osm-paved.json'):
+    pv = json.load(open('data/osm-paved.json'))['elements']
+    nodes.update({e['id']: proj(e['lat'], e['lon']) for e in pv if e['type'] == 'node' and 'lat' in e})
+    ways.update({e['id']: e for e in pv if e['type'] == 'way'})
+    for e in pv:
+        t = e.get('tags', {})
+        if e['type'] == 'node' or t.get('amenity') != 'parking' or t.get('parking') in ('underground', 'multi-storey', 'rooftop'): continue
+        for p in polys(e):
+            r = ring(p[0], 0.4)
+            if r and area(r) > 20: lots.append(flat(r))
+
 # Elevation: smooth the ~60 m DEM, resample to a 10 m grid in world meters.
 dem = json.load(open('data/stanford-dem.json'))
 E = np.array(dem['elev'], float).reshape(dem['ny'], dem['nx'])
@@ -158,7 +174,7 @@ with open('data/stanford-height.bin', 'wb') as f: f.write(((H - lo) * 100).round
 
 json.dump({'origin': [LAT0, LON0], 'ground': round(H0, 2),
            'height': {'x0': round(x0, 2), 'z0': round(z0, 2), 'd': D, 'nx': nx, 'nz': nz, 'lo': round(lo, 2)},
-           'buildings': buildings, 'roads': roads, 'paved': paved, 'areas': areas, 'trees': trees, 'palms': palms},
+           'buildings': buildings, 'roads': roads, 'paved': paved, 'lots': lots, 'areas': areas, 'trees': trees, 'palms': palms},
           open('data/stanford.json', 'w'), separators=(',', ':'))
-print(f'{len(buildings)} buildings, {len(roads)} roads, {len(paved)} plazas, {len(trees)//2} trees, {len(palms)//2} palms, '
+print(f'{len(buildings)} buildings, {len(roads)} roads, {len(paved)} plazas, {len(lots)} parking lots, {len(trees)//2} trees, {len(palms)//2} palms, '
       + ', '.join(f'{k} {len(v)}' for k, v in areas.items()), f'| grid {nx}x{nz} heights {H.min():.1f}..{H.max():.1f} m')

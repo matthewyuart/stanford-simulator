@@ -170,7 +170,7 @@ const SURF = ['#cdc6b8', '#55555a', '#c8a678', '#6a6966', '#c9c2b4']; // concret
 const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)';
 const TURF_EDGE = /* glsl */`float turfEdge(vec2 p, float m){ // m: mask presence (0..1, soft ramp beside roads)
   float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
-  return smoothstep(0.32, 0.68, m + (n - 0.5) * 0.95); }`;
+  return smoothstep(0.32, 0.68, m + (n - 0.5) * 0.5); }`; // (0.5: a wavy turf line, not grass islands out in the dirt)
 const CURB = '#d6d0c3', QUAD_PAVE = '#d8c39d', QUAD_BAND = '#e6d6b6', SAND_CURB = '#c9ad84';
 const CORE = [60, -120], CORE_R = [620, 900]; // the developed campus, where buildings get irrigated planting
 const GLOBAL = { x0: GX0, z0: GZ0, s: GS };
@@ -288,6 +288,8 @@ const SEQ_TREES = [[-328.5, -120.5, 8.2], [-380.5, -131.5, 4.0], [-383.5, -101.5
   [-312.5, -82.5, 4.0], [-389.5, -96.5, 2.5], [-332.5, -65.5, 2.8], [-322.5, -84.5, 3.0], [-324.5, -58.5, 5.2], [-332.5, -61.5, 3.5], [-380.5, -120.5, 2.2]]
   .map(([x, z, c]) => [x, z, Math.max(1.6, 0.55 * c)]);
 const PAVED = [...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA].map(r => ({ r, box: bbox(r) }));
+// surface car parks (OSM amenity=parking): asphalt with a concrete curb, never lawn
+const LOTS = (data.lots ?? []).map(a => { const r = pts(a); return { r, box: bbox(r) }; }), LOT = '#5c5c60';
 
 // Lane markings on car roads (only in the sharp local window, where 12 cm lines resolve): Stanford's
 // campus roads carry a double yellow centre line and, on the wider ones, white bike-lane lines.
@@ -323,6 +325,7 @@ function paintGroundInto(c, R) {
   c.strokeStyle = 'rgba(40,30,20,0.16)'; c.lineWidth = 3.2; for (const { b, box } of BLD) if (inView(box)) { trace(c, [b.rings[0]]); c.stroke(); } // contact AO
   c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
   c.fillStyle = SURF[0]; for (const { r, box } of PAVED) if (inView(box)) { trace(c, [r]); c.fill(); }
+  c.strokeStyle = CURB; c.lineWidth = 0.7; c.fillStyle = LOT; for (const { r, box } of LOTS) if (inView(box)) { trace(c, [r]); c.stroke(); c.fill(); }
   strokeRoads(c, k => k === 1, () => SHOULDER, 3.4); // dirt shoulder the grass thins into
   strokeRoads(c, k => k === 1, () => CURB, 0.8);
   strokeRoads(c, k => k === 0 || k === 2 || k === 3, () => PATH_VERGE, 2.0); // worn verge: paths bleed into the grass
@@ -359,7 +362,7 @@ function paintMaskInto(p, l, R) {
   for (const { b, box } of BLD) if (inView(box)) { trace(p, b.rings); p.fill('evenodd'); p.stroke(); }
   trace(p, [court]); p.fill();
   discs(p, PLANTERS.map(q => [...q, 8.7]), '#fff');
-  p.fillStyle = '#000'; for (const { r, box } of PAVED) if (inView(box)) { trace(p, [r]); p.fill(); }
+  p.fillStyle = '#000'; for (const { r, box } of [...PAVED, ...LOTS]) if (inView(box)) { trace(p, [r]); p.fill(); }
   p.globalCompositeOperation = 'darken'; // soft ramp: half-presence beside roads and paths (never lifts a black)
   strokeRoads(p, k => k === 1, () => '#7a7a7a', 3.4); strokeRoads(p, k => k !== 1, () => '#8a8a8a', 2.2);
   p.globalCompositeOperation = 'source-over';
@@ -389,7 +392,7 @@ function groundPaint() {
   const HN = 2048, [, hc] = canvas(HN); hc.fillStyle = '#fff'; hc.fillRect(GX0, GZ0, GS, GS); hc.fillStyle = hc.strokeStyle = '#000'; hc.lineWidth = 1.5;
   fillAreas(hc, AREAS.water, '#000'); fillAreas(hc, AREAS.pitch, '#000');
   for (const { b } of BLD) { trace(hc, b.rings); hc.fill('evenodd'); hc.stroke(); }
-  hc.fillStyle = '#000'; for (const { r } of PAVED) { trace(hc, [r]); hc.fill(); }
+  hc.fillStyle = '#000'; for (const { r } of [...PAVED, ...LOTS]) { trace(hc, [r]); hc.fill(); }
   strokeRoads(hc, () => true, () => '#000', 1.5);
   const hBuf = hc.getImageData(0, 0, HN, HN).data;
   const px = (x, z, N) => { const i = Math.floor((x - GX0) / GS * N), j = Math.floor((z - GZ0) / GS * N); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; };
@@ -590,9 +593,19 @@ function groundMat(gp) {
         col = mix(col, near ? texBspline(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl); // B-spline: soft edges, no texel stairs
         m = mix(m, near ? texBspline(uMaskL, ul, ${LOCAL_MN}.0) : texture2D(uMaskL, ul), wl);
       }
+      vec2 wd = normalize(uWind), p = vWorld.xz;
+      // Asphalt (roads, asphalt malls, car parks: the paint's only near-neutral mid-greys) gets a material: fine
+      // aggregate grain where it resolves, broad wear drift, and darker tar-sealed strips, instead of a flat fill.
+      float hi = max(col.r, max(col.g, col.b)), asph = smoothstep(0.03, 0.012, hi - min(col.r, min(col.g, col.b))) * smoothstep(0.05, 0.075, hi) * smoothstep(0.22, 0.17, hi);
+      if (asph > 0.0) {
+        float grain = ((vnoise(p * 13.0) - 0.5) * 0.12 + (vnoise(p * 31.0 + 1.7) - 0.5) * 0.1) * (1.0 - smoothstep(20.0, 55.0, cd));
+        float wear = vnoise(p * 0.16 + 11.0) * 0.6 + vnoise(p * 0.5 + 4.0) * 0.4;
+        float seal = smoothstep(0.6, 0.64, vnoise(p * vec2(0.08, 0.55) + 2.0)) + smoothstep(0.63, 0.67, vnoise(p * vec2(0.5, 0.07) + 8.0));
+        col *= 1.0 + asph * (grain + (wear - 0.5) * 0.16 - 0.07 * min(seal, 1.0));
+        col = mix(col, col * vec3(0.97, 0.99, 1.04), asph); // a touch cool against the warm ground
+      }
       // Grassy ground is painted in the blades' own colours, brighter where the clumps are thick and a little
       // earthier in the clearings between them, so it matches the blades up close and replaces them far away.
-      vec2 wd = normalize(uWind), p = vWorld.xz;
       float clumps = smoothstep(0.25, 0.6, grassPatch(p)), hue = vnoise(p * 0.05 + 3.0);
       float gust = pow(sin(dot(p, wd) * 0.16 - uTime * 0.8 + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5, 3.0);
       vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.5 + clumps * 0.35 + gust * 0.12, 0.0, 1.0));
@@ -602,6 +615,13 @@ function groundMat(gp) {
       float sh = (1.0 - te) * smoothstep(0.04, 0.3, m.r);
       col *= 1.0 - sh * (0.16 * vnoise(p * 9.0 + 3.0) + 0.1 * vnoise(p * 23.0) + 0.1 * smoothstep(0.25, 0.0, abs(te - 0.25)));
       col = mix(col, turf, te);
+      // steep ground (a cut beside a sunken road, a terrace edge): a concrete retaining wall in courses, not a
+      // grass slope with paths smeared down it
+      float wall = smoothstep(0.86, 0.72, abs(normalize(cross(dFdx(vWorld), dFdy(vWorld))).y)); // the facet's own slope (vertex normals are smoothed)
+      if (wall > 0.0) {
+        float course = smoothstep(0.0, 0.04, abs(fract(vWorld.y / 0.6) - 0.5) - 0.44);
+        col = mix(col, vec3(0.42, 0.39, 0.33) * (0.92 + 0.1 * vnoise(p * 2.5 + vWorld.y)) * (1.0 - 0.22 * course), wall);
+      }
       float p120 = vnoise(vWorld.xz / 120.0), p45 = vnoise(vWorld.xz / 45.0 + 7.0), p12 = vnoise(vWorld.xz / 12.0 + 3.0);
       col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // warm/cool tint drift
       col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // value blotches
@@ -1865,7 +1885,9 @@ createApp({
           vec2 ul = (p - uRectL.xy) / uRectL.z; float wl = localW(ul);
           return wl > 0.0 ? mix(m, texture2D(uMaskL, ul), wl) : m; }
         ${TURF_EDGE}
-        float ${name}(vec2 p){ return turfEdge(p, maskSample(p).r); }\n`,
+        float ${name}(vec2 p){ // no blades on steep cuts (drawn as retaining walls); terrainH is the height field's, emitted first
+          float h = terrainH(p), sl = length(vec2(terrainH(p + vec2(0.6, 0.0)) - h, terrainH(p + vec2(0.0, 0.6)) - h)) / 0.6;
+          return turfEdge(p, maskSample(p).r) * smoothstep(0.95, 0.6, sl); }\n`,
     };
     const lushField = { glsl: name => `float ${name}(vec2 p){ return maskSample(p).g; }\n` };
     const turf = { height: heightField, mask: maskField, lush: lushField };

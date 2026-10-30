@@ -609,3 +609,29 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   Blades stop 0.3 m from the road edge (was 0.6). The grass `edge` fade (4 extra noisy mask taps per vertex,
   ~0.5 ms) is now 0 in the presets: the ramp already thins grass at roads; it stays as a slider for hard edges.
   Spawn view (2048x1536): 10.3 ms; GL error 0.
+- Roads, parking lots and steep cuts (2026-10-29):
+  - Data: the OSM extract had only 4 parking features, so ~160 surface car parks painted as lawn. New Overpass
+    dump `data/osm-paved.json` (amenity=parking ways and relations, plus a few area:highway, square and garages
+    features). `tools/build_stanford.py` now reads it and writes `lots` (157 rings; underground and multi-storey
+    skipped). A rebuild is otherwise byte-identical. Repacked: only world.json.gz changed (216.6 kB gz).
+  - Ground paint: lots are asphalt (#5c5c60) with a concrete curb, kept out of the grass mask and the shrub map.
+  - groundMat:
+    - Asphalt (detected as the paint's near-neutral mid-greys) gets aggregate grain within 55 m, broad wear
+      drift and darker tar-sealed strips.
+    - Steep facets (slope from dFdx/dFdy; vertex normals are smoothed) over ~30-44 deg become a concrete
+      retaining wall with 0.6 m courses.
+    - The blades' mask drops grass where `terrainH` slope > ~0.6-0.95.
+  - TURF_EDGE noise amplitude 0.95 -> 0.5: the turf meets the shoulder in a wavy line, with no grass islands
+    left out in the dirt (the user's "patches of grass peeking through").
+  - Cross-check of -308.4, -6.3 against Esri imagery: it's South Service Road, sunken about 4.5 m, with a
+    footbridge over it (OSM bridge=yes, layer 1); the DTM step is real.
+  - Bench (2560x1600): road 427.5, -72.2 10.3 -> 10.4 ms; Quad -> 7.9 ms both; same calls/tris; GL error 0.
+  - Known gaps: the service yard there is not mapped in OSM, so it is still lawn. The wall outline follows the
+    ~4 m terrain grid and is sawtoothed. The footbridge is still painted flat on the road. One foothill road cut
+    turns to wall.
+- Memorial Church chancel roof (2026-10-29, main session at the user's request; landmarks-quad.js
+  memorialChurch()): the chancel bay between the crossing (N -85) and the east apse (N -88), E -8.6..8.6, was
+  walls only (`core(...)` with no roof), so from the roof (-28.9, 72.8) you looked down through a hole to the floor.
+  Added a gabled roof, axis N, eave 15.5, ridge 19.5: the same 0.465 pitch as the apse half-cone it runs into,
+  tucked under the crossing wall (eave 21). Downward probes over the gap: 10 of 15 fell to the floor before, 0
+  after. GL error 0.
