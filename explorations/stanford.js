@@ -170,7 +170,7 @@ const SURF = ['#cdc6b8', '#55555a', '#c8a678', '#6a6966', '#c9c2b4']; // concret
 const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)';
 const TURF_EDGE = /* glsl */`float turfEdge(vec2 p, float m){ // m: mask presence (0..1, soft ramp beside roads)
   float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
-  return smoothstep(0.32, 0.68, m + (n - 0.5) * 0.95); }`;
+  return smoothstep(0.32, 0.68, m + (n - 0.5) * 0.5); }`; // (0.5: a wavy turf line, not grass islands out in the dirt)
 const CURB = '#d6d0c3', QUAD_PAVE = '#d8c39d', QUAD_BAND = '#e6d6b6', SAND_CURB = '#c9ad84';
 const CORE = [60, -120], CORE_R = [620, 900]; // the developed campus, where buildings get irrigated planting
 const GLOBAL = { x0: GX0, z0: GZ0, s: GS };
@@ -289,6 +289,8 @@ const SEQ_TREES = [[-328.5, -120.5, 8.2], [-380.5, -131.5, 4.0], [-383.5, -101.5
   [-312.5, -82.5, 4.0], [-389.5, -96.5, 2.5], [-332.5, -65.5, 2.8], [-322.5, -84.5, 3.0], [-324.5, -58.5, 5.2], [-332.5, -61.5, 3.5], [-380.5, -120.5, 2.2]]
   .map(([x, z, c]) => [x, z, Math.max(1.6, 0.55 * c)]);
 const PAVED = [...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA].map(r => ({ r, box: bbox(r) }));
+// surface car parks (OSM amenity=parking): asphalt with a concrete curb, never lawn
+const LOTS = (data.lots ?? []).map(a => { const r = pts(a); return { r, box: bbox(r) }; }), LOT = '#5c5c60';
 
 // Lane markings on car roads (only in the sharp local window, where 12 cm lines resolve), laid out from each road's
 // OSM cross-section (tools/roadwidth.py): kerb to kerb are parking, bike lane, the backward lanes, the forward lanes,
@@ -336,6 +338,7 @@ function paintGroundInto(c, R) {
   c.strokeStyle = 'rgba(40,30,20,0.16)'; c.lineWidth = 3.2; for (const { b, box } of BLD) if (inView(box)) { trace(c, [b.rings[0]]); c.stroke(); } // contact AO
   c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
   c.fillStyle = SURF[0]; for (const { r, box } of PAVED) if (inView(box)) { trace(c, [r]); c.fill(); }
+  c.strokeStyle = CURB; c.lineWidth = 0.7; c.fillStyle = LOT; for (const { r, box } of LOTS) if (inView(box)) { trace(c, [r]); c.stroke(); c.fill(); }
   strokeRoads(c, k => k === 1, () => SHOULDER, 3.4); // dirt shoulder the grass thins into
   strokeRoads(c, k => k === 1, () => CURB, 0.8);
   strokeRoads(c, k => k === 0 || k === 2 || k === 3, () => PATH_VERGE, 2.0); // worn verge: paths bleed into the grass
@@ -372,7 +375,7 @@ function paintMaskInto(p, l, R) {
   for (const { b, box } of BLD) if (inView(box)) { trace(p, b.rings); p.fill('evenodd'); p.stroke(); }
   trace(p, [court]); p.fill();
   discs(p, PLANTERS.map(q => [...q, 8.7]), '#fff');
-  p.fillStyle = '#000'; for (const { r, box } of PAVED) if (inView(box)) { trace(p, [r]); p.fill(); }
+  p.fillStyle = '#000'; for (const { r, box } of [...PAVED, ...LOTS]) if (inView(box)) { trace(p, [r]); p.fill(); }
   p.globalCompositeOperation = 'darken'; // soft ramp: half-presence beside roads and paths (never lifts a black)
   strokeRoads(p, k => k === 1, () => '#7a7a7a', 3.4); strokeRoads(p, k => k !== 1, () => '#8a8a8a', 2.2);
   p.globalCompositeOperation = 'source-over';
@@ -402,7 +405,7 @@ function groundPaint() {
   const HN = 2048, [, hc] = canvas(HN); hc.fillStyle = '#fff'; hc.fillRect(GX0, GZ0, GS, GS); hc.fillStyle = hc.strokeStyle = '#000'; hc.lineWidth = 1.5;
   fillAreas(hc, AREAS.water, '#000'); fillAreas(hc, AREAS.pitch, '#000');
   for (const { b } of BLD) { trace(hc, b.rings); hc.fill('evenodd'); hc.stroke(); }
-  hc.fillStyle = '#000'; for (const { r } of PAVED) { trace(hc, [r]); hc.fill(); }
+  hc.fillStyle = '#000'; for (const { r } of [...PAVED, ...LOTS]) { trace(hc, [r]); hc.fill(); }
   strokeRoads(hc, () => true, () => '#000', 1.5);
   const hBuf = hc.getImageData(0, 0, HN, HN).data;
   const px = (x, z, N) => { const i = Math.floor((x - GX0) / GS * N), j = Math.floor((z - GZ0) / GS * N); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; };
@@ -603,9 +606,19 @@ function groundMat(gp) {
         col = mix(col, near ? texBspline(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl); // B-spline: soft edges, no texel stairs
         m = mix(m, near ? texBspline(uMaskL, ul, ${LOCAL_MN}.0) : texture2D(uMaskL, ul), wl);
       }
+      vec2 wd = normalize(uWind), p = vWorld.xz;
+      // Asphalt (roads, asphalt malls, car parks: the paint's only near-neutral mid-greys) gets a material: fine
+      // aggregate grain where it resolves, broad wear drift, and darker tar-sealed strips, instead of a flat fill.
+      float hi = max(col.r, max(col.g, col.b)), asph = smoothstep(0.03, 0.012, hi - min(col.r, min(col.g, col.b))) * smoothstep(0.05, 0.075, hi) * smoothstep(0.22, 0.17, hi);
+      if (asph > 0.0) {
+        float grain = ((vnoise(p * 13.0) - 0.5) * 0.12 + (vnoise(p * 31.0 + 1.7) - 0.5) * 0.1) * (1.0 - smoothstep(20.0, 55.0, cd));
+        float wear = vnoise(p * 0.16 + 11.0) * 0.6 + vnoise(p * 0.5 + 4.0) * 0.4;
+        float seal = smoothstep(0.6, 0.64, vnoise(p * vec2(0.08, 0.55) + 2.0)) + smoothstep(0.63, 0.67, vnoise(p * vec2(0.5, 0.07) + 8.0));
+        col *= 1.0 + asph * (grain + (wear - 0.5) * 0.16 - 0.07 * min(seal, 1.0));
+        col = mix(col, col * vec3(0.97, 0.99, 1.04), asph); // a touch cool against the warm ground
+      }
       // Grassy ground is painted in the blades' own colours, brighter where the clumps are thick and a little
       // earthier in the clearings between them, so it matches the blades up close and replaces them far away.
-      vec2 wd = normalize(uWind), p = vWorld.xz;
       float clumps = smoothstep(0.25, 0.6, grassPatch(p)), hue = vnoise(p * 0.05 + 3.0);
       float gust = pow(sin(dot(p, wd) * 0.16 - uTime * 0.8 + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5, 3.0);
       vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.5 + clumps * 0.35 + gust * 0.12, 0.0, 1.0));
@@ -615,6 +628,13 @@ function groundMat(gp) {
       float sh = (1.0 - te) * smoothstep(0.04, 0.3, m.r);
       col *= 1.0 - sh * (0.16 * vnoise(p * 9.0 + 3.0) + 0.1 * vnoise(p * 23.0) + 0.1 * smoothstep(0.25, 0.0, abs(te - 0.25)));
       col = mix(col, turf, te);
+      // steep ground (a cut beside a sunken road, a terrace edge): a concrete retaining wall in courses, not a
+      // grass slope with paths smeared down it
+      float wall = smoothstep(0.86, 0.72, abs(normalize(cross(dFdx(vWorld), dFdy(vWorld))).y)); // the facet's own slope (vertex normals are smoothed)
+      if (wall > 0.0) {
+        float course = smoothstep(0.0, 0.04, abs(fract(vWorld.y / 0.6) - 0.5) - 0.44);
+        col = mix(col, vec3(0.42, 0.39, 0.33) * (0.92 + 0.1 * vnoise(p * 2.5 + vWorld.y)) * (1.0 - 0.22 * course), wall);
+      }
       float p120 = vnoise(vWorld.xz / 120.0), p45 = vnoise(vWorld.xz / 45.0 + 7.0), p12 = vnoise(vWorld.xz / 12.0 + 3.0);
       col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // warm/cool tint drift
       col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // value blotches
@@ -733,6 +753,23 @@ function separateCoplanar(srcs, D = 0.08) {
     const box = ax >= ay && ax >= az ? oy > 0.05 && oz > 0.05 : ay >= az ? ox > 0.05 && oz > 0.05 : ox > 0.05 && oy > 0.05;
     return box && !apart(p.q, q.q) && !apart(q.q, p.q);
   };
+  // Landmark meshes (`rigid`) are closed one-sided shells: a face of one moved on its own opens a slit you can see
+  // the sky through. So they move by whole connected pieces (triangles welded by shared corners), never by face.
+  for (const src of srcs) if (src.rigid && !src.comp) {
+    const P = src.P, n = P.length / 9, par = new Int32Array(n).map((_, i) => i), at = new Map();
+    const find = i => { while (par[i] !== i) i = par[i] = par[par[i]]; return i; };
+    for (let t = 0; t < n; t++) for (let v = 0; v < 9; v += 3) {
+      const k = `${Math.round(P[t * 9 + v] * 500)},${Math.round(P[t * 9 + v + 1] * 500)},${Math.round(P[t * 9 + v + 2] * 500)}`, u = at.get(k);
+      if (u === undefined) at.set(k, t); else { const a = find(u), b = find(t); if (a !== b) par[a] = b; }
+    }
+    src.comp = new Int32Array(n); src.area = new Float64Array(n);
+    for (let t = 0, o = 0; t < n; t++, o += 9) {
+      const r = src.comp[t] = find(t), ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2], vx = P[o + 6] - P[o], vy = P[o + 7] - P[o + 1], vz = P[o + 8] - P[o + 2];
+      src.area[r] += Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+    }
+  }
+  const shifts = new Map(); // "source:piece" -> the largest step asked of it (along a face's facing)
+  const shift = (t, k) => { const id = `${t.c}:${srcs[t.c].comp[t.o / 9]}`, e = shifts.get(id); if (!e || Math.abs(k) > Math.abs(e.k)) shifts.set(id, { t, k }); };
   const under = new Map(); // run -> [run in front of it, how far it must step back to be D behind that one's plane, ...]
   const later = (p, q) => p.c < q.c || (p.c === q.c && p.o < q.o); // q was built after p
   for (const [k, L] of buckets) { // pairs within a bucket and with the next plane-offset bucket (sweep along x)
@@ -746,14 +783,18 @@ function separateCoplanar(srcs, D = 0.08) {
         if (Math.max(Math.floor(p.z0 / 32), Math.floor(q.z0 / 32)) !== cz) continue; // counted in the strip both first share
         if (Math.abs(p.pd - q.pd) >= D - 0.003 || p.nx * q.nx + p.ny * q.ny + p.nz * q.nz < 0.999 || !overlap(p, q)) continue;
         if (p.s !== q.s) { // back to back: only two-sided faces show each other's back; both step out to D apart
-          if (srcs[p.c].double && srcs[q.c].double) { const g = p.s * (p.pd - q.pd); p.out = Math.max(p.out, (D - g) / 2); q.out = Math.max(q.out, (D - g) / 2); } // g < 0: they face into each other
+          if (srcs[p.c].double && srcs[q.c].double && !srcs[p.c].rigid && !srcs[q.c].rigid) { const g = p.s * (p.pd - q.pd); p.out = Math.max(p.out, (D - g) / 2); q.out = Math.max(q.out, (D - g) / 2); } // g < 0: they face into each other
           continue;
         }
         const g = p.s * (q.pd - p.pd); // how far q stands in front of p
         const [back, front] = fp ? [p, q] : fq ? [q, p] : Math.abs(g) < 0.005 ? (later(p, q) ? [p, q] : [q, p]) : g > 0 ? [p, q] : [q, p];
-        const need = D - back.s * (front.pd - back.pd);
-        if (srcs[back.c].fixed) front.fwd = Math.max(front.fwd, need);
-        else (under.get(back.run) ?? under.set(back.run, []).get(back.run)).push(front.run, need);
+        const need = D - back.s * (front.pd - back.pd), sb = srcs[back.c], sf = srcs[front.c];
+        if (sb.rigid && sf.rigid && !sb.fixed && !sf.fixed) { // two landmark pieces: the smaller one moves, whole
+          if (back.c === front.c && sb.comp[back.o / 9] === sf.comp[front.o / 9]) continue; // one piece overlapping itself
+          if (sb.area[sb.comp[back.o / 9]] <= sf.area[sf.comp[front.o / 9]]) shift(back, -need); else shift(front, need);
+        } else if (sb.fixed || sb.rigid) { // the one behind is a landmark piece (or can't move): the one in front steps out
+          if (!sf.rigid) front.fwd = Math.max(front.fwd, need); else if (!sf.fixed) shift(front, need); else if (!sb.fixed) shift(back, -need);
+        } else (under.get(back.run) ?? under.set(back.run, []).get(back.run)).push(front.run, need);
       }
     }
   }
@@ -780,6 +821,15 @@ function separateCoplanar(srcs, D = 0.08) {
       }
       moved.add(src);
     }
+  }
+  for (const { t, k } of shifts.values()) {
+    const src = srcs[t.c], P = src.P, piece = src.comp[t.o / 9], s = t.s * k, mx = t.nx * s, my = t.ny * s, mz = t.nz * s;
+    const e = src.inv, lx = e && e[0] * mx + e[3] * my + e[6] * mz, ly = e && e[1] * mx + e[4] * my + e[7] * mz, lz = e && e[2] * mx + e[5] * my + e[8] * mz;
+    for (let i = 0; i < src.comp.length; i++) if (src.comp[i] === piece) for (let v = i * 9; v < i * 9 + 9; v += 3) {
+      P[v] += mx; P[v + 1] += my; P[v + 2] += mz;
+      if (src.L) { src.L[v] += lx; src.L[v + 1] += ly; src.L[v + 2] += lz; }
+    }
+    moved.add(src);
   }
   return moved;
 }
@@ -1848,7 +1898,9 @@ createApp({
           vec2 ul = (p - uRectL.xy) / uRectL.z; float wl = localW(ul);
           return wl > 0.0 ? mix(m, texture2D(uMaskL, ul), wl) : m; }
         ${TURF_EDGE}
-        float ${name}(vec2 p){ return turfEdge(p, maskSample(p).r); }\n`,
+        float ${name}(vec2 p){ // no blades on steep cuts (drawn as retaining walls); terrainH is the height field's, emitted first
+          float h = terrainH(p), sl = length(vec2(terrainH(p + vec2(0.6, 0.0)) - h, terrainH(p + vec2(0.0, 0.6)) - h)) / 0.6;
+          return turfEdge(p, maskSample(p).r) * smoothstep(0.95, 0.6, sl); }\n`,
     };
     const lushField = { glsl: name => `float ${name}(vec2 p){ return maskSample(p).g; }\n` };
     const turf = { height: heightField, mask: maskField, lush: lushField };
@@ -1885,7 +1937,7 @@ createApp({
         const shared = uses.get(g) > 1; // one geometry drawn in several places: it covers, but can't move for all of them
         if (g.index && !shared) { o.geometry = g.toNonIndexed(); g.dispose(); }
         if (o.geometry.index) continue;
-        srcs.push(worldSrc(o, { fixed: shared, double: mats.some(m => m.side === THREE.DoubleSide) }));
+        srcs.push(worldSrc(o, { fixed: shared, rigid: true, double: mats.some(m => m.side === THREE.DoubleSide) }));
       }
       // again on the moved faces: a face stepped back can land a few cm in front of the next one behind it
       const t1 = performance.now(), moved = new Set();

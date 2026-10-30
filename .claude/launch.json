@@ -18,6 +18,15 @@
         "5180"
       ],
       "port": 5180
+    },
+    {
+      "name": "zfix",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "explorations/tools/serve.py",
+        "5191"
+      ],
+      "port": 5191
     }
   ]
 }

@@ -594,7 +594,13 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   - Bench at 201.9, 28.3: 8.6 ms, 2.29 Mtris, 168 calls, GL error 0 (2560x1600).
   - Known gaps: ~840 exact-coplanar pairs remain. Some are in faces pushed by two rules at once; others are in
     shared/indexed tiny prototype meshes at the origin. Ground is not in the pass.
-
+- See-through cracks fix (2026-10-29): the overlap pass moved single faces of landmark meshes. Those are closed
+  one-sided shells, so a face moved 8 cm from its neighbours opened slits you could see the sky through (diagonal
+  lines on Hoover Tower and other landmarks). Landmark sources are now `rigid`: they move only by whole connected
+  pieces (triangles welded by shared corners, 2 mm grid), the smaller piece of a pair, and never by face. A piece
+  overlapping itself is left alone. Building chunks keep the per-face rule. Verified on 8 views around Hoover Tower
+  against a pass-off render (identical), on the Quad, and on Memorial Church from the Oval. Load ~470-600 ms;
+  user's spot 266.9, -11.9: 10 ms, 2.28 Mtris, 195 calls, GL error 0.
 - Road -> grass borders, after Fortnite's (same day): car roads get a dusty shoulder strip (paint, road width +3.4 m)
   under the curb; path verges widened (+2 m). The grass mask now has a soft ramp beside every road and path (grey
   band, drawn with 'darken' so it never lifts a black), and a shared noise threshold (`TURF_EDGE` in stanford.js)
@@ -603,6 +609,32 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   Blades stop 0.3 m from the road edge (was 0.6). The grass `edge` fade (4 extra noisy mask taps per vertex,
   ~0.5 ms) is now 0 in the presets: the ramp already thins grass at roads; it stays as a slider for hard edges.
   Spawn view (2048x1536): 10.3 ms; GL error 0.
+- Roads, parking lots and steep cuts (2026-10-29):
+  - Data: the OSM extract had only 4 parking features, so ~160 surface car parks painted as lawn. New Overpass
+    dump `data/osm-paved.json` (amenity=parking ways and relations, plus a few area:highway, square and garages
+    features). `tools/build_stanford.py` now reads it and writes `lots` (157 rings; underground and multi-storey
+    skipped). A rebuild is otherwise byte-identical. Repacked: only world.json.gz changed (216.6 kB gz).
+  - Ground paint: lots are asphalt (#5c5c60) with a concrete curb, kept out of the grass mask and the shrub map.
+  - groundMat:
+    - Asphalt (detected as the paint's near-neutral mid-greys) gets aggregate grain within 55 m, broad wear
+      drift and darker tar-sealed strips.
+    - Steep facets (slope from dFdx/dFdy; vertex normals are smoothed) over ~30-44 deg become a concrete
+      retaining wall with 0.6 m courses.
+    - The blades' mask drops grass where `terrainH` slope > ~0.6-0.95.
+  - TURF_EDGE noise amplitude 0.95 -> 0.5: the turf meets the shoulder in a wavy line, with no grass islands
+    left out in the dirt (the user's "patches of grass peeking through").
+  - Cross-check of -308.4, -6.3 against Esri imagery: it's South Service Road, sunken about 4.5 m, with a
+    footbridge over it (OSM bridge=yes, layer 1); the DTM step is real.
+  - Bench (2560x1600): road 427.5, -72.2 10.3 -> 10.4 ms; Quad -> 7.9 ms both; same calls/tris; GL error 0.
+  - Known gaps: the service yard there is not mapped in OSM, so it is still lawn. The wall outline follows the
+    ~4 m terrain grid and is sawtoothed. The footbridge is still painted flat on the road. One foothill road cut
+    turns to wall.
+- Memorial Church chancel roof (2026-10-29, main session at the user's request; landmarks-quad.js
+  memorialChurch()): the chancel bay between the crossing (N -85) and the east apse (N -88), E -8.6..8.6, was
+  walls only (`core(...)` with no roof), so from the roof (-28.9, 72.8) you looked down through a hole to the floor.
+  Added a gabled roof, axis N, eave 15.5, ridge 19.5: the same 0.465 pitch as the apse half-cone it runs into,
+  tucked under the crossing wall (eave 21). Downward probes over the gap: 10 of 15 fell to the floor before, 0
+  after. GL error 0.
 
 ## roads 2026-10-29: road widths, lanes and sidewalks measured against the real campus
 - **Reference:** the Google 3D Tiles layer couldn't load (no Map Tiles key in any browser origin, and 5173 was down),
@@ -650,5 +682,5 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   - Turn pockets: OSM `lanes` on short intersection segments widens those segments, as in reality, but with a
     hard step.
   - The 3D Tiles alignment is still unchecked. The user needs to press G on a local server and enter a key.
-  - `kit.js` `sweep()` on main has its two `if (vert …)` lines outside the loop that declares `py`, so any airborne
-    step throws `py is not defined`. It was patched locally to test and is not committed.
+  - (`kit.js` `sweep()`'s misplaced `py` lines, which froze the game on any airborne step, are fixed on main by
+    2f7cd9c.)

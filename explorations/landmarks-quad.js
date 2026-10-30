@@ -389,7 +389,8 @@ export function build(ctx) {
       core(a, b, -83, -66, 16.5, CH); roof(a, b, -83, -66, 16.5, 21.2, { gable: true, axis: 'E', over: 0.5, gableWalls: false });
       apse(s * 17.5, -74.5, 8.5, s, 16.5, 21.2, CH);
     }
-    core(-8.6, 8.6, -88, -85, 15.5, CH);
+    core(-8.6, 8.6, -88, -85, 15.5, CH); // chancel bay: gabled at the apse's pitch, ridge running into its half-cone
+    roof(-8.6, 8.6, -88, -85, 15.5, 19.5, { gable: true, axis: 'N', over: 0.6, gableWalls: false });
     apse(0, -88, 8.6, null, 15.5, 19.5, CH);
     roundRoom(-21.5, -90.2, 4.9, 8.5, 11.5);
     churchFront();

@@ -1,10 +1,10 @@
 {
  "v": 1,
- "generated": "2026-10-29 12:16:11",
+ "generated": "2026-10-29 18:59:57",
  "files": {
   "world.json.gz": {
-   "bytes": 213809,
-   "raw": 929110
+   "bytes": 221000,
+   "raw": 948712
   },
   "dtm.tpk.gz": {
    "bytes": 1347098,
@@ -24,7 +24,7 @@
   }
  },
  "sources": {
-  "stanford.json": 1793301370,
+  "stanford.json": 1793325596,
   "lidar/dtm.json": 1793300452,
   "lidar/dtm.bin": 1793300452,
   "lidar/dtm_outer.json": 1793300452,
