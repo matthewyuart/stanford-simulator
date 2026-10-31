@@ -26,11 +26,11 @@ exact replacements, and re-Read right before editing: others edit those files to
 ## Running and looking
 - The dev server is already running at http://localhost:5173 (no-cache). **Never stop or restart it.**
   - Working from your own clone or worktree (see the repo README)? Start your own server on a free port with
-    `python3 explorations/tools/serve.py <port>`, and leave 5173 and everyone else's ports alone.
+    `python3 tools/serve.py <port>`, and leave 5173 and everyone else's ports alone.
 - Use the built-in browser tools (`mcp__Claude_Browser__*`), but **open your own tab** with `tabs_create` and pass
   its `tabId` on every call. Never drive the `seed` tab or other agents' tabs.
 - The pane is often hidden, so rAF is throttled. Step frames yourself:
-  - `await triton.snap('<role>-<name>', 30)` renders 30 frames and saves `explorations/.snaps/<role>-<name>.png`,
+  - `await triton.snap('<role>-<name>', 30)` renders 30 frames and saves `.snaps/<role>-<name>.png`,
     which you can Read.
   - Prefix snap names with your role.
 - Console handles:

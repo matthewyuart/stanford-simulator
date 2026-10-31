@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deployable build of the explorations, no npm:   python3 tools/pack.py [--out dist] [--no-repack]
+Deployable build of the Stanford simulator, no npm:   python3 tools/pack.py [--out dist] [--no-repack]
 
 1. re-packs the Stanford data if any source is newer than data/pack (tools/pack_data.py)
 2. copies the site: *.html, *.js, *.css at the top level, vendor/ (pinned three.js), data/pack/

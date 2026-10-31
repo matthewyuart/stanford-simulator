@@ -1,0 +1,42 @@
+{
+ "v": 1,
+ "generated": "2026-10-30 15:38:00",
+ "files": {
+  "world.json.gz": {
+   "bytes": 221000,
+   "raw": 948712
+  },
+  "dtm.tpk.gz": {
+   "bytes": 1347098,
+   "raw": 2266336
+  },
+  "dtm_outer.tpk.gz": {
+   "bytes": 180542,
+   "raw": 237848
+  },
+  "trees.tpk.gz": {
+   "bytes": 118462,
+   "raw": 229576
+  },
+  "roofs.tpk.gz": {
+   "bytes": 199395,
+   "raw": 580440
+  }
+ },
+ "sources": {
+  "stanford.json": 1793327217,
+  "lidar/dtm.json": 1793162119,
+  "lidar/dtm.bin": 1793162119,
+  "lidar/dtm_outer.json": 1793162121,
+  "lidar/dtm_outer.bin": 1793162121,
+  "lidar/buildings.json": 1793162396,
+  "lidar/trees.json": 1793162490,
+  "stanford-roofs.json": 1793162827,
+  "stanford-roofs.bin": 1793162827,
+  "styles/core.json": 1793162991,
+  "styles/north_west.json": 1793162774,
+  "styles/north_west-archetypes.json": 1793162774,
+  "styles/south_east.json": 1793163148,
+  "styles/south_east-archetypes.json": 1793163210
+ }
+}

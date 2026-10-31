@@ -1,10 +1,10 @@
 # Dev server for the explorations: like `python3 -m http.server`, but never lets the browser cache,
 # so edits to kit.js / scene modules always show up on reload.
-#   python3 tools/serve.py [port]   (serves the explorations folder)
+#   python3 tools/serve.py [port]   (serves the repo root)
 import functools, http.server, json, os, sys
 
 class NoCache(http.server.SimpleHTTPRequestHandler):
-    def do_POST(self):  # triton.snap() posts rendered frames here -> explorations/.snaps/
+    def do_POST(self):  # triton.snap() posts rendered frames here -> .snaps/
         if self.path == '/__foliage': return self.save_foliage()
         if not self.path.startswith('/__snap/'): return self.send_error(404)
         name = os.path.basename(self.path)
