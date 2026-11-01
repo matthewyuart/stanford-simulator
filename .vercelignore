@@ -1,0 +1,7 @@
+# only what tools/pack.py copies into dist/ is needed: top-level html/js/css, vendor/, data/pack/
+.snaps/
+dist/
+data/lidar/
+data/styles/
+data/*.png
+data/stanford-osm.json
