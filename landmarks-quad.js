@@ -22,6 +22,8 @@ export function build(ctx) {
     tile: styleMat('#9c4630', '#c8653f', g0 + 4, g0 + 24, { stripes: 2.6 }),   // weathered imbrex tile (u = metres along the eave)
     dark: styleMat('#6e5a45', '#2b221d', g0 + 0.2, g0 + 5.4, { shadeScale: 0.15, nightGlow: '#9a5a26' }), // arcade shade: warm at the floor, deep under the ceiling; openings, glass
     gold: styleMat('#b5862a', '#e9c255', g0 + 11, g0 + 23, { shadeScale: 0.3 }),
+    wood: styleMat('#4a3022', '#7a5034', g0 + 4.3, g0 + 5.6, { stripes: 1.25, shadeScale: 0.45, nightGlow: '#8a5424' }), // arcade ceilings: boarded, beamed
+    lamp: styleMat('#f0cf86', '#fff0c8', g0 + 3.4, g0 + 4.2, { shadeScale: 0, nightGlow: '#ffb050' }),  // lantern glass
     fig: null, fig2: null,                                                      // mosaic figures (alpha-cut, made below)
     hoov: styleMat('#cfc1a1', '#e9e0cb', g0, g0 + 90),                         // Hoover Tower's pigmented stucco (greyer buff than the Quad)
   };
@@ -105,25 +107,45 @@ export function build(ctx) {
   const colCache = new Map();
   function columnGeo(spring, capW, shaftR) {
     const k = `${spring}|${capW}|${shaftR}`; if (colCache.has(k)) return colCache.get(k);
-    const capH = Math.min(0.62, spring * 0.18), baseH = 0.42, sh = spring - capH - 0.12 - baseH;
+    // (photos: a deep, wide capital, about twice the shaft, over a necking ring; a moulded base on a square plinth)
+    const capH = Math.min(0.72, spring * 0.22), baseH = 0.36, sh = spring - capH - 0.16 - baseH - 0.14;
     const parts = [
-      new THREE.BoxGeometry(shaftR * 2.6, baseH, shaftR * 2.6).translate(0, baseH / 2, 0),
-      new THREE.CylinderGeometry(shaftR * 0.92, shaftR, sh, 8, 1, true).translate(0, baseH + sh / 2, 0),
-      new THREE.CylinderGeometry(capW / 2 * Math.SQRT2, shaftR * 1.05, capH, 4, 1, true).rotateY(Math.PI / 4).translate(0, spring - 0.12 - capH / 2, 0),
-      new THREE.BoxGeometry(capW, 0.12, capW).translate(0, spring - 0.06, 0),
+      new THREE.BoxGeometry(shaftR * 2.7, baseH, shaftR * 2.7).translate(0, baseH / 2, 0),
+      new THREE.CylinderGeometry(shaftR * 1.02, shaftR * 1.22, 0.14, 10, 1, true).translate(0, baseH + 0.07, 0),             // torus of the base
+      new THREE.CylinderGeometry(shaftR * 0.9, shaftR, sh, 10, 1, true).translate(0, baseH + 0.14 + sh / 2, 0),
+      new THREE.CylinderGeometry(shaftR * 1.08, shaftR * 1.08, 0.1, 10, 1, true).translate(0, spring - 0.16 - capH - 0.05, 0), // necking
+      new THREE.CylinderGeometry(capW / 2 * Math.SQRT2, shaftR * 1.0, capH * 0.78, 4, 1, true).rotateY(Math.PI / 4).translate(0, spring - 0.16 - capH * 0.61, 0),
+      new THREE.BoxGeometry(capW * 0.98, capH * 0.22, capW * 0.98).translate(0, spring - 0.16 - capH * 0.11, 0),            // carved band
+      new THREE.BoxGeometry(capW + 0.08, 0.16, capW + 0.08).translate(0, spring - 0.08, 0),                                  // abacus
     ].map(g => { g.deleteAttribute('uv'); g.deleteAttribute('normal'); return g.index ? g.toNonIndexed() : g; });
     const g = ctx.mergeGeometries(parts); colCache.set(k, g); return g;
   }
+
+  // Hanging arcade lantern (origin at the ceiling hook, hanging down): chain, a hipped iron cap with a finial, four
+  // glass panes between iron corner posts, a tapered iron base. ~70 triangles.
+  const LANTERN = (() => {
+    const strip = g => { g.deleteAttribute('uv'); g.deleteAttribute('normal'); return g.index ? g.toNonIndexed() : g; };
+    const iron = [
+      new THREE.BoxGeometry(0.035, 0.6, 0.035).translate(0, -0.3, 0),
+      new THREE.ConeGeometry(0.3, 0.24, 4, 1).rotateY(Math.PI / 4).translate(0, -0.72, 0),
+      new THREE.BoxGeometry(0.4, 0.05, 0.4).translate(0, -0.85, 0),
+      new THREE.CylinderGeometry(0.05, 0.19, 0.18, 4, 1).rotateY(Math.PI / 4).translate(0, -1.37, 0),
+      new THREE.SphereGeometry(0.05, 5, 3).translate(0, -1.5, 0),
+      ...[[-1, -1], [-1, 1], [1, -1], [1, 1]].map(([a, b]) => new THREE.BoxGeometry(0.035, 0.44, 0.035).translate(a * 0.165, -1.08, b * 0.165)),
+    ].map(strip);
+    const glass = [new THREE.CylinderGeometry(0.21, 0.17, 0.42, 4, 1, true).rotateY(Math.PI / 4).translate(0, -1.08, 0)].map(strip);
+    return { iron: ctx.mergeGeometries(iron), glass: ctx.mergeGeometries(glass) };
+  })();
 
   // ------------------------------------------------------------------ arcades
   // An arcade run: arched face along S..T (quad frame), facing outward o, walkway `depth` deep behind it with a dark
   // timber ceiling. Columns at every bay line are collidable; the walkway is open.
   // A = { pitch, spring, capW, shaftR, top, ceil, thick, depth, ends: [extend start, extend end] (ceiling into corners),
   //       upper: window rows on the face above the arches (multi-storey ranges) }
-  const INNER = { pitch: 4.05, spring: 3.0, capW: 0.86, shaftR: 0.27, top: 6.2, ceil: 5.25, thick: 0.75, depth: 4.0 };
+  const INNER = { pitch: 4.05, spring: 3.0, capW: 0.98, shaftR: 0.27, top: 6.2, ceil: 5.25, thick: 0.75, depth: 4.0 };
   const COURT = { ...INNER, pitch: 3.85, spring: 2.95, top: 6.0, ceil: 5.15 };
-  const FRONT = { ...INNER, pitch: 4.4, spring: 3.2, capW: 0.9, shaftR: 0.3, ceil: 5.6, thick: 0.85 };
-  const BIG = { ...FRONT, pitch: 5.9, spring: 3.7, capW: 1.0, shaftR: 0.36, ceil: 7.0, thick: 1.0 };
+  const FRONT = { ...INNER, pitch: 4.4, spring: 3.2, capW: 1.02, shaftR: 0.3, ceil: 5.6, thick: 0.85 };
+  const BIG = { ...FRONT, pitch: 5.9, spring: 3.7, capW: 1.14, shaftR: 0.36, ceil: 7.0, thick: 1.0 };
   const solids = [];
   function arcade(S, T, o, A) {
     const f = frame(S, T, o), n = Math.max(1, Math.round(f.len / A.pitch)), p = f.len / n, r = (p - A.capW) / 2;
@@ -146,15 +168,27 @@ export function build(ctx) {
       quad4('sand', c, d, up(d, A.spring), up(c, A.spring), f.dir(0, 0, -1));
       const [E0, N0] = f.q(x, 0), [E1, N1] = f.q(x + s * w, -A.thick); solid(Math.min(E0, E1), Math.max(E0, E1), Math.min(N0, N1), Math.max(N0, N1));
     }
-    // walkway ceiling (dark timber), from the back of the arches to the back wall
+    // walkway ceiling (boarded timber, the boards striped along the walk), from the back of the arches to the back wall
     const ends = A.ends ?? [0, 0], [e0, e1] = swapped ? [ends[1], ends[0]] : ends, x0 = -e0, x1 = f.len + e1;
-    quad4('dark', f(x0, A.ceil, -A.thick), f(x1, A.ceil, -A.thick), f(x1, A.ceil, -A.depth), f(x0, A.ceil, -A.depth), [0, -1, 0]);
-    // the back wall of the walkway, always in deep shade (doors and windows are lost in it, as in the photos)
-    quad4('dark', f(x0, 0, -A.depth + 0.04), f(x1, 0, -A.depth + 0.04), f(x1, A.ceil, -A.depth + 0.04), f(x0, A.ceil, -A.depth + 0.04), f.dir(0, 0, 1));
-    // the beams
-    for (let i = 0; i <= n; i++) {
-      const x = Math.min(f.len - 0.12, Math.max(0.12, i * p));
-      box2(f, x - 0.12, x + 0.12, A.ceil - 0.28, A.ceil, -A.depth, -A.thick, 'dark');
+    quad4('wood', f(x0, A.ceil, -A.thick), f(x1, A.ceil, -A.thick), f(x1, A.ceil, -A.depth), f(x0, A.ceil, -A.depth), [0, -1, 0], [[x0, 0], [x1, 0], [x1, 0], [x0, 0]]);
+    // the back wall of the walkway: sandstone, with a deep doorway or window in every other bay
+    const zb = -A.depth + 0.04;
+    quad4('sand', f(x0, 0, zb), f(x1, 0, zb), f(x1, A.ceil, zb), f(x0, A.ceil, zb), f.dir(0, 0, 1));
+    for (let i = 0; i < n; i++) {
+      const c = (i + 0.5) * p, door = i % 2 === 0, w = door ? 0.8 : 0.6, s0 = door ? 2.4 : 2.9, b = door ? 0 : 1.2;
+      addGeo('dark', new THREE.ShapeGeometry(new THREE.Shape(archPts(c, w, s0, b, 6).map(q => new V2(...q)))).translate(0, 0, zb + 0.02), f.m);
+      addGeo('light', new THREE.RingGeometry(w, w + 0.22, 6, 1, 0, Math.PI).translate(c, s0, zb + 0.03), f.m);
+    }
+    // the beams, one over every column and two between
+    for (let i = 0; i <= 3 * n; i++) {
+      const x = Math.min(f.len - 0.12, Math.max(0.12, i * p / 3)), big = i % 3 === 0, hw = big ? 0.13 : 0.08;
+      box2(f, x - hw, x + hw, A.ceil - (big ? 0.3 : 0.18), A.ceil, -A.depth, -A.thick, 'wood');
+    }
+    // a wrought-iron lantern hanging in every bay
+    const lz = -(A.thick + A.depth) / 2;
+    for (let i = 0; i < n; i++) {
+      const M = new THREE.Matrix4().multiplyMatrices(f.m, new THREE.Matrix4().makeTranslation((i + 0.5) * p, A.ceil - 0.3, lz));
+      addGeo('dark', LANTERN.iron.clone(), M); addGeo('lamp', LANTERN.glass.clone(), M);
     }
     if (A.upper) upperWindows(f, n, p, A);
     // camera proxy (ceiling + face), cheap to raycast
@@ -309,17 +343,89 @@ export function build(ctx) {
     }
     seg(e0, N, e1, N, 0.3);
   }
-  // Rodin's Burghers of Calais, at ground level in front of the west arch of the main gate: six bowed bronze figures.
+  // The Oval-front terrace: the front arcade walk and the balustrade stand on a stone platform at the Quad's floor
+  // level; its retaining wall drops ~1.4 m to the Oval-side apron (graded down in stanford.js, after the building
+  // pads). Broad steps come down in the balustrade's gaps: the main flight before Memorial Court, side flights to
+  // Wallenberg Hall / Bldg 420 (E ±59) and at E ±107. Step tops are walkable through the landmark overlay.
   {
-    const R = (k => () => (k = (k * 16807) % 2147483647) / 2147483647)(5);
-    for (const [E, N, a] of [[-7.6, 53.0, 0.3], [-5.9, 52.2, -0.4], [-4.3, 53.4, 0.9], [-8.4, 54.9, 2.2], [-6.3, 55.6, 3.0], [-4.6, 55.2, -2.4]]) {
-      const h = 1.95 + R() * 0.15, m = new THREE.Matrix4().makeRotationY(a).setPosition(E, 0, -N);
-      addGeo('dark', new THREE.CylinderGeometry(0.2, 0.34, h * 0.78, 7).translate(0, h * 0.39, 0), m);           // robe
-      addGeo('dark', new THREE.CylinderGeometry(0.11, 0.09, h * 0.34, 5).rotateX(0.5).translate(0.26, h * 0.6, 0.12), m); // arms
-      addGeo('dark', new THREE.CylinderGeometry(0.11, 0.09, h * 0.34, 5).rotateX(0.7).translate(-0.24, h * 0.62, 0.12), m);
-      addGeo('dark', new THREE.SphereGeometry(0.15, 7, 5).translate(0, h * 0.86, 0.1), m);                       // bowed head
-      seg(E, N, E, N, 0.35);
+    const WN = 130.6, TOP = 0.04, Eend = 142.5, WQ = Q(0, 146), LOW = Math.min(-0.6, ctx.heightAt(WQ[0], WQ[1]) - g0);
+    const R = Math.max(3, Math.round((TOP - LOW) / 0.17)), rise = (TOP - LOW) / R, tr = 0.42, run = (R - 1) * tr, BOT = LOW - 0.35;
+    const flights = [[-28, 28], [56, 62], [104, 110], [-62, -56], [-110, -104]];
+    box('sand', -Eend, Eend, BOT, TOP, 125.7, WN, 'bts');                                            // retaining wall + ends
+    quad4('light', L(-Eend, TOP, 125.7), L(Eend, TOP, 125.7), L(Eend, TOP, WN), L(-Eend, TOP, WN), [0, 1, 0]); // terrace paving
+    const solidSpans = [[-Eend, -110], [-104, -62], [-56, -28], [28, 56], [62, 104], [110, Eend]];
+    for (const [a, b] of solidSpans) { box('light', a, b, TOP - 0.1, TOP + 0.08, WN - 0.3, WN + 0.14, 'b'); seg(a, WN + 0.1, b, WN + 0.1); } // coping
+    for (const e of [-Eend, Eend]) seg(e, 125.7, e, WN);
+    for (const [a, b] of flights) {
+      for (let k = 1; k < R; k++) box('light', a, b, BOT, TOP - k * rise, WN + (k - 1) * tr, WN + k * tr, 'bs');
+      for (const [e, sd] of [[a, -1], [b, 1]]) { // sloped cheek walls, flush with the flight's ends
+        const i0 = e - (sd < 0 ? 0.55 : 0), i1 = e + (sd > 0 ? 0.55 : 0), n1 = WN + run + 0.3, yT0 = TOP + 0.5, yT1 = LOW + 0.3;
+        for (const [E, s2] of [[i0, -1], [i1, 1]]) quad4('sand', L(E, BOT, WN), L(E, BOT, n1), L(E, yT1, n1), L(E, yT0, WN), D(s2, 0, 0));
+        quad4('light', L(i0, yT0, WN), L(i1, yT0, WN), L(i1, yT1, n1), L(i0, yT1, n1), [0, 1, 0]);
+        quad4('sand', L(i0, BOT, n1), L(i1, BOT, n1), L(i1, yT1, n1), L(i0, yT1, n1), D(0, 0, 1));
+        seg((i0 + i1) / 2, WN, (i0 + i1) / 2, n1, 0.28);
+      }
     }
+  }
+  // Rodin's Burghers of Calais (Stanford cast, 1985), in Memorial Court EAST of the axis walk, ~16 m in front of the
+  // main gate (the left side as you walk in from the Oval). Unlike the Calais/London groups, Stanford shows the six
+  // figures spread out, each on its own low bronze base, on a cobbled rectangle (~6.3 x 9 m, set at 45 deg, long side
+  // along the diagonal walk). Spot and spacing from OSM node 5648594207 and Esri World Imagery (z20, corrected by the
+  // axis walk), poses from Commons photos ("Stanford University, Burghers of Calais, May 28, 2023 - 71.jpg",
+  // "BURGHERS OF CALAIS STATUES AT STANFORD UNIVERSITY.jpg"). Hand-modelled low-poly (no permissively licensed scan
+  // could be downloaded without an account): ~320 tris a figure incl. base, 1.9k total, flat-shaded, one bronze draw call.
+  {
+    MAT.bronze ??= styleMat('#2b2620', '#6a5a3e', g0, g0 + 2.3, { shadeScale: 0.45 });
+    MAT.cobble ??= styleMat('#8f8a80', '#a8a296', g0, g0 + 1, { shadeScale: 0.8 });       // grey granite setts
+    const cE = 8.6, cN = 60.8, s2 = Math.SQRT1_2;
+    { // cobbled rectangle: long axis along (E+, N-), raised a hair over the lawn
+      const at = (u, v) => L(cE + (u - v) * s2, 0.035, cN + (-u - v) * s2), U = 4.5, W = 3.15;
+      quad4('cobble', at(-U, -W), at(U, -W), at(U, W), at(-U, W), [0, 1, 0]);
+    }
+    const V = THREE.Vector3, up = new V(0, 1, 0);
+    const limb = (parts, a, b, r0, r1) => { // tapered 5-sided bar from a to b
+      const A = new V(...a), d = new V(...b).sub(A), len = d.length();
+      const g = new THREE.CylinderGeometry(r1, r0, len, 5).translate(0, len / 2, 0);
+      parts.push(g.applyMatrix4(new THREE.Matrix4().compose(A, new THREE.Quaternion().setFromUnitVectors(up, d.normalize()), new V(1, 1, 1))));
+    };
+    const ball = (parts, p, r, sy = 1.15) => parts.push(new THREE.IcosahedronGeometry(r, 0).scale(1, sy, 1).translate(...p));
+    // pose: arms as [shoulder->elbow->hand] in the upright figure frame (x right, y up, z = facing), lean = forward bow
+    const sh = 1.5, SL = [0.23, sh, 0], SR = [-0.23, sh, 0];
+    const POSES = {
+      eustache: { lean: 0.32, head: 0.12, arms: [[SL, [0.27, 1.12, 0.06], [0.24, 0.78, 0.1]], [SR, [-0.27, 1.12, 0.06], [-0.24, 0.78, 0.1]]] },          // old, arms hanging, deep bow
+      jeanAire: { lean: 0.06, head: 0.02, key: true, arms: [[SL, [0.25, 1.16, 0.14], [0.06, 1.02, 0.3]], [SR, [-0.25, 1.16, 0.14], [-0.06, 1.02, 0.3]]] }, // upright, the key in both hands
+      pierre: { lean: 0.14, head: 0.1, stride: 1, arms: [[SL, [0.33, 1.25, 0.2], [0.14, 1.7, 0.22]], [SR, [-0.27, 1.14, 0.0], [-0.26, 0.8, 0.06]]] },      // turning, hand raised to the face
+      jacques: { lean: 0.16, head: 0.08, stride: -1, arms: [[SL, [0.27, 1.12, 0.05], [0.25, 0.8, 0.08]], [SR, [-0.32, 1.2, 0.22], [-0.4, 1.02, 0.55]]] },   // arm out, gesturing
+      andrieu: { lean: 0.42, head: 0.16, arms: [[SL, [0.36, 1.48, 0.28], [0.08, 1.72, 0.28]], [SR, [-0.36, 1.48, 0.28], [-0.08, 1.72, 0.28]]] },        // hands clutching his head
+      fiennes: { lean: 0.04, head: 0.0, stride: 1, arms: [[SL, [0.5, 1.2, 0.1], [0.66, 1.0, 0.32]], [SR, [-0.5, 1.2, 0.1], [-0.66, 1.0, 0.32]]] },     // young, arms open
+    };
+    const ROBE = [[0.0, 0.0], [0.33, 0.02], [0.3, 0.3], [0.25, 0.85], [0.24, 1.25], [0.27, 1.45], [0.17, 1.56], [0.07, 1.6]]; // lathe profile [r, y]
+    function burgher(pose, E, N, a, k) {
+      const P = POSES[pose], parts = [];
+      const robe = new THREE.LatheGeometry(ROBE.map(([r, y]) => new V2(r, y)), 7).scale(1, 1, 0.72), rp = robe.attributes.position.array;
+      for (let i = 0; i < rp.length; i += 3) { const n = Math.sin(rp[i] * 37.1 + rp[i + 1] * 11.3 + k * 91) * Math.cos(rp[i + 2] * 29.7 + k * 13); rp[i] *= 1 + 0.16 * n; rp[i + 2] *= 1 - 0.12 * n; } // drapery folds
+      parts.push(robe);                                                                                           // robe, flattened front-back
+      parts.push(new THREE.CylinderGeometry(0.06, 0.07, 0.12, 5).translate(0, 1.63, 0.02));                      // neck
+      ball(parts, [0, 1.76, 0.03 + P.head], 0.13);                                                                // head
+      for (const [s, e, h] of P.arms) { limb(parts, s, e, 0.1, 0.085); limb(parts, e, h, 0.08, 0.06); ball(parts, h, 0.08, 1.3); }
+      for (const x of [0.11, -0.11]) {                                                                           // bare feet, one forward if striding
+        const f = P.stride && Math.sign(x) === P.stride ? 0.24 : 0.12;
+        parts.push(new THREE.BoxGeometry(0.1, 0.07, 0.24).translate(x, 0.035, f));
+      }
+      if (P.stride) limb(parts, [0.11 * P.stride, 0.0, 0.24], [0.06 * P.stride, 0.7, 0.05], 0.06, 0.09);            // the striding shin out of the robe
+      if (P.key) parts.push(new THREE.BoxGeometry(0.05, 0.62, 0.05).translate(0, 0.74, 0.3));                    // Jean d'Aire's city key
+      parts.push(new THREE.CylinderGeometry(0.5, 0.56, 0.12, 6).scale(1.15, 1, 0.9).translate(0, -0.06, 0.02)); // low bronze base
+      const m = new THREE.Matrix4().makeRotationY(a).setPosition(E, 0.18, -N), hs = k;
+      for (const g0_ of parts) {
+        const g = g0_.index ? g0_.toNonIndexed() : g0_, p = g.attributes.position.array;
+        for (let i = 0; i < p.length; i += 3) { const t = Math.max(0, p[i + 1] - 0.4) / 1.4; p[i + 2] += P.lean * t * t; } // bow forward
+        g.scale(hs, hs, hs); addGeo('bronze', g, m);
+      }
+      seg(E, N, E, N, 0.5);
+    }
+    // [pose, E, N, facing a (0 = toward the gate, PI = toward the Oval)], positions from the aerial
+    for (const [pose, E, N, a, k] of [['eustache', 5.9, 59.6, 2.6, 1.08], ['jeanAire', 8.0, 60.7, 3.0, 1.1], ['pierre', 9.2, 62.3, -2.4, 1.12],
+      ['jacques', 11.6, 60.5, -2.0, 1.1], ['andrieu', 8.2, 57.7, 2.2, 1.06], ['fiennes', 10.8, 58.5, -2.8, 1.1]]) burgher(pose, E, N, a, k);
   }
 
   // Gatehouse over each side passage (E 88.4..97): a square stone tower, one big arch through it, a blind arcade
@@ -342,10 +448,13 @@ export function build(ctx) {
     }
     for (const [N, o] of [[N0, -1], [N1, 1]]) { // side walls of the passage (abut the ranges)
       const f = frame([E0, N], [E1, N], [0, o]);
-      slab(f, 0, E1 - E0, 0, H, { thick: t });
+      // the court walkway runs on through the tower: an arched passage in each side wall on its line
+      const wE = s * 90.95, wr = 1.33, wc = Math.abs(wE - f.S[0]);
+      slab(f, 0, E1 - E0, 0, H, { notches: [{ c: wc, r: wr, s: 2.9, seg: 10 }], thick: t });
+      addGeo('light', new THREE.RingGeometry(wr + 0.02, wr + 0.45, 10, 1, 0, Math.PI).translate(wc, 2.9, 0.04), f.m);
       box2(f, -0.1, E1 - E0 + 0.1, 11.0, 11.35, 0, 0.14, 'light');
       for (let i = 0; i < 6; i++) { const c = 0.9 + i * (E1 - E0 - 1.8) / 5; addGeo('dark', new THREE.ShapeGeometry(new THREE.Shape(archPts(c, 0.34, 13.6, 11.7, 6).map(p => new V2(...p)))).translate(0, 0, 0.03), f.m); }
-      seg(E0, N, E1, N); seg(E0, N - o * t, E1, N - o * t);
+      for (const n of [N, N - o * t]) { seg(E0, n, wE - wr, n); seg(wE + wr, n, E1, n); }
     }
     quad4('dark', L(E0, spring + r, N0 + t), L(E1, spring + r, N0 + t), L(E1, spring + r, N1 - t), L(E0, spring + r, N1 - t), [0, -1, 0]);
     roof(E0, E1, N0, N1, H, 17.7, { over: 0.9, pitchMax: 0.75 });
@@ -365,7 +474,14 @@ export function build(ctx) {
       box2(f, -0.2, 22.2, eave - 0.35, eave, 0, 0.18, 'light');
     }
     // tunnels: walls between the arches and a ceiling
-    for (const [a, b] of [[-11, -8.35], [-4.85, -2.75], [2.75, 4.85], [8.35, 11]]) { box('sand', a, b, 0, 6.5, N0 + t, N1 - t, 'b'); solid(a, b, N0, N1); }
+    // The Inner Quad's north walkway runs on through the gate (photos: the arcade goes all the way round the court), so
+    // each wall between the arches is pierced by an arched passage on the walkway line (N 37.65..40.55).
+    const pc = 39.1, pr = 1.45, ps = 2.9;
+    for (const [a, b] of [[-11, -8.35], [-4.85, -2.75], [2.75, 4.85], [8.35, 11]]) {
+      const f = frame([b, N0 + t], [b, N1 - t], [1, 0]);
+      slab(f, 0, f.len, 0, 6.5, { notches: [{ c: Math.abs(pc - f.S[1]), r: pr, s: ps, seg: 10 }], thick: b - a });
+      solid(a, b, pc + pr, N1); solid(a, b, N0, pc - pr);
+    }
     quad4('dark', L(-2.75, 6.45, N0 + t), L(2.75, 6.45, N0 + t), L(2.75, 6.45, N1 - t), L(-2.75, 6.45, N1 - t), [0, -1, 0]);
     for (const a of [-1, 1]) quad4('dark', L(a * 8.35, 4.55, N0 + t), L(a * 4.85, 4.55, N0 + t), L(a * 4.85, 4.55, N1 - t), L(a * 8.35, 4.55, N1 - t), [0, -1, 0]);
     roof(E0, E1, N0, N1, eave, apex, { gable: true, axis: 'N', over: 0.6, pitchMax: 0.42, gableWalls: false });

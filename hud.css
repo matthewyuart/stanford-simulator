@@ -43,6 +43,10 @@ canvas { display: block; touch-action: none; }
 .tune button { justify-self: start; margin-top: 4px; padding: 6px 14px; font: inherit; font-size: 12px; letter-spacing: .3em;
   text-transform: uppercase; color: var(--ink); background: none; border: 1px solid rgba(255,255,255,.4); cursor: pointer; }
 .tune button:hover { background: rgba(255,90,42,.35); }
+.tune.sky { left: auto; right: 24px; max-height: calc(100vh - 48px); overflow-y: auto; gap: 6px; }
+.tune.sky label { grid-template-columns: 116px 1fr 34px; letter-spacing: .14em; }
+.tune.sky b { font-weight: 400; font-size: 11px; letter-spacing: 0; text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.tune .btns { display: flex; gap: 8px; }
 .tune input[type="checkbox"] { width: auto; justify-self: start; }
 .tune select { font: inherit; font-size: 12px; letter-spacing: .1em; color: #fff; background: rgba(255,255,255,.08);
   border: 1px solid rgba(255,255,255,.25); border-radius: 2px; padding: 3px 6px; }

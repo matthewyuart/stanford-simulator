@@ -4,8 +4,29 @@
     {
       "name": "stanford",
       "runtimeExecutable": "python3",
-      "runtimeArgs": ["tools/serve.py", "5190"],
+      "runtimeArgs": [
+        "tools/serve.py",
+        "5190"
+      ],
       "port": 5190
+    },
+    {
+      "name": "stanford-sim",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "tools/serve.py",
+        "5207"
+      ],
+      "port": 5207
+    },
+    {
+      "name": "fountainlab",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "tools/serve.py",
+        "5244"
+      ],
+      "port": 5244
     }
   ]
 }

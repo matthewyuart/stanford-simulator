@@ -117,14 +117,14 @@
   "floors": 4,
   "roof": {
    "shape": "hip",
-   "color": "#b4573a",
+   "color": "#a5523a",
    "pitch_deg": 26,
    "overhang_m": 0.8,
    "ridge_axis": "long"
   },
   "walls": {
-   "color": "#c96a3f",
-   "color_top": "#c96a3f",
+   "color": "#d4b48a",
+   "color_top": "#d4b48a",
    "material": "stucco"
   },
   "base": null,
@@ -136,21 +136,21 @@
    "spacing_m": 3.6,
    "sill_m": 1.0,
    "color": "#2f3946",
-   "frame": "#c96a3f",
+   "frame": "#6b4a36",
    "ground_floor": "same"
   },
   "arcade": null,
   "accents": [
-   "Legorreta colour blocking (orange/pink/ochre/violet, blue courtyard)",
-   "small deep windows",
+   "buff sand stucco outside, red-brown tile hips",
+   "saturated violet/blue and ochre walls only inside the courtyards",
    "palm courtyard",
-   "water channel",
-   "pitched roofs ~26 deg per LiDAR (red tile assumed) over colour-blocked walls"
+   "small deep windows"
   ],
   "landmark": true,
   "landmark_notes": "Schwab Residential Center (1997-98, Legorreta Arquitectos with The Steinberg Group). ~6-acre compound of 3-4 storey stucco blocks around five courtyards (one planted with 36 palms; fountain pool with waterfall). Each block a different saturated colour: terracotta-orange #c96a3f, magenta-pink #c2457a, ochre-yellow #e0a53a, violet #6c4f8f, with cobalt-blue #2f5d9a courtyard walls. LiDAR shows ~26 deg pitched roofs (model red-tile hips), small deep square windows, tall blank wall planes, slotted towers.",
   "confidence": "medium",
   "sources": [
+   "https://www.legorreta.mx/en/proyecto-centro-residencial-schwab-en-stanford",
    "https://www.legorreta.mx/en/proyecto-centro-residencial-schwab-en-stanford",
    "https://architizer.com/projects/schwab-residential-center-stanford-university",
    "https://www.gsb.stanford.edu/newsroom/school-news/new-highland-hall-offers-integrated-living-learning-environment-all-first-year",
@@ -235,17 +235,20 @@
   "floors": 4,
   "roof": {
    "shape": "hip",
-   "color": "#b4573a",
+   "color": "#ad5236",
    "pitch_deg": 26,
    "overhang_m": 0.8,
    "ridge_axis": "long"
   },
   "walls": {
-   "color": "#c2457a",
-   "color_top": "#c2457a",
-   "material": "stucco"
+   "color": "#d2a380",
+   "color_top": "#d2a380",
+   "material": "stone"
   },
-  "base": null,
+  "base": {
+   "height_m": 0.9,
+   "color": "#b88a6b"
+  },
   "cornice": null,
   "windows": {
    "type": "punched",
@@ -253,25 +256,25 @@
    "height_m": 1.4,
    "spacing_m": 3.6,
    "sill_m": 1.0,
-   "color": "#2f3946",
-   "frame": "#c2457a",
+   "color": "#2f3640",
+   "frame": "#6b4a36",
    "ground_floor": "same"
   },
   "arcade": null,
   "accents": [
-   "Mexican-modernist saturated stucco blocks",
-   "deep square punched windows",
-   "colour changes block-to-block: terracotta, magenta-pink, ochre-yellow, violet",
-   "courtyards with palms and fountain pools",
-   "tall slotted wall planes / pergolas",
-   "pitched roofs ~26 deg per LiDAR (red tile assumed) over colour-blocked walls"
+   "rose-tan cantera stone walls (Mexican volcanic stone)",
+   "red clay tile hips with deep eaves",
+   "deep-set punched windows, dark wood frames",
+   "one violet stair-tower box and a green glass stair screen on the courtyard",
+   "courtyards with palms"
   ],
   "landmark": true,
-  "landmark_notes": "Opened 2016 as Highland Hall (renamed 2018 for Prof. Jack McDonald); same firms as Schwab and designed to match: multi-coloured courtyards, Mexican-modernist stucco. Assign block colours magenta/ochre/terracotta.",
+  "landmark_notes": "Opened 2016 as Highland Hall (Legorreta + Steinberg Hart), renamed Jack McDonald Hall. Outside: rose-tan cantera stone, red tile hips; colour only in courtyards (violet tower box, green stair screen). Recoloured by colors agent from architect photos (was magenta).",
   "confidence": "medium",
   "sources": [
-   "https://gsb.stanford.edu/experience/news-history/history/jack-mcdonald",
-   "https://www.gsb.stanford.edu/newsroom/school-news/new-highland-hall-offers-integrated-living-learning-environment-all-first-year",
+   "https://www.legorreta.mx/en/proyecto-residencias-highland-hall-de-la-escuela-de-graduados-de-negocios-de-la-universidad-de-stanford",
+   "https://www.steinberghart.com/design/projects/stanford-university-jack-mcdonald-hall/",
+   "https://poetsandquants.com/2016/08/26/stanfords-new-mba-dorm-posh-ever/",
    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR via data/lidar/buildings.json (h_eave/h_median/h_max, roof form)"
   ],
   "lidar": {
@@ -6154,15 +6157,15 @@
   "floors": 3,
   "roof": {
    "shape": "gable",
-   "color": "#5d5a55",
+   "color": "#7f7c78",
    "pitch_deg": 40,
    "overhang_m": 0.6,
    "ridge_axis": "long"
   },
   "walls": {
-   "color": "#6f5641",
-   "color_top": "#6f5641",
-   "material": "wood"
+   "color": "#e4d7b5",
+   "color_top": "#e4d7b5",
+   "material": "stucco"
   },
   "base": {
    "height_m": 0.8,
@@ -6176,7 +6179,7 @@
    "spacing_m": 2.8,
    "sill_m": 0.8,
    "color": "#3f4b5c",
-   "frame": "#efe8da",
+   "frame": "#f5f2ea",
    "ground_floor": "same"
   },
   "arcade": null,
@@ -6187,9 +6190,10 @@
    "front porch"
   ],
   "landmark": false,
-  "landmark_notes": "",
+  "landmark_notes": "Columbae: cream stucco Colonial Revival, grey shingle roof with dormers, white two-storey columned porch (colors agent, from ResEd photo).",
   "confidence": "low",
   "sources": [
+   "https://resed.stanford.edu/houses/row-houses/columbae",
    "https://resed.stanford.edu/houses/row-houses",
    "https://www.openstreetmap.org/",
    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR via data/lidar/buildings.json (h_eave/h_median/h_max, roof form)"
@@ -6202,6 +6206,12 @@
    "pitch_deg": 40.4,
    "ridge_deg": 65.2,
    "cover": 0.79
+  },
+  "row": {
+   "kind": "colonial",
+   "wall": "#e4d7b5",
+   "roof": "#7f7c78",
+   "trim": "#f5f2ea"
   }
  },
  {
@@ -6265,15 +6275,15 @@
   "floors": 3,
   "roof": {
    "shape": "hip",
-   "color": "#b4573a",
+   "color": "#4f4640",
    "pitch_deg": 26,
    "overhang_m": 0.6,
    "ridge_axis": "long"
   },
   "walls": {
-   "color": "#ece2cc",
-   "color_top": "#ece2cc",
-   "material": "stucco"
+   "color": "#96573b",
+   "color_top": "#96573b",
+   "material": "wood"
   },
   "base": null,
   "cornice": null,
@@ -6284,7 +6294,7 @@
    "spacing_m": 3.0,
    "sill_m": 0.9,
    "color": "#3f4b5c",
-   "frame": "#efe8da",
+   "frame": "#3d3a36",
    "ground_floor": "same"
   },
   "arcade": null,
@@ -6295,9 +6305,10 @@
    "arched entry"
   ],
   "landmark": false,
-  "landmark_notes": "",
+  "landmark_notes": "Xanadu: cedar shingle siding (red-brown), dark roof, bronze window frames (colors agent, from ResEd photo).",
   "confidence": "low",
   "sources": [
+   "https://resed.stanford.edu/houses/row-houses/xanadu",
    "https://resed.stanford.edu/houses/row-houses",
    "https://www.openstreetmap.org/",
    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR via data/lidar/buildings.json (h_eave/h_median/h_max, roof form)"
@@ -6310,6 +6321,12 @@
    "pitch_deg": null,
    "ridge_deg": null,
    "cover": 0.67
+  },
+  "row": {
+   "kind": "modern",
+   "wall": "#96573b",
+   "roof": "#4f4640",
+   "trim": "#3d3a36"
   }
  },
  {
@@ -6707,14 +6724,14 @@
   "floors": 3,
   "roof": {
    "shape": "hip",
-   "color": "#b4573a",
+   "color": "#5b5c60",
    "pitch_deg": 25,
    "overhang_m": 0.6,
    "ridge_axis": "long"
   },
   "walls": {
-   "color": "#eee5d3",
-   "color_top": "#eee5d3",
+   "color": "#efe7d6",
+   "color_top": "#efe7d6",
    "material": "stucco"
   },
   "base": null,
@@ -6726,7 +6743,7 @@
    "spacing_m": 3.0,
    "sill_m": 0.9,
    "color": "#3f4b5c",
-   "frame": "#efe8da",
+   "frame": "#fbf8f0",
    "ground_floor": "same"
   },
   "arcade": null,
@@ -6737,9 +6754,10 @@
    "arched entry"
   ],
   "landmark": false,
-  "landmark_notes": "",
+  "landmark_notes": "Storey: off-white stucco, dark grey roof, dormers (colors agent, from ResEd photo).",
   "confidence": "low",
   "sources": [
+   "https://resed.stanford.edu/houses/row-houses/storey",
    "https://resed.stanford.edu/houses/row-houses",
    "https://www.openstreetmap.org/",
    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR via data/lidar/buildings.json (h_eave/h_median/h_max, roof form)"
@@ -6752,6 +6770,12 @@
    "pitch_deg": 25.4,
    "ridge_deg": 80.1,
    "cover": 2.59
+  },
+  "row": {
+   "kind": "colonial",
+   "wall": "#efe7d6",
+   "roof": "#5b5c60",
+   "trim": "#fbf8f0"
   }
  },
  {
@@ -6864,14 +6888,14 @@
   "floors": 3,
   "roof": {
    "shape": "gable",
-   "color": "#5f5e5c",
+   "color": "#574a43",
    "pitch_deg": 38,
    "overhang_m": 0.4,
    "ridge_axis": "long"
   },
   "walls": {
-   "color": "#efe9dd",
-   "color_top": "#efe9dd",
+   "color": "#ebe4d3",
+   "color_top": "#ebe4d3",
    "material": "stucco"
   },
   "base": {
@@ -6886,7 +6910,7 @@
    "spacing_m": 2.8,
    "sill_m": 0.8,
    "color": "#3f4b5c",
-   "frame": "#4b3a2c",
+   "frame": "#ffffff",
    "ground_floor": "same"
   },
   "arcade": null,
@@ -6897,9 +6921,10 @@
    "white/cream walls"
   ],
   "landmark": false,
-  "landmark_notes": "",
+  "landmark_notes": "Sigma Chi (550 Lasuen): off-white stucco, navy shutters, dark brown shingle hip with dormers (colors agent, from ResEd photo).",
   "confidence": "low",
   "sources": [
+   "https://resed.stanford.edu/houses/row-houses/sigma-chi",
    "https://resed.stanford.edu/houses/row-houses",
    "https://www.openstreetmap.org/",
    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR via data/lidar/buildings.json (h_eave/h_median/h_max, roof form)"
@@ -6912,6 +6937,13 @@
    "pitch_deg": 38.1,
    "ridge_deg": 165.2,
    "cover": 0.87
+  },
+  "row": {
+   "kind": "colonial",
+   "wall": "#ebe4d3",
+   "roof": "#574a43",
+   "trim": "#ffffff",
+   "door": "#2f4f8a"
   }
  },
  {
@@ -7088,15 +7120,15 @@
   "floors": 3,
   "roof": {
    "shape": "gable",
-   "color": "#5d5a55",
+   "color": "#6c6d6f",
    "pitch_deg": 24,
    "overhang_m": 0.6,
    "ridge_axis": "long"
   },
   "walls": {
-   "color": "#725a45",
-   "color_top": "#725a45",
-   "material": "wood"
+   "color": "#d8d1a8",
+   "color_top": "#d8d1a8",
+   "material": "stucco"
   },
   "base": {
    "height_m": 0.8,
@@ -7110,7 +7142,7 @@
    "spacing_m": 2.8,
    "sill_m": 0.8,
    "color": "#3f4b5c",
-   "frame": "#efe8da",
+   "frame": "#f6f3ea",
    "ground_floor": "same"
   },
   "arcade": null,
@@ -7121,9 +7153,10 @@
    "front porch"
   ],
   "landmark": false,
-  "landmark_notes": "",
+  "landmark_notes": "Sigma Nu: pale khaki stucco, white columned curved portico, grey roof (colors agent, from ResEd photo).",
   "confidence": "low",
   "sources": [
+   "https://resed.stanford.edu/houses/row-houses/sigma-nu",
    "https://resed.stanford.edu/houses/row-houses",
    "https://www.openstreetmap.org/",
    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR via data/lidar/buildings.json (h_eave/h_median/h_max, roof form)"
@@ -7136,6 +7169,12 @@
    "pitch_deg": 23.5,
    "ridge_deg": 155.0,
    "cover": 0.79
+  },
+  "row": {
+   "kind": "colonial",
+   "wall": "#d8d1a8",
+   "roof": "#6c6d6f",
+   "trim": "#f6f3ea"
   }
  },
  {
@@ -7145,14 +7184,14 @@
   "floors": 3,
   "roof": {
    "shape": "gable",
-   "color": "#5f5e5c",
+   "color": "#76797b",
    "pitch_deg": 39,
    "overhang_m": 0.4,
    "ridge_axis": "long"
   },
   "walls": {
-   "color": "#efe9dd",
-   "color_top": "#efe9dd",
+   "color": "#b6c9c3",
+   "color_top": "#b6c9c3",
    "material": "stucco"
   },
   "base": {
@@ -7167,7 +7206,7 @@
    "spacing_m": 2.8,
    "sill_m": 0.8,
    "color": "#3f4b5c",
-   "frame": "#4b3a2c",
+   "frame": "#f3f1ea",
    "ground_floor": "same"
   },
   "arcade": null,
@@ -7178,9 +7217,10 @@
    "white/cream walls"
   ],
   "landmark": false,
-  "landmark_notes": "",
+  "landmark_notes": "Mars: pale sage-blue stucco, white quoins and pediment, grey shingle hip with dormers (colors agent, from ResEd photo).",
   "confidence": "low",
   "sources": [
+   "https://resed.stanford.edu/houses/row-houses/mars",
    "https://resed.stanford.edu/houses/row-houses",
    "https://www.openstreetmap.org/",
    "USGS 3DEP CA_SantaClaraCounty_2020 LiDAR via data/lidar/buildings.json (h_eave/h_median/h_max, roof form)"
@@ -7193,6 +7233,13 @@
    "pitch_deg": 38.7,
    "ridge_deg": 156.4,
    "cover": 0.85
+  },
+  "row": {
+   "kind": "colonial",
+   "wall": "#b6c9c3",
+   "roof": "#76797b",
+   "trim": "#f3f1ea",
+   "door": "#f3f1ea"
   }
  },
  {
@@ -7314,15 +7361,15 @@
   "floors": 2,
   "roof": {
    "shape": "gable",
-   "color": "#5d5a55",
+   "color": "#6f6b66",
    "pitch_deg": 38,
    "overhang_m": 0.6,
    "ridge_axis": "long"
   },
   "walls": {
-   "color": "#6b513c",
-   "color_top": "#6b513c",
-   "material": "wood"
+   "color": "#e3cf8d",
+   "color_top": "#e3cf8d",
+   "material": "stucco"
   },
   "base": {
    "height_m": 0.8,
@@ -7336,7 +7383,7 @@
    "spacing_m": 2.8,
    "sill_m": 0.8,
    "color": "#3f4b5c",
-   "frame": "#efe8da",
+   "frame": "#f4efe2",
    "ground_floor": "same"
   },
   "arcade": null,
@@ -7348,9 +7395,10 @@
    "front porch"
   ],
   "landmark": false,
-  "landmark_notes": "",
+  "landmark_notes": "Muwekma-tah-ruk: butter-yellow stucco, front gable with white trim and oculus, iron balcony (colors agent, from ResEd photo).",
   "confidence": "low",
   "sources": [
+   "https://resed.stanford.edu/houses/row-houses/muwekma-tah-ruk",
    "https://resed.stanford.edu/houses/row-houses",
    "https://www.openstreetmap.org/"
   ],
@@ -7363,6 +7411,12 @@
    "ridge_deg": 154.6,
    "cover": 9.32,
    "note": "cover out of range - LiDAR heights not applied"
+  },
+  "row": {
+   "kind": "colonial",
+   "wall": "#e3cf8d",
+   "roof": "#6f6b66",
+   "trim": "#f4efe2"
   }
  },
  {
@@ -8562,5 +8616,104 @@
    "ridge_deg": null,
    "cover": 0.88
   }
+ },
+ {
+  "id": "w561917009",
+  "name": "Jack McDonald Hall (Highland Hall) east wing",
+  "height_m": 13.0,
+  "floors": 4,
+  "roof": {
+   "shape": "hip",
+   "color": "#ad5236",
+   "pitch_deg": 26,
+   "overhang_m": 0.8,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#d2a380",
+   "color_top": "#d2a380",
+   "material": "stone"
+  },
+  "base": {
+   "height_m": 0.9,
+   "color": "#b88a6b"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.0,
+   "height_m": 1.4,
+   "spacing_m": 3.6,
+   "sill_m": 1.0,
+   "color": "#2f3640",
+   "frame": "#6b4a36",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "rose-tan cantera stone walls (Mexican volcanic stone)",
+   "red clay tile hips with deep eaves",
+   "deep-set punched windows, dark wood frames",
+   "one violet stair-tower box and a green glass stair screen on the courtyard",
+   "courtyards with palms"
+  ],
+  "landmark": true,
+  "landmark_notes": "Opened 2016 as Highland Hall (Legorreta + Steinberg Hart), renamed Jack McDonald Hall. Outside: rose-tan cantera stone, red tile hips; colour only in courtyards (violet tower box, green stair screen). Recoloured by colors agent from architect photos (was magenta).",
+  "confidence": "medium",
+  "sources": [
+   "https://www.legorreta.mx/en/proyecto-residencias-highland-hall-de-la-escuela-de-graduados-de-negocios-de-la-universidad-de-stanford",
+   "https://www.steinberghart.com/design/projects/stanford-university-jack-mcdonald-hall/",
+   "https://poetsandquants.com/2016/08/26/stanfords-new-mba-dorm-posh-ever/"
+  ]
+ },
+ {
+  "id": "w1302742384",
+  "name": "GSB residence wing (Schwab / Highland Hall, west)",
+  "height_m": 13.0,
+  "floors": 4,
+  "roof": {
+   "shape": "hip",
+   "color": "#ad5236",
+   "pitch_deg": 26,
+   "overhang_m": 0.8,
+   "ridge_axis": "long"
+  },
+  "walls": {
+   "color": "#cfa983",
+   "color_top": "#cfa983",
+   "material": "stucco"
+  },
+  "base": {
+   "height_m": 0.9,
+   "color": "#b8946c"
+  },
+  "cornice": null,
+  "windows": {
+   "type": "punched",
+   "width_m": 1.0,
+   "height_m": 1.4,
+   "spacing_m": 3.6,
+   "sill_m": 1.0,
+   "color": "#2f3640",
+   "frame": "#6b4a36",
+   "ground_floor": "same"
+  },
+  "arcade": null,
+  "accents": [
+   "rose-tan cantera stone walls (Mexican volcanic stone)",
+   "red clay tile hips with deep eaves",
+   "deep-set punched windows, dark wood frames",
+   "one violet stair-tower box and a green glass stair screen on the courtyard",
+   "courtyards with palms"
+  ],
+  "landmark": true,
+  "landmark_notes": "Opened 2016 as Highland Hall (Legorreta + Steinberg Hart), renamed Jack McDonald Hall. Outside: rose-tan cantera stone, red tile hips; colour only in courtyards (violet tower box, green stair screen). Recoloured by colors agent from architect photos (was magenta).",
+  "confidence": "medium",
+  "sources": [
+   "https://www.legorreta.mx/en/proyecto-centro-residencial-schwab-en-stanford",
+   "https://www.legorreta.mx/en/proyecto-residencias-highland-hall-de-la-escuela-de-graduados-de-negocios-de-la-universidad-de-stanford",
+   "https://www.steinberghart.com/design/projects/stanford-university-jack-mcdonald-hall/",
+   "https://poetsandquants.com/2016/08/26/stanfords-new-mba-dorm-posh-ever/"
+  ]
  }
 ]

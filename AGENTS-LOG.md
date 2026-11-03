@@ -684,3 +684,130 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   - The 3D Tiles alignment is still unchecked. The user needs to press G on a local server and enter a key.
   - (`kit.js` `sweep()`'s misplaced `py` lines, which froze the game on any airborne step, are fixed on main by
     2f7cd9c.)
+
+## sky 2026-10-31: sky tweak sliders
+- `sky.js`: `TWEAK_ROWS` + `tweakPalette()` apply art-direction offsets after the keyframes (sky bright/sat/hue, horizon,
+  sunset band, sun glow/halo/warmth/brightness, shade, cloud cover/brightness, haze, stars), so they hold at every hour.
+  `skyPanel(day)` builds the slider panel (value readouts, double-click a row to reset it, Reset, Copy = non-default JSON
+  to clipboard). Values persist in localStorage `triton.sky`; `triton.tod.tweak` / `triton.tod.retweak()` from the console.
+- `kit.js`: "Sky" button in the pause panel toggles the panel (right side); it hides on pointer lock. `hud.css`: `.tune.sky`.
+- Cost: CPU only on slider input (no shader change). Spawn bench at 1276x800 dpr2: 187-189 calls before and after, GL error 0.
+- Gaps: tweaks are global, not per-hour; bake a good set into the KEYS in sky.js once chosen.
+
+## main (curbs + turf edges) 2026-10-31: 3D curbs, gutter pans, crisp lawn edges
+- **What:** central-campus car roads and car parks now have real curbs, and lawns meet hard surfaces at a clean edge
+  instead of the ragged dirt verge. Out in the foothills (Junipero Serra, farm roads) roads keep the dusty shoulder.
+- **Where (stanford.js):**
+  - `// ---- curbs` after `LOTS`: `r.curb` / `lot.curb` flag every car road and lot within `CORE_R[1]` of `CORE`.
+  - `curbLayer()` traces the outline of the union of curbed carriageways and lots with marching squares (0.2 m raster)
+    in 48 m tiles within 150 m of the player. It chains and simplifies the outline (DP, 4 cm) and extrudes a curb:
+    13 cm face, 15 cm top, a back slope into the turf. Corners, medians and driveway returns follow the paint.
+  - The curb breaks where a footpath, crosswalk, mall or uncurbed road crosses it (the curb ramp) via `CROSSERS`.
+    Mapped sidewalks running alongside don't break it.
+  - All tiles go into one merged mesh: 1 draw call, one shared `styleMat`. `stanford.curbs.update(pos, all)` is the handle.
+  - Paint: curbed roads get a 0.35 m concrete gutter pan inside the kerb line and no `SHOULDER`. Concrete walks and
+    malls lose the 2 m `PATH_VERGE` for a thin soil line (`EDGE_LINE`); gravel paths keep the worn verge.
+  - Grass mask: curbed roads go hard black to just behind the curb (no grey ramp). Concrete walks, malls and steps
+    get a 0.35 m ramp instead of 1.1 m. `strokeRoads(pick(cls, road), …, extra|fn(road))`.
+- **Bench** (spawn, High, 1276x900 @ dpr 2, pane hidden, so absolute ms are high):
+  - Before: 18.3–19.2 ms, 184 calls, 1.87 Mtris.
+  - After: 17.7–19.8 ms, 185 calls, 1.87 Mtris (+~3k tris of curb).
+  - GL error 0. No new console errors.
+  - Curb tiles cost about 180 ms in all at load. While moving, a frame that enters a new tile spends 2–6 ms.
+- **Snapshots:** `.snaps/roads-s-*.png` (before), `.snaps/roads-a-{escondido,lomita,galvez,palm,jsb}.png`,
+  `.snaps/roads-t-lot.png`, `.snaps/roads-{before,after}-spawn.png`.
+- **Known gaps:**
+  - Curbs are visual only: the player walks through them (13 cm).
+  - No curb geometry past 150 m; the paint carries the edge there.
+  - "Core" is a radius, not a per-road survey. A few curbed roads at the fringe stay uncurbed, and a few rural
+    service lanes inside it get curbs.
+  - No new sidewalks synthesised: OSM maps the campus sidewalks well. Untagged roads with no mapped path
+    (Campus Drive's inner side, faculty streets) mostly have none in reality either.
+
+## main (fountains) 2026-10-31: every fountain in one preset file + fountainlab.html
+- `fountains.js`: parametric fountain builder (basin with lip/stretch, tiers, spout, hub, centre jet + crown, ring/line
+  jets, plaza, seat walls, the Claw's blades). `fountain-presets.js`: 15 fountains. 4 on (Green Library forecourt,
+  Old Union, the Claw, MemAud plaza, matching the old hand code) + 11 OSM amenity=fountain sites, off until tuned.
+- `landmarks-campus.js`: the four inline fountains are replaced by `fountains()`, which builds every `on` preset into
+  the shared chunks (no new draw calls or materials). Basins now sit on the highest ground under them, with walls down
+  to the lowest, so slopes no longer cover the water (Old Union, the Claw). Green's basin and all tier bowls were
+  capped and hid their water; they're open now.
+- `fountainlab.html`: all 15 fountains on a ring, with sliders + colours, and Save to game (`POST /__fountains`). `lab.js`
+  `loadPresets`/`fileButtons` take a store, and `serve.py` has `save_presets`. **The running 5173 server needs a restart
+  before it can save fountains** (tested on its own server at 5244).
+- Numbers: fountain hand geometry is 2,428 tris (unchanged). Spawn bench (High) is 9.7 ms / 184 calls, then 11.7 ms / 187
+  calls on a reload; the variance is noise, since fountains add no draws. No console errors (only the favicon 404). GL error 0.
+- Gaps: the jets are static cones (no animated spray). The OSM-only fountains use a generic basin; tune them from photos before switching them on.
+
+## burghers 2026-10-31 17:50: Burghers of Calais moved to the correct (east) side + new low-poly figures
+- Where: landmarks-quad.js, Burghers block only (search "Burghers"). No new files.
+- Placement was mirrored (west of the axis walk). Real spot: Memorial Court EAST of the axis walk (left as you walk in from
+  the Oval), ~16 m in front of the main gate. Sources: OSM node 5648594207 (quad frame E 10.7, N 62), Esri World Imagery
+  z20 (six separate figures on individual bases on a ~6.3 x 9 m cobbled rectangle at 45 deg; offset-corrected by the axis
+  walk to centre E 8.6, N 60.8), Commons photos "Stanford University, Burghers of Calais, May 28, 2023 - 71.jpg" and
+  "BURGHERS OF CALAIS STATUES AT STANFORD UNIVERSITY.jpg". Stanford spreads the six figures out (not a compact group).
+- Figures: hand-modelled low-poly (lathe robe with drapery jitter + forward bow, neck, head, 2-segment arms, hands,
+  feet, striding shin, Jean d'Aire's key, low hexagonal bronze base), six distinct poses (Eustache bowed, Jean d'Aire
+  with key, Pierre hand to face, Jacques gesturing, Andrieu clutching his head, Jean de Fiennes arms open).
+  1908 tris total (~320 a figure incl. base), MAT.bronze (1 draw call) + MAT.cobble grey setts (1 draw call, 2 tris). Collision 0.5 m/figure.
+- Downloaded model: none used. The only permissively licensed full-group scan found is Sketchfab
+  "The_Burghers_of_Calais 群像練習" by jungyi470 (CC BY 4.0, 1.35M faces,
+  https://sketchfab.com/3d-models/a81807cc850d449b9722d96545298480) but its download needs a Sketchfab login.
+  Others: mauricesvay "Les Bourgeois de Calais by Rodin" (CC BY-NC), MyMiniFactory Scan The World (login), Thingiverse
+  thing:292981 single figure (CC BY-NC); Commons only has a CC0 head.
+- Numbers (GPU shared with ~7 other agent tabs, ms unreliable): before 10 ms / 184 calls / 1.86 Mtris; after
+  188 calls / 1.94 Mtris (other agents' changes landed too). A/B toggling only my meshes: +2 calls, +0.01 Mtris.
+- Gaps: figures are generic hand-modelled, not scan-derived; figure headings are approximate (aerial shadows only).
+
+## quadfix 2026-10-31: Oval-front steps, arcade continuous through the gates, lanterns, arcade tiles, darker court
+- **Steps / terrace** (`landmarks-quad.js`, block after the balustrade): stone platform at Quad floor level from the front
+  arcade (N 125.7) to a retaining wall at N 130.6 (coping, end walls, collision). Flights of 0.17 m risers / 0.42 m
+  treads with sloped cheek walls in the balustrade gaps: main flight E -28..28 before Memorial Court, side flights E ±59
+  and ±107. `stanford.js` (right after the building-pad loop): `gradePad` levels the Oval-side apron (N 130.6..139) to the
+  Oval's height so the flights land on flat ground. Step tops are walkable (walk overlay: terrace 0.28, steps descend to
+  apron -1.22).
+- **Arcade continuous**: `mainGate()` walls between the three gate arches are now pierced by arched passages on the north
+  walkway line (N 37.65..40.55), and `gatehouse()` side walls get a passage on the E/W walkway line (E ±90.95), with
+  split collision. You can walk all the way round the court.
+- **Arcade beauty** (`arcade()`, `columnGeo`, new `LANTERN`): wrought-iron lantern in every bay (new `MAT.lamp`, night
+  glow); boarded timber ceiling with beams every bay and two joists between (new `MAT.wood`, replaces near-black
+  'dark'); sandstone back wall with alternating arched doors/windows; columns with base torus, necking ring, deeper
+  carved capital and abacus; capitals widened (INNER 0.98, FRONT 1.02, BIG 1.14).
+- **Ground** (`stanford.js` paintGroundInto court block + `quadPatterns`): arcade walks painted as 0.6 m diagonal
+  pale/rose tiles (4.3 m band around the court, local paint only; flat average in the global map); court in darker
+  grey-brown pavers (`QUAD_PAVE #8c8074` + subtle 16 px noise pattern), bands `#b3a58f`.
+- **Numbers**: draw calls 206 -> 210 (+wood, +lamp), tris 2.59 -> 2.66 M. Bench at the court view (7.2,-15.5): before
+  21.8 ms at 1228x921 (pane hidden), after 13.9-14.2 ms at 2048x1536; not like-for-like sizes, but no regression seen.
+  GL error 0, no new console errors (two pre-existing 404s for data/styles/core-archetypes.json).
+- **Snaps**: `.snaps/quadfix-before-{steps,arcade,paving}.png`, `.snaps/quadfix-a1-{steps,arcade,paving}.png`,
+  `.snaps/quadfix-a2-{steps-oblique,gate,paving}.png`.
+- **Gaps**: the arcade does not pass in front of the church facade (you cross the court there; turrets block the walk);
+  no transverse arches across the walk (seen in some photos); lanterns not checked at night; the tile paint is
+  B-spline-softened up close.
+
+## bikes 2026-10-31: bike racks off roads, Braun passage
+- Root cause: procedural rack pads (stanford.js `RACK_PADS`) were put 5 m out from the midpoint of each academic building's longest wall with only a tree check, so they could land on a service road (Bing Wing / Traitel, ~210,11) or a mall (Lasuen Mall at Braun, ~64,385). OSM `amenity=bicycle_parking` hoops had no road check either.
+- stanford.js: new `WAY_GRID` (every mapped way in a 10 m hash, half-width + clearance), `inBuilding`, `rackRowClear`. Pads now need the full 12x3 m footprint off every way (car road, mall, footway, path, steps), outside buildings and clear of trunks; the midpoint is tried first, then slid along the wall in 3 m steps (-,+), then the next 3 longest walls; no clear spot = no rack. Mapped hoops whose line (plus 1 m of bikes) reaches a car road or mall get pushed off it to the kerbside (streetProps). 211 rack rows.
+- landmarks-campus.js `braun()` (+ 'r12460152' in `replaces`): footprint cut either side of the courtyard that Lasuen Mall crosses; upper floor bridges both passages on a soffit (y 4.2 m), White Plaza side has a taller flat entry block with one big glazed arch and two round columns (ref: Commons StanfordBraunMusicCenter.jpg). Same research style + LiDAR height as the generic extrusion; baked roof kept. 216 hand tris, no new draw calls/materials.
+- bench (hidden shared pane, noisy): before 17.9 ms / 184 calls / 1.86 Mtri; after 18.1-19.6 ms / 188 calls / 1.94 Mtri (call/tri delta includes other agents' concurrent landmark additions). GL error 0.
+- Gaps: the Braun rack went east of the passage (west side is blocked by a LiDAR tree and Dinkelspiel); the entry block's big glazed arch does not render (arched win type on a 10.8 m block wall and a face() overlay both came out blank), so the block front is plain stucco; no BRAUN MUSIC CENTER lettering. Spot 8 (Meyer Green, "are bike racks"): no rack is on a road there; the visible Cubberley rack is on its lawn apron, left as is.
+
+## colors 2026-10-31: real colours at the GSB residences and the Lasuen Row; no trees indoors
+- **Spot 6 (GSB, 600, 7 looking S):** Jack McDonald Hall (w561917008, ex-Highland Hall, Legorreta 2016) was magenta and its
+  east wing (w561917009) violet, the west wing (w1302742384) ochre (archetype `gsb_legorreta`, flat roofs). Real outside:
+  rose-tan cantera stone, red tile hips, dark wood window frames; the saturated colours are only inside the courtyards.
+  Now `#d2a380`/`#cfa983` walls, `#ad5236` tile, `#6b4a36` frames (explicit entries in `south_east.json` override the
+  archetype). Schwab (r17859516) outside → buff `#d4b48a`, tile `#a5523a`. Sources: legorreta.mx project photos (both
+  projects), steinberghart.com, poetsandquants.com.
+- **Spot 11 (Lasuen Mall, 95, 489 looking NE):** the Row houses are drawn by `rowHouse()` in landmarks-campus.js from a
+  seeded palette, so colours were random. Now a `"row": {kind, wall, roof, trim, door?}` object on a research entry wins
+  over the seed (3 small edits in `rowHouse`). Filled from each house's resed.stanford.edu photo: Columbae cream
+  `#e4d7b5`/grey shingle; Muwekma-tah-ruk butter yellow `#e3cf8d`; Mars sage-blue `#b6c9c3`; Storey off-white;
+  Sigma Chi off-white + navy door, dark brown roof; Sigma Nu pale khaki `#d8d1a8`; Xanadu cedar shingle `#96573b` (modern).
+- **Spot 16 (Encina Commons):** a LiDAR tree stood inside the footprint. `stanford.js`: `INDOOR(x, z)` (20 m hash of
+  footprint boxes, outer ring minus courtyard holes) filters LiDAR (`SCAN_TREES`) and OSM trees before pinning/thinning.
+  235 of 32,748 scanned trees drop (2 at Encina Commons).
+- Re-packed (`tools/pack_data.py`). Spawn bench after (pane hidden): 14.2–14.9 ms, 188 calls, 1.94 Mtris, GL 0; changes add
+  no geometry or calls. Snaps: `.snaps/colors-{6,11,16}-{before,after}.png`, `colors-11-aerial{,-after}.png`.
+- Gaps: Owen/Drell House (O'Conner Ln) and the rest of the Row keep seeded colours (no photos checked); Highland Hall's
+  violet stair tower / green stair screen not modelled; Columbae's two-storey columned porch is drawn as the generic porch.

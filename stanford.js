@@ -139,6 +139,48 @@ for (const b of [...B].sort((p, q) => Math.abs(signedArea(q.rings[0])) - Math.ab
   b.g = L ? L.ground - GI.origin_ground : r.reduce((a, [x, z]) => a + heightAt(x, z), 0) / r.length;
   gradePad(GI, r, b.g, RAMP);
 }
+{ // Main Quad front (landmarks-quad.js): the terrace ends in a retaining wall at quad-frame N 130.6; below it the
+  // Oval-side apron is graded level with the Oval so the front steps land on it instead of a 6 m ramp off the pad.
+  const q = (E, N) => [-5.55 + 0.9664 * E + 0.2571 * N, -9.5 + 0.2571 * E - 0.9664 * N], o = q(0, 146);
+  gradePad(GI, [q(-146, 130.6), q(146, 130.6), q(146, 139), q(-146, 139)], heightAt(o[0], o[1]), 3);
+}
+// Science & Engineering Quad levels (landmarks-campus.js engQuadGround draws the stone on top): the Huang sunken
+// court east of the rotunda (floor -2, six planted terraces and a stair up to the east lawn) and the service-road
+// cut + loading dock south of Huang that the footbridge crosses. Levels are given in the SEQ frame (origin
+// (-360,-170), 14.6 deg, u along Huang, v south). Each grid node takes the lowest level within 5.7 m (one drawn
+// 4 m lattice triangle), so the drawn ground never rises through the slabs, steps and walls laid over it.
+const SEQ_FRAME = (u, v) => [-360 + u * 0.96771 - v * 0.25207, -170 + u * 0.25207 + v * 0.96771];
+const SEQ_SUNK = [
+  { r: [15, 88, 57, 112.5], L: (u, v) => { // Huang court
+    const FL = -2, TE = 2.65;
+    if (u >= 76) return TE;
+    if (v < 69 || (u < 34 && v < 71.4)) return 3.4 - 0.02 * (u - 40);
+    if (v > 101 || (u < 34 && v > 97.9) || u < 30) return 2.15;
+    if (u < 54) return FL;
+    if (v < 72.5) return FL + Math.min(26, Math.floor((u - 54) / (22 / 26)) + 1) * (TE - FL) / 26; // stair
+    return FL + (Math.min(5, Math.floor((u - 54) / (22 / 6))) + 1) * (TE - FL) / 6; // terraces
+  } },
+  { r: [60, 97, 126, 180], L: (u, v) => { // road cut and dock under the bridge
+    if (v < 139.5) return 3.55;
+    if (u < 72 && v < 155) return 0.15 - (u - 60) * 0.0875;
+    if (u >= 72 && v < 167) return -0.9;
+    return 4.5;
+  } },
+];
+for (const { r: [u0, u1, v0, v1], L } of SEQ_SUNK) {
+  const cs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p)), [x0, z0, x1, z1] = bbox(cs), R = 5.7, out = [];
+  cells(GI, x0, z0, x1, z1, (x, z, k) => {
+    const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771;
+    if (u < u0 || u > u1 || v < v0 || v > v1) return;
+    let m = Infinity;
+    for (let a = -R; a <= R; a += 0.5) for (let b = -R; b <= R; b += 0.5) {
+      const p = u + a, q = v + b; if (a * a + b * b > R * R || p < u0 || p > u1 || q < v0 || q > v1) continue;
+      m = Math.min(m, L(p, q));
+    }
+    out.push([k, m - 0.02]);
+  });
+  for (const [k, h] of out) GI.F[k] = h;
+}
 
 const tex = G => { const t = new THREE.DataTexture(G.F, G.nx, G.nz, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return t; };
 const heightField = {
@@ -167,11 +209,27 @@ const SURF = ['#cdc6b8', '#55555a', '#c8a678', '#6a6966', '#c9c2b4']; // concret
 // Road/path borders, after Fortnite's: a dusty shoulder strip under the road, then a soft ramp in the grass mask
 // (grey band) that a shared noise threshold breaks into ragged grass/dirt patches, the same for the painted turf
 // (groundMat) and the blades (maskField), so the grass thins out into the shoulder instead of stopping at a line.
-const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)';
+const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)', EDGE_LINE = 'rgba(110,92,64,0.45)';
 const TURF_EDGE = /* glsl */`float turfEdge(vec2 p, float m){ // m: mask presence (0..1, soft ramp beside roads)
   float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
   return smoothstep(0.32, 0.68, m + (n - 0.5) * 0.5); }`; // (0.5: a wavy turf line, not grass islands out in the dirt)
-const CURB = '#d6d0c3', QUAD_PAVE = '#d8c39d', QUAD_BAND = '#e6d6b6', SAND_CURB = '#c9ad84';
+const CURB = '#d6d0c3', QUAD_PAVE = '#8c8074', QUAD_BAND = '#b3a58f', SAND_CURB = '#c9ad84';
+// Inner Quad surfaces (photos, e.g. Commons "Stanford University Quad Memorial Church.JPG"): the court is laid in
+// grey-brown brick pavers; the arcade walks in big square tiles set on the diagonal, pale stone alternating with rose.
+const QUAD_TILES = ['#c7bcb0', '#9c6e60'], QUAD_TILE_M = 0.6, ARCADE_W = 4.3;
+const quadPatterns = (() => { const cache = new WeakMap(); return c => {
+  let P = cache.get(c); if (P) return P;
+  const mk = (n, f) => { const cv = document.createElement('canvas'); cv.width = cv.height = n; f(cv.getContext('2d')); return cv; };
+  const tiles = mk(2, g => { g.fillStyle = QUAD_TILES[0]; g.fillRect(0, 0, 2, 2); g.fillStyle = QUAD_TILES[1]; g.fillRect(0, 0, 1, 1); g.fillRect(1, 1, 1, 1); });
+  const r = (k => () => (k = (k * 16807) % 2147483647) / 2147483647)(7);
+  const pave = mk(16, g => { for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { const v = 0.95 + r() * 0.1, b = [0x8c, 0x80, 0x74].map(x => Math.round(x * v));
+    g.fillStyle = `rgb(${b})`; g.fillRect(i, j, 1, 1); } });
+  const deg = AXIS * 180 / Math.PI;
+  P = { tiles: c.createPattern(tiles, 'repeat'), pave: c.createPattern(pave, 'repeat') };
+  P.tiles.setTransform(new DOMMatrix().rotate(deg + 45).scale(QUAD_TILE_M));
+  P.pave.setTransform(new DOMMatrix().rotate(deg).scale(0.22, 0.44));
+  cache.set(c, P); return P;
+}; })();
 const CORE = [60, -120], CORE_R = [620, 900]; // the developed campus, where buildings get irrigated planting
 const GLOBAL = { x0: GX0, z0: GZ0, s: GS };
 function canvas(N, R = GLOBAL) {
@@ -193,10 +251,11 @@ AREAS.water = AREAS.water.filter(a => !LAKE_BED.includes(a));
 const ROADS = data.roads.map(r => { const p = pts(r.slice(2)); return { w: r[0], cls: r[1], p, box: bbox(p) }; });
 for (const [i, back, fwd, bl, br, pl, pr] of data.lanes ?? []) ROADS[i].lanes = { back, fwd, bl, br, pl, pr }; // car-road cross-sections (tools/roadwidth.py)
 const fillAreas = (c, list, col) => { c.fillStyle = col; for (const a of list) if (inView(a.box)) { trace(c, a.rings); c.fill('evenodd'); } };
-const strokeRoads = (c, pick, colFn, extra = 0) => {
-  for (const { w, cls, p, box } of ROADS) {
-    if (!pick(cls) || !inView(box)) continue;
-    c.strokeStyle = colFn(cls); c.lineWidth = w + extra;
+const strokeRoads = (c, pick, colFn, extra = 0) => { // pick(cls, road); extra: metres, or a function of the road
+  for (const r of ROADS) {
+    const { w, cls, p, box } = r;
+    if (!pick(cls, r) || !inView(box)) continue;
+    c.strokeStyle = colFn(cls); c.lineWidth = w + (typeof extra === 'function' ? extra(r) : extra);
     c.beginPath(); c.moveTo(...p[0]); for (const q of p.slice(1)) c.lineTo(...q); c.stroke();
   }
 };
@@ -216,11 +275,19 @@ let STADIUM_RINGS = null; // set once AREAS exists (the bowl replaces the painte
 const FURN = await fetch('data/pack/furniture.json').then(r => r.ok ? r.json() : null).catch(() => null);
 // Mapped trees pin the scan: a LiDAR tree within 4 m of one is kept whatever the thinning says (and is a palm if the
 // map says so); mapped trees the scan missed are planted from the map.
-const OSM_TREES = (FURN?.trees ?? []).map(([x, z, kind]) => [x / 10, z / 10, kind]);
+// No tree grows indoors: a trunk inside a building footprint (not in one of its courtyard holes) is a scan or map
+// error (crowns overhanging a roof, an old tree since built over), so it is dropped (20 m hash of footprint boxes).
+const INDOOR = (() => {
+  const g = new Map(), K = (i, j) => i * 100003 + j;
+  for (const b of B) { const [x0, z0, x1, z1] = bbox(b.rings[0]); for (let i = Math.floor(x0 / 20); i <= Math.floor(x1 / 20); i++) for (let j = Math.floor(z0 / 20); j <= Math.floor(z1 / 20); j++) { const k = K(i, j); g.has(k) ? g.get(k).push(b) : g.set(k, [b]); } }
+  return (x, z) => (g.get(K(Math.floor(x / 20), Math.floor(z / 20))) ?? []).some(b => inRing(b.rings[0], x, z) && !b.rings.slice(1).some(h => inRing(h, x, z)));
+})();
+const OSM_TREES = (FURN?.trees ?? []).map(([x, z, kind]) => [x / 10, z / 10, kind]).filter(([x, z]) => !INDOOR(x, z));
+const SCAN_TREES = (LIDAR_TREES ?? []).filter(([x, z]) => !INDOOR(x, z));
 const PINNED = new Map(), OSM_ONLY = [];
 {
   const g = new Map(), K = (x, z) => Math.floor(x / 5) * 100003 + Math.floor(z / 5);
-  for (const t of LIDAR_TREES ?? []) { const k = K(t[0], t[1]); g.has(k) ? g.get(k).push(t) : g.set(k, [t]); }
+  for (const t of SCAN_TREES) { const k = K(t[0], t[1]); g.has(k) ? g.get(k).push(t) : g.set(k, [t]); }
   for (const o of OSM_TREES) {
     let best = null, bd = 4;
     for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const t of g.get(K(o[0] + i * 5, o[1] + j * 5)) ?? []) { const d = Math.hypot(t[0] - o[0], t[1] - o[1]); if (d < bd) { bd = d; best = t; } }
@@ -232,7 +299,7 @@ const PINNED = new Map(), OSM_ONLY = [];
 // any trunk closer than 1.6x a kept neighbour's crown radius goes, and inside groves (8+ trees within 20 m) a slow
 // noise opens 15-30 m clearings. Trees on Palm Drive and in the Inner Quad circles always stay.
 const TREES = (() => {
-  const all = LIDAR_TREES ?? [], K = (i, j) => i * 100003 + j, put = (g, x, z, v) => { const k = K(Math.floor(x / 10), Math.floor(z / 10)); g.has(k) ? g.get(k).push(v) : g.set(k, [v]); };
+  const all = SCAN_TREES, K = (i, j) => i * 100003 + j, put = (g, x, z, v) => { const k = K(Math.floor(x / 10), Math.floor(z / 10)); g.has(k) ? g.get(k).push(v) : g.set(k, [v]); };
   const around = (g, x, z, r, fn) => { const n = Math.ceil(r / 10), ci = Math.floor(x / 10), cj = Math.floor(z / 10); for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) for (const v of g.get(K(i, j)) ?? []) if (fn(v)) return true; return false; };
   const palms = new Map(); for (const [x, z] of [...pts(data.palms), ...PLANTERS]) put(palms, x, z, [x, z]);
   const every = new Map(); for (const t of all) put(every, t[0], t[1], t);
@@ -262,19 +329,57 @@ const TREE_GRID = (() => {
   for (const t of TREES) { const k = key(Math.floor(t[0] / 10), Math.floor(t[1] / 10)); if (!g.has(k)) g.set(k, []); g.get(k).push(t); }
   return { near: (x, z, r) => { for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const t of g.get(key(Math.floor(x / 10) + i, Math.floor(z / 10) + j)) ?? []) if (Math.hypot(t[0] - x, t[1] - z) < r + Math.min(1, t[3] * 0.1)) return true; return false; } };
 })();
-// Bike-rack pads: rows parallel to each academic building's longest wall, 5 m out, one row per ~1500 m2.
+// Bike-rack pads: rows parallel to an academic building's long wall, 5 m out, one row per ~1500 m2. A pad has to
+// sit on the apron beside the wall: never on a carriageway, mall, path or steps (WAY_GRID), inside another building
+// or under a trunk. The wall midpoint is tried first, then slid along the wall in 3 m steps, then the next-longest
+// walls; a building with no clear spot gets no rack (racks used to land on service roads and Lasuen Mall).
+const WAY_GRID = (() => { // every mapped way, by 10 m cell: [ax, az, bx, bz, half-width + clearance]
+  const g = new Map(), key = (i, j) => i * 100000 + j, CLEAR = [0.3, 0.6, 0.2, 0.6, 0.3]; // footway, car road, path, mall, steps
+  for (const { w, cls, p } of ROADS) for (let i = 0; i + 1 < p.length; i++) {
+    const [ax, az] = p[i], [bx, bz] = p[i + 1], s = [ax, az, bx, bz, w / 2 + (CLEAR[cls] ?? 0.3), cls];
+    for (let ci = Math.floor((Math.min(ax, bx) - 6) / 10); ci <= Math.floor((Math.max(ax, bx) + 6) / 10); ci++)
+      for (let cj = Math.floor((Math.min(az, bz) - 6) / 10); cj <= Math.floor((Math.max(az, bz) + 6) / 10); cj++) { const k = key(ci, cj); g.has(k) ? g.get(k).push(s) : g.set(k, [s]); }
+  }
+  // nearest way whose band covers (x, z): { d (signed overlap, > 0 = inside), px, pz (closest point on its centreline) }
+  const hit = (x, z, carOnly = false) => {
+    let best = null;
+    for (const [ax, az, bx, bz, hw, cls] of g.get(key(Math.floor(x / 10), Math.floor(z / 10))) ?? []) {
+      if (carOnly && cls !== 1 && cls !== 3) continue;
+      const ex = bx - ax, ez = bz - az, L2 = ex * ex + ez * ez, t = L2 > 0 ? Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / L2)) : 0;
+      const px = ax + ex * t, pz = az + ez * t, o = hw - Math.hypot(x - px, z - pz);
+      if (o > 0 && (!best || o > best.o)) best = { o, px, pz, hw };
+    }
+    return best;
+  };
+  return { hit };
+})();
+const BLD_BOX = B.map(b => ({ b, box: bbox(b.rings[0]) }));
+const inBuilding = (x, z) => BLD_BOX.some(({ b, box }) => x > box[0] && x < box[2] && z > box[1] && z < box[3] && inRing(b.rings[0], x, z) && !b.rings.slice(1).some(h => inRing(h, x, z)));
+const rackRowClear = (x, z, tx, tz, nx, nz) => {
+  if (TREE_GRID.near(x, z, 3.5) || TREE_GRID.near(x + tx * 5, z + tz * 5, 3) || TREE_GRID.near(x - tx * 5, z - tz * 5, 3)) return false; // never under a trunk
+  for (let u = -6; u <= 6; u += 1.5) for (const v of [-1.5, 0, 1.5]) {
+    const px = x + tx * u + nx * v, pz = z + tz * u + nz * v;
+    if (WAY_GRID.hit(px, pz) || inBuilding(px, pz)) return false;
+  }
+  return true;
+};
 const RACK_PADS = [];
 for (const b of B) {
   if (b.k !== 0 || !nearCore(b)) continue;
   const ring = ccw(b.rings[0]), area = Math.abs(signedArea(ring)); if (area < 600) continue;
-  let best = 0, ei = 0;
-  for (let i = 0; i < ring.length; i++) { const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az); if (L > best) { best = L; ei = i; } }
-  const [ax, az] = ring[ei], [bx, bz] = ring[(ei + 1) % ring.length], tx = (bx - ax) / best, tz = (bz - az) / best, nx = tz, nz = -tx;
   const rows = Math.min(4, Math.max(1, Math.round(area / 1500)));
-  for (let k = 0; k < rows; k++) {
-    const d = 5 + k * 2.2, x = (ax + bx) / 2 + nx * d, z = (az + bz) / 2 + nz * d;
-    if (TREE_GRID.near(x, z, 3.5) || TREE_GRID.near(x + tx * 5, z + tz * 5, 3) || TREE_GRID.near(x - tx * 5, z - tz * 5, 3)) continue; // racks never under a trunk
-    RACK_PADS.push({ x, z, tx, tz, nx, nz });
+  const edges = ring.map((p, i) => [i, Math.hypot(ring[(i + 1) % ring.length][0] - p[0], ring[(i + 1) % ring.length][1] - p[1])]).filter(e => e[1] >= 14).sort((a, b) => b[1] - a[1]).slice(0, 4);
+  place: for (const [ei, L] of edges) {
+    const [ax, az] = ring[ei], [bx, bz] = ring[(ei + 1) % ring.length], tx = (bx - ax) / L, tz = (bz - az) / L, nx = tz, nz = -tx;
+    for (let k = 0, s = 0; Math.abs(s) <= L / 2 - 6; k++, s = (k % 2 ? -1 : 1) * Math.ceil(k / 2) * 3) {
+      const ok = [];
+      for (let r = 0; r < rows; r++) {
+        const d = 5 + r * 2.2, x = (ax + bx) / 2 + tx * s + nx * d, z = (az + bz) / 2 + tz * s + nz * d;
+        if (!rackRowClear(x, z, tx, tz, nx, nz)) break;
+        ok.push({ x, z, tx, tz, nx, nz });
+      }
+      if (ok.length) { RACK_PADS.push(...ok); break place; } // the first row fits: keep the rows that do
+    }
   }
 }
 const PAD_RINGS = RACK_PADS.map(({ x, z, tx, tz, nx, nz }) => [[-6, -1.5], [6, -1.5], [6, 1.5], [-6, 1.5]].map(([u, v]) => [x + tx * u + nx * v, z + tz * u + nz * v]));
@@ -288,9 +393,207 @@ const SEQ_TREES = [[-328.5, -120.5, 8.2], [-380.5, -131.5, 4.0], [-383.5, -101.5
   [-398.5, -89.5, 3.2], [-308.5, -97.5, 3.2], [-329.5, -105.5, 3.8], [-318.5, -62.5, 4.8], [-397.5, -107.5, 4.2], [-382.5, -76.5, 2.8], [-327.5, -86.5, 2.5], [-322.5, -109.5, 2.5],
   [-312.5, -82.5, 4.0], [-389.5, -96.5, 2.5], [-332.5, -65.5, 2.8], [-322.5, -84.5, 3.0], [-324.5, -58.5, 5.2], [-332.5, -61.5, 3.5], [-380.5, -120.5, 2.2]]
   .map(([x, z, c]) => [x, z, Math.max(1.6, 0.55 * c)]);
-const PAVED = [...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA].map(r => ({ r, box: bbox(r) }));
+// Stern/Wilbur (stern agent; Esri imagery + Stanford Daily 2012): the concrete pad round the two OSM basketball
+// pitches (with the bench strip east of them), the round sand volleyball pit north of it, and the paved court
+// between the Wilbur houses (concrete with tree pits, not lawn).
+const COURT_A = 14.5 * Math.PI / 180, COURT_C = [499.2, 323.7];
+const courtXY = (u, v) => [COURT_C[0] + u * Math.cos(COURT_A) - v * Math.sin(COURT_A), COURT_C[1] + u * Math.sin(COURT_A) + v * Math.cos(COURT_A)];
+const COURT_PAD = [[-16.5, -15.5], [23, -15.5], [23, 15.5], [-16.5, 15.5]].map(p => courtXY(...p));
+const WILBUR_PLAZA = [[536.7, 345.7], [571.3, 315.4], [601.7, 329.6], [600.7, 350.5], [593.1, 352.4], [588.4, 377.0], [569.4, 377.0], [551.4, 373.2], [543.8, 375.1], [536.7, 361.8]];
+const COUPA_PATIO = [[273.8, 124.6], [298.9, 131.3], [294.8, 146.8], [269.7, 140.0]]; // coupa agent: concrete patio round the Green Library kiosk
+const PAVED = [...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA, ...SEQ_SUNK.map(({ r: [u0, u1, v0, v1] }) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, COUPA_PATIO].map(r => ({ r, box: bbox(r) }));
+function paintSternCourts(c) {
+  if (inView(bbox(WILBUR_PLAZA))) { // Wilbur court: square paving joints, mulched tree pits
+    c.save(); trace(c, [WILBUR_PLAZA]); c.clip(); c.strokeStyle = 'rgba(140,132,118,0.3)'; c.lineWidth = 0.06;
+    c.translate(560, 345); c.rotate(14.6 * Math.PI / 180); c.beginPath();
+    for (let k = -60; k <= 60; k += 1.5) { c.moveTo(-60, k); c.lineTo(60, k); c.moveTo(k, -60); c.lineTo(k, 60); }
+    c.stroke(); c.restore();
+    const pits = TREES.filter(t => inRing(WILBUR_PLAZA, t[0], t[1])).map(t => [t[0], t[1], 1.3]);
+    discs(c, pits.map(([x, z, r]) => [x, z, r + 0.15]), '#b9b1a1'); discs(c, pits, '#6b5a45');
+  }
+  if (!inView(bbox(COURT_PAD))) return;
+  const vb = AREAS.pitch.find(a => a.box[0] < 505 && a.box[2] > 505 && a.box[1] < 289 && a.box[3] > 289);
+  if (vb) { // sand pit, a raked darker rim, taped courts (two side by side, one net line)
+    fillAreas(c, [vb], '#e8dab6'); c.strokeStyle = '#d2bc8c'; c.lineWidth = 1.2; trace(c, vb.rings); c.stroke();
+    c.save(); c.translate(504.8, 286.8); c.rotate(20 * Math.PI / 180); c.strokeStyle = '#f6f1e4'; c.lineWidth = 0.08;
+    for (const u of [-5.5, 5.5]) c.strokeRect(u - 4, -8, 8, 16);
+    c.restore();
+  }
+  c.save(); c.translate(...COURT_C); c.rotate(COURT_A);
+  c.fillStyle = '#b4b4aa'; c.fillRect(-16.5, -15.5, 39.5, 31); // concrete pad
+  for (const v0 of [-7.45, 7.45]) {
+    c.fillStyle = '#7a8f86'; c.fillRect(-12.75, v0 - 6.7, 25.5, 13.4);
+    c.strokeStyle = '#f4f1e8'; c.lineWidth = 0.1; c.strokeRect(-12.75, v0 - 6.7, 25.5, 13.4);
+    c.beginPath(); c.moveTo(0, v0 - 6.7); c.lineTo(0, v0 + 6.7); c.stroke();
+    c.beginPath(); c.arc(0, v0, 1.8, 0, 7); c.stroke();
+    for (const s of [-1, 1]) {
+      const hu = s * 11.15, a = Math.asin(6 / 6.75), cu = s * (11.15 - 6.75 * Math.cos(a));
+      c.strokeRect(s > 0 ? 6.95 : -12.75, v0 - 2.45, 5.8, 4.9);
+      c.beginPath(); c.arc(s * 6.95, v0, 1.8, 0, 7); c.stroke();
+      c.beginPath(); c.arc(hu, v0, 6.75, s > 0 ? Math.PI - a : -a, s > 0 ? Math.PI + a : a); c.stroke();
+      c.beginPath(); for (const dv of [-6, 6]) { c.moveTo(s * 12.75, v0 + dv); c.lineTo(cu, v0 + dv); } c.stroke();
+    }
+  }
+  c.restore();
+}
 // surface car parks (OSM amenity=parking): asphalt with a concrete curb, never lawn
 const LOTS = (data.lots ?? []).map(a => { const r = pts(a); return { r, box: bbox(r) }; }), LOT = '#5c5c60';
+
+// ---------------------------------------------------------------- curbs
+// Central-campus streets and car parks are edged the way the real ones are: a 0.35 m concrete gutter pan inside the
+// carriageway, a ~13 cm concrete curb, then lawn or sidewalk straight behind it (no dirt verge). Out past the developed
+// core (Junipero Serra, the foothill and farm roads) roads keep their dusty shoulders. The curb is real geometry: the
+// outline of the union of curbed carriageways and lots (so it rounds every corner and driveway the way the paint
+// does), traced with marching squares in 48 m tiles around the player and broken where a footpath, crosswalk, mall or
+// uncurbed road crosses it (the curb ramp).
+const inCore = box => Math.hypot((box[0] + box[2]) / 2 - CORE[0], (box[1] + box[3]) / 2 - CORE[1]) < CORE_R[1];
+for (const r of ROADS) r.curb = r.cls === 1 && inCore(r.box);
+for (const l of LOTS) l.curb = inCore(l.box);
+const GUTTER = '#bcb7ac', GUTTER_W = 0.35, CURB_COL = '#d9d3c6';
+const CROSSERS = (() => { // everything that may cross a curb line, in a 10 m hash: [ax, az, bx, bz, half width]
+  const g = new Map(), K = (i, j) => i * 100003 + j;
+  for (const r of ROADS) {
+    if (r.curb) continue;
+    for (let k = 0; k + 1 < r.p.length; k++) {
+      const [ax, az] = r.p[k], [bx, bz] = r.p[k + 1], s = [ax, az, bx, bz, r.w / 2];
+      for (let i = Math.floor(Math.min(ax, bx) / 10) - 1; i <= Math.floor(Math.max(ax, bx) / 10) + 1; i++)
+        for (let j = Math.floor(Math.min(az, bz) / 10) - 1; j <= Math.floor(Math.max(az, bz) / 10) + 1; j++) { const key = K(i, j); g.has(key) ? g.get(key).push(s) : g.set(key, [s]); }
+    }
+  }
+  // a crossing: within the crosser's half width (+0.6 m of ramp flare) and running across the curb, not along it
+  return (x, z, tx, tz) => {
+    for (const [ax, az, bx, bz, hw] of g.get(K(Math.floor(x / 10), Math.floor(z / 10))) ?? []) {
+      const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz; if (L2 < 1e-6) continue;
+      const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
+      if (Math.hypot(ax + dx * u - x, az + dz * u - z) < hw + 0.6 && Math.abs(dx * tx + dz * tz) < 0.75 * Math.sqrt(L2)) return true;
+    }
+    return false;
+  };
+})();
+function curbLayer(heightFn) {
+  const T = 48, RES = 0.2, PAD = 2, N = Math.round((T + 2 * PAD) / RES), RAD = 150; // tile (m), raster (m/px), build radius (m)
+  const cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const c = cv.getContext('2d', { willReadFrequently: true });
+  const simplify = (p, tol) => { // Douglas-Peucker
+    if (p.length < 3) return p;
+    const keep = new Uint8Array(p.length); keep[0] = keep[p.length - 1] = 1;
+    const st = [[0, p.length - 1]];
+    while (st.length) {
+      const [a, b] = st.pop(), [ax, az] = p[a], dx = p[b][0] - ax, dz = p[b][1] - az, L = Math.hypot(dx, dz) || 1e-9;
+      let m = -1, md = tol;
+      for (let i = a + 1; i < b; i++) { const d = Math.abs((p[i][0] - ax) * dz - (p[i][1] - az) * dx) / L; if (d > md) { md = d; m = i; } }
+      if (m > 0) { keep[m] = 1; st.push([a, m], [m, b]); }
+    }
+    return p.filter((_, i) => keep[i]);
+  };
+  const build = (ti, tj) => {
+    const x0 = ti * T - PAD, z0 = tj * T - PAD;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, N, N);
+    c.setTransform(1 / RES, 0, 0, 1 / RES, -x0 / RES, -z0 / RES); c.lineCap = c.lineJoin = 'round';
+    CULL = [x0 - 10, z0 - 10, x0 + N * RES + 10, z0 + N * RES + 10];
+    c.fillStyle = '#000'; for (const l of LOTS) if (l.curb && inView(l.box)) { trace(c, [l.r]); c.fill(); }
+    strokeRoads(c, (k, r) => r.curb, () => '#000');
+    CULL = null;
+    const A = c.getImageData(0, 0, N, N).data, v = (i, j) => A[(j * N + i) * 4 + 3] / 255;
+    // marching squares over pixel centres; edge keys: 2k = edge to the right of pixel k, 2k+1 = edge below it
+    const P = new Map(), adj = new Map(), cx = i => x0 + (i + 0.5) * RES, cz = j => z0 + (j + 0.5) * RES;
+    const edgePt = (key, i, j) => {
+      if (!P.has(key)) {
+        const h = !(key & 1), a = v(i, j), b = h ? v(i + 1, j) : v(i, j + 1), t = Math.max(0, Math.min(1, (0.5 - a) / (b - a || 1e-6)));
+        P.set(key, h ? [cx(i) + t * RES, cz(j)] : [cx(i), cz(j) + t * RES]);
+      }
+      return key;
+    };
+    const seg = (a, b) => { (adj.get(a) ?? adj.set(a, []).get(a)).push(b); (adj.get(b) ?? adj.set(b, []).get(b)).push(a); };
+    const lo = Math.round(PAD / RES) - 1, hi = lo + Math.round(T / RES); // cells whose centre lies in this tile
+    for (let j = lo; j < hi; j++) for (let i = lo; i < hi; i++) {
+      const a = v(i, j), b = v(i + 1, j), d = v(i + 1, j + 1), e = v(i, j + 1);
+      const code = (a > 0.5) | (b > 0.5) << 1 | (d > 0.5) << 2 | (e > 0.5) << 3;
+      if (code === 0 || code === 15) continue;
+      const k = j * N + i, top = () => edgePt(2 * k, i, j), bot = () => edgePt(2 * (k + N), i, j + 1), lef = () => edgePt(2 * k + 1, i, j), rig = () => edgePt(2 * (k + 1) + 1, i + 1, j);
+      const mid = (a + b + d + e) / 4 > 0.5;
+      switch (code) {
+        case 1: case 14: seg(lef(), top()); break;
+        case 2: case 13: seg(top(), rig()); break;
+        case 3: case 12: seg(lef(), rig()); break;
+        case 4: case 11: seg(rig(), bot()); break;
+        case 6: case 9: seg(top(), bot()); break;
+        case 7: case 8: seg(lef(), bot()); break;
+        case 5: if (mid) { seg(top(), rig()); seg(bot(), lef()); } else { seg(lef(), top()); seg(rig(), bot()); } break;
+        case 10: if (mid) { seg(lef(), top()); seg(rig(), bot()); } else { seg(top(), rig()); seg(bot(), lef()); } break;
+      }
+    }
+    // chain the segments into polylines (open ones from their ends first, then closed loops)
+    const seen = new Set(), chains = [];
+    const walk = s => { const out = [s]; seen.add(s); let prev = -1, cur = s;
+      for (;;) { const nx = (adj.get(cur) ?? []).find(n => n !== prev && !seen.has(n)); if (nx === undefined) break; out.push(nx); seen.add(nx); prev = cur; cur = nx; }
+      if (out.length > 2 && (adj.get(cur) ?? []).includes(s)) out.push(s); return out; };
+    for (const [k, n] of adj) if (n.length === 1 && !seen.has(k)) chains.push(walk(k));
+    for (const k of adj.keys()) if (!seen.has(k)) chains.push(walk(k));
+    // the field rises toward the carriageway: its gradient points from the curb into the road
+    const f = (x, z) => { const gx = (x - x0) / RES - 0.5, gz = (z - z0) / RES - 0.5, i = Math.max(0, Math.min(N - 2, gx | 0)), j = Math.max(0, Math.min(N - 2, gz | 0)), u = gx - i, w = gz - j;
+      return (v(i, j) * (1 - u) + v(i + 1, j) * u) * (1 - w) + (v(i, j + 1) * (1 - u) + v(i + 1, j + 1) * u) * w; };
+    const pos = [], nrm = [];
+    // cross-section, from the road outward (offset m, height m): face foot, face top (slight batter), back of the top, back foot
+    const SEC = [[0, -0.06], [0.025, 0.13], [0.17, 0.14], [0.34, -0.04]];
+    for (const ch of chains) {
+      const p = ch.map(k => P.get(k)); if (p.length < 3) continue;
+      const tan = i => { const a = p[Math.max(0, i - 2)], b = p[Math.min(p.length - 1, i + 2)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; return [dx / l, dz / l]; };
+      // runs between crossings
+      const runs = []; let run = [];
+      for (let i = 0; i < p.length; i++) {
+        const [tx, tz] = tan(i);
+        if (CROSSERS(p[i][0], p[i][1], tx, tz)) { if (run.length > 1) runs.push(run); run = []; } else run.push(p[i]);
+      }
+      if (run.length > 1) runs.push(run);
+      for (const r0 of runs) {
+        const r = simplify(r0, 0.04); if (r.length < 2) continue;
+        let sg = 0; // which side is the road (one sign for the whole run)
+        for (let i = 0; i + 1 < r.length; i++) { const mx = (r[i][0] + r[i + 1][0]) / 2, mz = (r[i][1] + r[i + 1][1]) / 2, dx = r[i + 1][0] - r[i][0], dz = r[i + 1][1] - r[i][1], l = Math.hypot(dx, dz) || 1;
+          sg += f(mx - dz / l * 0.3, mz + dx / l * 0.3) - f(mx + dz / l * 0.3, mz - dx / l * 0.3); }
+        const o = sg > 0 ? 1 : -1; // outward normal = o * (dz, -dx)
+        const ring = r.map((q, i) => {
+          const a = r[Math.max(0, i - 1)], b = r[Math.min(r.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
+          const ox = o * dz / l, oz = -o * dx / l, g = heightFn(q[0], q[1]);
+          return SEC.map(([d, y]) => [q[0] + ox * d, g + y, q[1] + oz * d, ox, oz]);
+        });
+        for (let i = 0; i + 1 < ring.length; i++) for (let s = 0; s < 3; s++) {
+          const A0 = ring[i][s], A1 = ring[i][s + 1], B0 = ring[i + 1][s], B1 = ring[i + 1][s + 1];
+          const n = q => s === 0 ? [-q[3], 0.15, -q[4]] : s === 1 ? [0, 1, 0] : [q[3] * 0.7, 1, q[4] * 0.7];
+          for (const q of [A0, B0, B1, A0, B1, A1]) { pos.push(q[0], q[1], q[2]); const m = n(q), l = Math.hypot(...m); nrm.push(m[0] / l, m[1] / l, m[2] / l); }
+        }
+      }
+    }
+    return { pos: new Float32Array(pos), nrm: new Float32Array(nrm) };
+  };
+  const mat = styleMat(CURB_COL, CURB_COL, 0, 1, { side: THREE.DoubleSide }), mesh = new THREE.Mesh(new THREE.BufferGeometry(), mat);
+  const tiles = new Map(); let lastI = 1e9, lastJ = 1e9;
+  const merge = () => {
+    let n = 0; for (const t of tiles.values()) n += t.pos.length;
+    const P = new Float32Array(n), Nn = new Float32Array(n); let o = 0;
+    for (const t of tiles.values()) { P.set(t.pos, o); Nn.set(t.nrm, o); o += t.pos.length; }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(Nn, 3));
+    g.computeBoundingSphere(); mesh.geometry.dispose(); mesh.geometry = g;
+  };
+  let want = [];
+  // one tile per call while moving (each is ~2 ms of canvas + tracing); everything at once on the first call
+  const update = (pos, all = false) => {
+    const ci = Math.floor(pos.x / T), cj = Math.floor(pos.z / T);
+    if (ci !== lastI || cj !== lastJ) {
+      lastI = ci; lastJ = cj; const n = Math.ceil(RAD / T) + 1; want = [];
+      for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) {
+        const d = Math.hypot((i + 0.5) * T - pos.x, (j + 0.5) * T - pos.z); if (d < RAD + T * 0.7) want.push([d, i, j]);
+      }
+      want.sort((a, b) => a[0] - b[0]);
+      let gone = false; for (const k of [...tiles.keys()]) { const [i, j] = k.split(',').map(Number); if (Math.hypot((i + 0.5) * T - pos.x, (j + 0.5) * T - pos.z) > RAD + T * 1.5) { tiles.delete(k); gone = true; } }
+      if (gone) merge();
+    }
+    let built = false;
+    for (const [, i, j] of want) { const k = `${i},${j}`; if (tiles.has(k)) continue; tiles.set(k, build(i, j)); built = true; if (!all) break; }
+    if (built) merge();
+  };
+  return { mesh, update };
+}
 
 // Lane markings on car roads (only in the sharp local window, where 12 cm lines resolve), laid out from each road's
 // OSM cross-section (tools/roadwidth.py): kerb to kerb are parking, bike lane, the backward lanes, the forward lanes,
@@ -339,11 +642,15 @@ function paintGroundInto(c, R) {
   c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
   c.fillStyle = SURF[0]; for (const { r, box } of PAVED) if (inView(box)) { trace(c, [r]); c.fill(); }
   c.strokeStyle = CURB; c.lineWidth = 0.7; c.fillStyle = LOT; for (const { r, box } of LOTS) if (inView(box)) { trace(c, [r]); c.stroke(); c.fill(); }
-  strokeRoads(c, k => k === 1, () => SHOULDER, 3.4); // dirt shoulder the grass thins into
-  strokeRoads(c, k => k === 1, () => CURB, 0.8);
-  strokeRoads(c, k => k === 0 || k === 2 || k === 3, () => PATH_VERGE, 2.0); // worn verge: paths bleed into the grass
-  for (const k of [2, 0, 4, 3, 1]) strokeRoads(c, cls => cls === k, () => SURF[k]);
+  strokeRoads(c, (k, r) => k === 1 && !r.curb, () => SHOULDER, 3.4); // dirt shoulder the grass thins into (uncurbed roads)
+  strokeRoads(c, k => k === 1, () => CURB, r => r.curb ? 0.7 : 0.8); // curbed: the concrete under the curb and its back
+  strokeRoads(c, k => k === 2, () => PATH_VERGE, 2.0); // worn verge: gravel paths bleed into the grass
+  strokeRoads(c, k => k === 0 || k === 3, () => EDGE_LINE, 0.35); // concrete walks: lawn cut to the edge, a thin soil line
+  for (const k of [2, 0, 4, 3]) strokeRoads(c, cls => cls === k, () => SURF[k]);
+  strokeRoads(c, (k, r) => r.curb, () => GUTTER); // gutter pans, then the asphalt between them
+  strokeRoads(c, k => k === 1, () => SURF[1], r => r.curb ? -2 * GUTTER_W : 0);
   if (R !== GLOBAL) roadMarkings(c);
+  paintSternCourts(c);
   if (inView(bbox(SEQ_PLAZA))) { // SEQ paving joints and tree planters
     c.save(); trace(c, [SEQ_PLAZA]); c.clip(); c.strokeStyle = 'rgba(150,142,128,0.35)'; c.lineWidth = 0.06;
     const [ax, az] = SEQ_PLAZA[0], [bx, bz] = SEQ_PLAZA[1], L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L;
@@ -354,7 +661,11 @@ function paintGroundInto(c, R) {
     discs(c, SEQ_TREES.map(([x, z, r]) => [x, z, r + 0.18]), '#bdb5a6'); discs(c, SEQ_TREES, '#6b5a45');
   }
   if (inView(bbox(court))) { // Inner Quad: terracotta piazza, sandstone bands at the arcade edge and on both axes, eight planted circles
-    c.fillStyle = QUAD_PAVE; trace(c, [court]); c.fill();
+    const fine = R !== GLOBAL, QP = fine ? quadPatterns(c) : null;
+    if (fine) c.imageSmoothingEnabled = false;
+    c.strokeStyle = fine ? QP.tiles : '#b29a8c'; c.lineWidth = 2 * ARCADE_W; trace(c, [court]); c.stroke(); // tiled arcade walks (outer half)
+    c.fillStyle = fine ? QP.pave : QUAD_PAVE; trace(c, [court]); c.fill();
+    c.imageSmoothingEnabled = true;
     c.save(); trace(c, [court]); c.clip();
     c.strokeStyle = QUAD_BAND; c.lineWidth = 2.4; trace(c, [court]); c.stroke();
     const t = [Math.cos(AXIS), Math.sin(AXIS)], n = [-t[1], t[0]], L = courtLen;
@@ -377,9 +688,11 @@ function paintMaskInto(p, l, R) {
   discs(p, PLANTERS.map(q => [...q, 8.7]), '#fff');
   p.fillStyle = '#000'; for (const { r, box } of [...PAVED, ...LOTS]) if (inView(box)) { trace(p, [r]); p.fill(); }
   p.globalCompositeOperation = 'darken'; // soft ramp: half-presence beside roads and paths (never lifts a black)
-  strokeRoads(p, k => k === 1, () => '#7a7a7a', 3.4); strokeRoads(p, k => k !== 1, () => '#8a8a8a', 2.2);
+  strokeRoads(p, (k, r) => k === 1 && !r.curb, () => '#7a7a7a', 3.4); strokeRoads(p, k => k === 2, () => '#8a8a8a', 2.2);
+  strokeRoads(p, k => k === 0 || k === 3 || k === 4, () => '#9a9a9a', 0.7); // mown edge: only a hairline of ragged turf
   p.globalCompositeOperation = 'source-over';
-  strokeRoads(p, () => true, () => '#000', 0.6);
+  strokeRoads(p, () => true, () => '#000', r => r.curb ? 0.75 : r.cls === 1 || r.cls === 2 ? 0.6 : 0.15); // curbed: lawn starts behind the curb
+  p.lineWidth = 0.75; for (const { r, box, curb } of LOTS) if (curb && inView(box)) { trace(p, [r]); p.stroke(); }
   l.fillStyle = '#000'; l.fillRect(R.x0, R.z0, R.s, R.s);
   l.strokeStyle = '#fff'; for (const { b, box } of BLD) if (inView(box) && nearCore(b) && b.k !== 3) { l.lineWidth = apron(b); trace(l, [b.rings[0]]); l.stroke(); }
   for (const k of ['grass', 'garden']) fillAreas(l, AREAS[k], '#fff');
@@ -1635,7 +1948,20 @@ function streetProps(scene) {
       const type = FURN.types[ti], x = xd / 10, z = zd / 10, rot = mr / 1000;
       if (type === 'hoops') { // one hoop per two bikes, 0.75 m apart along the rack line
         const n = Math.max(1, Math.round(size / 2)), tx = Math.cos(rot), tz = -Math.sin(rot);
-        for (let k = 0; k < n; k++) { const u = (k - (n - 1) / 2) * 0.75; put('hoop', x + tx * u, z + tz * u, rot + Math.PI / 2); }
+        // a mapped rack whose line (plus parked bikes, 1 m either side) reaches a carriageway or mall is nudged onto the kerbside
+        let hx = x, hz = z;
+        for (let it = 0; it < 4; it++) {
+          let worst = null;
+          for (let k = 0; k < n; k++) for (const v of [-1, 0, 1]) {
+            const u = (k - (n - 1) / 2) * 0.75, px = hx + tx * u - tz * v, pz = hz + tz * u + tx * v, h = WAY_GRID.hit(px, pz, true);
+            if (h && (!worst || h.o > worst.o)) worst = { ...h, qx: px, qz: pz };
+          }
+          if (!worst) break;
+          let dx = worst.qx - worst.px, dz = worst.qz - worst.pz, L = Math.hypot(dx, dz);
+          if (L < 0.05) { dx = -tz; dz = tx; L = 1; } // dead on the centreline: step off across the rack
+          hx += dx / L * (worst.o + 0.3); hz += dz / L * (worst.o + 0.3);
+        }
+        for (let k = 0; k < n; k++) { const u = (k - (n - 1) / 2) * 0.75; put('hoop', hx + tx * u, hz + tz * u, rot + Math.PI / 2); }
         continue;
       }
       if (type === 'busstop' && size) { put('shelter', x, z, rot); const c = Math.cos(rot), s = Math.sin(rot); addSeg(x - c * 1.6 - s * 0.7, z + s * 1.6 - c * 0.7, x + c * 1.6 - s * 0.7, z - s * 1.6 - c * 0.7, 0.2, heightAt(x, z) + 2.8); }
@@ -1789,6 +2115,7 @@ createApp({
     const gp = groundPaint(), gm = groundMat(gp), mask = { tex: gp.mTex };
     stanfordDebugLayers.ground = [];
     const outer = new THREE.Mesh(terrainMesh(GO, 10, true), gm); scene.add(outer); world.noCast.push(outer); stanfordDebugLayers.ground.push(outer);
+    const curbs = curbLayer(drawnHeightAt); scene.add(curbs.mesh); world.noCast.push(curbs.mesh); stanfordDebugLayers.curbs = [curbs.mesh];
     const tiles = [];
     for (let z0 = GI.z0; z0 < GI.z1 - 1; z0 += TILE) for (let x0 = GI.x0; x0 < GI.x1 - 1; x0 += TILE) {
       const hi = new THREE.Mesh(tileGeo(x0, z0, TERRAIN_STEP), gm), lo = new THREE.Mesh(tileGeo(x0, z0, 16), gm);
@@ -1978,6 +2305,7 @@ createApp({
     };
     scene.add(birds({ count: 40, center: [courtC[0], courtC[1]], spread: 500, y: [30, 75], radius: [20, 70] }));
 
+    let curbsReady = false; // the first update builds every tile in range at once
     world.collide = collide; // player.js: checks the called bike's parking spot against walls and trunks
     const look = new V3(), nearAhead = new V3(), farAhead = new V3(), nearC = new V3();
     world.update = (dt, t, st) => {
@@ -1986,7 +2314,7 @@ createApp({
       camera.getWorldDirection(look); look.y = 0; look.normalize();
       nearAhead.copy(look).multiplyScalar(6); farAhead.copy(look).multiplyScalar(30); nearC.copy(st.pos).add(nearAhead);
       blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC);
-      trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos);
+      trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos); curbs.update(st.pos, !curbsReady); curbsReady = true;
       for (const u of lmUpdates) u(dt, t, st);
     };
     world.beforeRender = (cam, pos) => trees.cull(cam, pos); // kit.js: once per frame, after the camera is placed
@@ -1998,7 +2326,7 @@ createApp({
       if (stanfordDebug.pos) trees.refresh(stanfordDebug.pos, true);
     };
     world.relight = () => { for (let i = 0; i < trees.atlas.rows; i++) setTimeout(() => trees.atlas.rebake(i), i * 20); }; // time of day: impostors re-baked a row at a time when the sun moves
-    const stanfordDebug = window.stanford = { solid: SOLID, segs, collide, layers: stanfordDebugLayers, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, proj, pos: null, courtC, churchM, DISH, ovalC,
+    const stanfordDebug = window.stanford = { solid: SOLID, segs, collide, layers: stanfordDebugLayers, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, curbs, proj, pos: null, courtC, churchM, DISH, ovalC,
       go(lat, lon) { const [x, z] = proj(lat, lon); this.pos.set(x, heightAt(x, z), z); } };
     return world;
   },

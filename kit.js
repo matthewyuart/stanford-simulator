@@ -11,7 +11,7 @@ import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
-import { createSky, timeOfDay } from './sky.js';
+import { createSky, timeOfDay, skyPanel } from './sky.js';
 import { createAvatar } from './player.js';
 import { funSettings } from './fun.js';
 
@@ -992,6 +992,12 @@ export function createApp(cfg) {
     const sync = h => { if (!tRow) return; tRow.querySelector('span').textContent = `Time ${day.label(h)}`; if (document.activeElement !== tRow.querySelector('input')) tRow.querySelector('input').value = h; };
     day.onChange(sync); sync(day.hour);
     cRow?.querySelector('input').addEventListener('change', e => day.clock = e.target.checked);
+    if (panel) { // "Sky" opens the sky tweak sliders beside the pause panel (sky.js skyPanel)
+      const skyEl = skyPanel(day), sBtn = Object.assign(document.createElement('button'), { textContent: 'Sky' });
+      sBtn.onclick = () => skyEl.classList.toggle('hidden');
+      panel.querySelector('button').before(sBtn);
+      document.addEventListener('pointerlockchange', () => { if (locked()) skyEl.classList.add('hidden'); });
+    }
   }
   const fpsEl = document.createElement('div'); fpsEl.className = 'fps hidden'; fpsEl.textContent = 'measuring…'; document.body.append(fpsEl);
   const showFps = on => { fpsEl.classList.toggle('hidden', !on); fpsBox.querySelector('input').checked = on; store.set('triton.fps', on ? '1' : ''); };

@@ -339,6 +339,72 @@ export function createSky(U, FOG) {
   return { mesh, uniforms };
 }
 
+// ---------------------------------------------------------------- tweaks
+// Live art-direction sliders applied after the keyframes, so they hold at every hour. Neutral defaults; the
+// current set persists in localStorage (triton.sky), and "Copy" puts the non-default values on the clipboard.
+// [key, label, min, max, step, default]
+export const TWEAK_ROWS = [
+  ['skyBright', 'Sky bright', 0.5, 1.5, 0.01, 1],
+  ['skySat', 'Sky sat', 0, 2, 0.01, 1],
+  ['skyHue', 'Sky hue', -40, 40, 1, 0],
+  ['horizon', 'Horizon', 0.6, 1.4, 0.01, 1],
+  ['band', 'Sunset band', 0, 2, 0.01, 1],
+  ['glow', 'Sun glow', 0, 2, 0.01, 1],
+  ['halo', 'Sun halo', 0, 2, 0.01, 1],
+  ['sunWarm', 'Sun warmth', -1, 1, 0.01, 0],
+  ['sunBright', 'Sun bright', 0.6, 1.4, 0.01, 1],
+  ['shade', 'Shade', 0.5, 1.5, 0.01, 1],
+  ['clouds', 'Clouds', -0.5, 0.5, 0.01, 0],
+  ['cloudBright', 'Cloud bright', 0.6, 1.4, 0.01, 1],
+  ['haze', 'Haze', 0, 3, 0.01, 1],
+  ['stars', 'Stars', 0, 2, 0.01, 1],
+];
+const TWEAK = Object.fromEntries(TWEAK_ROWS.map(r => [r[0], r[5]]));
+const loadTweak = () => { try { return JSON.parse(localStorage.getItem('triton.sky')) ?? {}; } catch { return {}; } };
+const saveTweak = tw => { try { localStorage.setItem('triton.sky', JSON.stringify(tw)); } catch {} };
+const WARM = new THREE.Color('#ffa860'), COOL = new THREE.Color('#b8d0ff'), hsl = {};
+const sat = (c, s) => { const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; return c.setRGB(Math.max(0, l + (c.r - l) * s), Math.max(0, l + (c.g - l) * s), Math.max(0, l + (c.b - l) * s)); };
+function tweakPalette(P, t) {
+  for (const k of ['skyTop', 'skyMid']) { P[k].multiplyScalar(t.skyBright); if (t.skyHue) P[k].offsetHSL(t.skyHue / 360, 0, 0); }
+  for (const k of ['skyTop', 'skyMid', 'horizon', 'band']) sat(P[k], t.skySat);
+  P.horizon.multiplyScalar(t.horizon);
+  P.bandAmt *= t.band; P.glow.multiplyScalar(t.glow); P.halo *= t.halo;
+  if (t.sunWarm) P.sun.lerp(t.sunWarm > 0 ? WARM : COOL, Math.abs(t.sunWarm) * 0.6);
+  P.sun.multiplyScalar(t.sunBright);
+  P.shadeAmt = Math.min(1, P.shadeAmt * t.shade);
+  P.cover = THREE.MathUtils.clamp(P.cover + t.clouds, 0, 1);
+  for (const k of ['cloudLit', 'cloudShade', 'rim']) P[k].multiplyScalar(t.cloudBright);
+  P.fog[0] *= t.haze; P.fog[1] *= t.haze;
+  P.stars *= t.stars;
+}
+
+// The sky panel: one slider per tweak (with its value), Reset and Copy. Returns the element (starts hidden).
+export function skyPanel(day) {
+  const el = document.createElement('div'); el.className = 'tune sky hidden';
+  const inputs = {};
+  const fmt = (v, step) => step >= 1 ? String(Math.round(v)) : v.toFixed(2);
+  for (const [k, label, min, max, step, def] of TWEAK_ROWS) {
+    const row = document.createElement('label');
+    row.innerHTML = `<span>${label}</span><input type="range" min="${min}" max="${max}" step="${step}"><b></b>`;
+    const inp = row.querySelector('input'), out = row.querySelector('b');
+    const show = () => { inp.value = day.tweak[k]; out.textContent = fmt(day.tweak[k], step); };
+    inp.addEventListener('input', () => { day.tweak[k] = +inp.value; out.textContent = fmt(+inp.value, step); day.retweak(); });
+    row.addEventListener('dblclick', () => { day.tweak[k] = def; show(); day.retweak(); }); // double-click: reset one
+    inputs[k] = show; show(); el.append(row);
+  }
+  const btns = document.createElement('div'); btns.className = 'btns';
+  const reset = Object.assign(document.createElement('button'), { textContent: 'Reset' });
+  reset.onclick = () => { Object.assign(day.tweak, TWEAK); for (const f of Object.values(inputs)) f(); day.retweak(); };
+  const copy = Object.assign(document.createElement('button'), { textContent: 'Copy' });
+  copy.onclick = () => {
+    const diff = Object.fromEntries(Object.entries(day.tweak).filter(([k, v]) => v !== TWEAK[k]));
+    navigator.clipboard?.writeText(JSON.stringify(diff)).then(() => { copy.textContent = 'Copied'; setTimeout(() => copy.textContent = 'Copy', 1200); }, () => {});
+  };
+  btns.append(reset, copy); el.append(btns);
+  document.body.append(el);
+  return el;
+}
+
 // ---------------------------------------------------------------- time of day controller
 // base: the scene's fog range ({ near, far }) at multiplier 1. hooks: relight() re-bakes lighting-dependent
 // caches (tree impostors), bloom() returns the bloom pass (night adds a little).
@@ -349,6 +415,7 @@ export function timeOfDay({ U, sky, base, hour = 17.5, azimuth = 0, relight = nu
   const m4 = new THREE.Matrix4(), rx = new THREE.Matrix4().makeRotationX(Math.PI / 2 - LAT);
   let bloomAdd = 0, bakedDir = null, bakedSun = null, lastBake = -1e9, bakeTimer = 0, listeners = [];
   const st = { hour, clock: false, rate: 1 / 60 }; // clock: game hours per real second (1/60 = one game minute per second)
+  const tw = { ...TWEAK, ...loadTweak() }; // art-direction offsets on top of the keyframes (skyPanel)
 
   const relightNow = () => {
     clearTimeout(bakeTimer); bakeTimer = 0; lastBake = performance.now();
@@ -368,7 +435,7 @@ export function timeOfDay({ U, sky, base, hour = 17.5, azimuth = 0, relight = nu
 
   const apply = () => {
     const h = ((st.hour % 24) + 24) % 24;
-    paletteAt(h, P);
+    paletteAt(h, P); tweakPalette(P, tw);
     sunDir(h, sun).applyMatrix4(turn); moonDir(h, moon).applyMatrix4(turn);
     const sunAlt = Math.asin(sun.y) / D2R;
     // uNight: 0 in daylight, 1 once the sun is 8 deg under
@@ -424,6 +491,7 @@ export function timeOfDay({ U, sky, base, hour = 17.5, azimuth = 0, relight = nu
     set clock(on) { st.clock = !!on; lastT = performance.now(); },
     set rate(r) { st.rate = r; },
     onChange(f) { listeners.push(f); },
+    tweak: tw, retweak: () => { saveTweak(tw); apply(); },
     relight: relightNow,
     palette: P, sunDir: sun, moonDir: moon,
     label: h => { const m = Math.round((((h % 24) + 24) % 24) * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; },
