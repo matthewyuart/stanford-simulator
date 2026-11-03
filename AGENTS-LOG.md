@@ -889,3 +889,20 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
 - **Numbers (High, 1276x900 viewport, 2552x1800 px, spawn, same session, alternating fresh loads):** baseline copy (no windhover(), roble() walls and roof only) 31.2, 28.7, 31.3, 29.8 ms; with this work 24.0, 27.2, 31.9, 32.0 ms, then 34.2, 34.4 ms on a later load with slightly more geometry and no alternating baseline. Far too noisy to resolve 0.5 ms; the budget is NOT confirmed. 189 calls both ways, 1.96 -> 1.98 Mtris. Hand geometry: roble 13.5k tris, windhover 7.9k; no new materials or draw calls. GL 0, no console errors. No live walk-through was run.
 - **Gaps:** glass is opaque, so no interior or real water reflection (the pool's reflections are painted strips and do not change with view). No "ROBLE HALL" lettering. Monoliths are plain boxes. Grove ring, labyrinth detail, pavers and the block's rammed north end come from the plan only, with no ground photo; hedge and rose placement approximates one photo; side and rear walls of Roble and its south terraces have no ground photo. LiDAR tree crowns near the west walk are generic and block some views. `data/styles` not changed, so no re-pack.
 - Snaps: `.snaps/roble-final-{r-front,r-far,w-pool,w-mono,w-east,w-west,w-air}.png`, `roble-before-{front,air,windair}.png`.
+
+## sky 2026-11-03: real dusk and night, painted clouds, golden-hour buildings
+- `clouds.js`: clouds are two flat shapes in the sky dome, shadow and bright, laid out by azimuth and perspective height so they
+  stay long and horizontal in every direction (plane coordinates overhead). The bright shape is where stepping toward the light
+  leaves the cloud, plus loose strands at low sun. A raymarched volumetric version was tried and dropped: wrong look, more code.
+  `WEATHER` stays as the coarse cover for ground shadows, so those no longer line up with individual painted clouds.
+- Golden hour: new `gold` key and `uGold`. `toonShade` warms and brightens sunlit walls and roof slopes (not the ground); the
+  facade shader adds window glints (`stanford.js`, campus buildings only, not landmark glass). 19.4: less grade, deeper sun, more
+  shadow, thinner fog so distant buildings keep their colour.
+- A reference-picked pastel palette for sky and world was tried and reverted at the user's request; cloud colours and cover from
+  it stayed with the clouds. Their slider set is baked into the day keys (`BAKED`); sliders are neutral (storage key `triton.sky2`).
+- `kit.js` FOG: `todGrade` sinks saturated colour in low light via `uGradeLeaf`; `lampLight` adds warm pools from a baked map.
+  `sky.js` `bakeNightLights`; lamps and floods in `stanford.js` `streetProps`. Moon hidden by day (grey disc).
+- Numbers, spawn, High: dome ~0.2 ms (sky on vs off at 2552x1600, before the gold pass); gold on vs off shows no measurable cost,
+  though only at 1140x1718 with noisy runs (10.5-11.3 vs 11.1-11.7 ms). Draw calls unchanged at 194. Whole frame at 2552x1600 read
+  ~12, then ~14, then 15-16 ms through this session; the rise is not isolated and may include machine load, worth re-measuring.
+- Gaps: floods are hand-placed (church, Hoover, Quad) and light all faces; window glints don't reach landmark glass.

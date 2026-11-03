@@ -15,6 +15,7 @@
 // light direction and tint, shade colour, sky, clouds, fog colour and density, shadow strength, a night grade and
 // uNight (0 day .. 1 night) for lit windows, lanterns and stars.
 import * as THREE from 'three';
+import { CLOUD_PAINT } from './clouds.js';
 
 const D2R = Math.PI / 180;
 const LAT = 37.43 * D2R;          // Stanford
@@ -32,6 +33,45 @@ function horizontal(H, dec, out = new THREE.Vector3()) {
 export const sunDir = (hour, out) => horizontal((hour - SOLAR_NOON) * 15 * D2R, DEC, out);
 export const moonDir = (hour, out) => horizontal((hour - SOLAR_NOON) * 15 * D2R - MOON_LAG, MOON_DEC, out);
 
+// ---------------------------------------------------------------- tweaks
+// Live art-direction sliders applied after the keyframes, so they hold at every hour. Neutral defaults; the
+// current set persists in localStorage (triton.sky2), and "Copy" puts the non-default values on the clipboard.
+// [key, label, min, max, step, default]
+export const TWEAK_ROWS = [
+  ['skyBright', 'Sky bright', 0.5, 1.5, 0.01, 1],
+  ['skySat', 'Sky sat', 0, 2, 0.01, 1],
+  ['skyHue', 'Sky hue', -40, 40, 1, 0],
+  ['horizon', 'Horizon', 0.6, 1.4, 0.01, 1],
+  ['band', 'Sunset band', 0, 2, 0.01, 1],
+  ['glow', 'Sun glow', 0, 2, 0.01, 1],
+  ['halo', 'Sun halo', 0, 2, 0.01, 1],
+  ['sunWarm', 'Sun warmth', -1, 1, 0.01, 0],
+  ['sunBright', 'Sun bright', 0.6, 1.4, 0.01, 1],
+  ['shade', 'Shade', 0.5, 1.5, 0.01, 1],
+  ['clouds', 'Clouds', -0.5, 0.5, 0.01, 0],
+  ['cloudBright', 'Cloud bright', 0.6, 1.4, 0.01, 1],
+  ['haze', 'Haze', 0, 3, 0.01, 1],
+  ['stars', 'Stars', 0, 2, 0.01, 1],
+];
+const TWEAK = Object.fromEntries(TWEAK_ROWS.map(r => [r[0], r[5]]));
+const loadTweak = () => { try { return JSON.parse(localStorage.getItem('triton.sky2')) ?? {}; } catch { return {}; } };
+const saveTweak = tw => { try { localStorage.setItem('triton.sky2', JSON.stringify(tw)); } catch {} };
+const WARM = new THREE.Color('#ffa860'), COOL = new THREE.Color('#b8d0ff'), hsl = {};
+const sat = (c, s) => { const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; return c.setRGB(Math.max(0, l + (c.r - l) * s), Math.max(0, l + (c.g - l) * s), Math.max(0, l + (c.b - l) * s)); };
+function tweakPalette(P, t) {
+  for (const k of ['skyTop', 'skyMid']) { P[k].multiplyScalar(t.skyBright); if (t.skyHue) P[k].offsetHSL(t.skyHue / 360, 0, 0); }
+  for (const k of ['skyTop', 'skyMid', 'horizon', 'band']) sat(P[k], t.skySat);
+  P.horizon.multiplyScalar(t.horizon);
+  P.bandAmt *= t.band; P.glow.multiplyScalar(t.glow); P.halo *= t.halo;
+  if (t.sunWarm) P.sun.lerp(t.sunWarm > 0 ? WARM : COOL, Math.abs(t.sunWarm) * 0.6);
+  P.sun.multiplyScalar(t.sunBright);
+  P.shadeAmt = Math.min(1, P.shadeAmt * t.shade);
+  P.cover = THREE.MathUtils.clamp(P.cover + t.clouds, 0, 1);
+  for (const k of ['cloudLit', 'cloudShade', 'rim']) P[k].multiplyScalar(t.cloudBright);
+  P.fog[0] *= t.haze; P.fog[1] *= t.haze;
+  P.stars *= t.stars;
+}
+
 // ---------------------------------------------------------------- keyframes
 // Colours are sRGB hex; numbers interpolate linearly, colours in linear space, eased between keys.
 // sun: light tint on lit faces; shade/shadeAmt: shade colour (legacy model) and shade strength; fill/bounce: linear
@@ -40,19 +80,21 @@ export const moonDir = (hour, out) => horizontal((hour - SOLAR_NOON) * 15 * D2R 
 // fog: [distance density 1/m, height-fog density, height falloff 1/m, max, desaturation] (look-research §2.4: noon
 // gives ~15 % haze at 300 m, ~42 % at 1 km); shadow: sun-shadow strength; cshadow: cloud-shadow darkening;
 // grade/gradeMul/desat: the night exposure grade on lit surfaces (emissive windows and lanterns bypass it);
-// cover: cloud cover; halo: sun halo strength; bloom: extra bloom; stars.
+// gold: the low sun's glow on buildings (warmer, brighter sunlit walls and roofs, windows catching the sun);
+// leaf: how much further saturated colours (foliage, dry grass, tile) sink in low light, 1 = no further; lamps: street
+// and flood lights; cover: cloud cover; halo: sun halo strength; bloom: extra bloom; stars.
 const K = (h, o) => ({ h, ...o });
-const NIGHT = { // readable blue (Genshin night paving ~#5683ae, sky indigo, never black)
-  skyTop: '#16264e', skyMid: '#24406e', horizon: '#3a5a80', band: '#3a5a80', bandAmt: 0, glow: '#000000',
+const NIGHT = { // Stanford at night: deep blue sky, dark grounds, the warm stone and lamps carrying the picture
+  skyTop: '#060c2a', skyMid: '#0d1b4e', horizon: '#1f2d62', band: '#3b3a72', bandAmt: 0.45, glow: '#000000',
   sun: '#c4d4ff', shade: '#3a4a92', shadeAmt: 0.55, fill: [0.36, 0.44, 0.66], bounce: [0.05, 0.06, 0.09],
-  cloudLit: '#3e5890', cloudShade: '#1c2c58', rim: '#5d78b6', cover: 0.3,
-  fog: [0.0006, 0.0005, 1 / 30, 0.85, 0.35], shadow: 0, cshadow: 0, grade: 1, gradeMul: '#c2d0f2', desat: 0.35, halo: 0, bloom: 0.04, stars: 1,
+  cloudLit: '#2c3c70', cloudShade: '#0c1436', rim: '#46598f', cover: 0.3,
+  fog: [0.0021, 0.0012, 1 / 30, 0.96, 0.4], shadow: 0.35, cshadow: 0, grade: 1, gradeMul: '#4c5570', desat: 0.45, leaf: 0.42, lamps: 1, halo: 0, bloom: 0.08, stars: 1,
 };
-const BLUE_DEEP = {
-  skyTop: '#1a2a62', skyMid: '#30489a', horizon: '#5a6cae', band: '#7c70b0', bandAmt: 0.3, glow: '#140e26',
+const BLUE_DEEP = { // blue hour: the sky still holds light, the ground has already gone
+  skyTop: '#0e1a50', skyMid: '#26348a', horizon: '#5c4e8e', band: '#94608e', bandAmt: 0.4, glow: '#1c0e26',
   sun: '#c0c8f4', shade: '#3c4a96', shadeAmt: 0.55, fill: [0.36, 0.42, 0.64], bounce: [0.08, 0.07, 0.09],
-  cloudLit: '#5a6aac', cloudShade: '#252f6e', rim: '#a094cc', cover: 0.36,
-  fog: [0.0007, 0.0008, 1 / 28, 0.88, 0.3], shadow: 0, cshadow: 0, grade: 0.85, gradeMul: '#ccd2ee', desat: 0.26, halo: 0.2, bloom: 0.03, stars: 0.7,
+  cloudLit: '#4c5a9c', cloudShade: '#1a2258', rim: '#a094cc', cover: 0.34,
+  fog: [0.0016, 0.0012, 1 / 28, 0.94, 0.34], shadow: 0, cshadow: 0, grade: 1, gradeMul: '#646886', desat: 0.36, leaf: 0.45, lamps: 1, halo: 0.2, bloom: 0.06, stars: 0.7,
 };
 const KEYS = [
   K(0, NIGHT),
@@ -61,58 +103,64 @@ const KEYS = [
   K(5.3, { // morning blue hour: lavender sky, rosy horizon
     skyTop: '#22357e', skyMid: '#5a6cb4', horizon: '#c0a4c6', band: '#e6a2b2', bandAmt: 0.5, glow: '#3c2030',
     sun: '#d4b4d4', shade: '#4a559c', shadeAmt: 0.56, fill: [0.38, 0.42, 0.62], bounce: [0.14, 0.11, 0.12],
-    cloudLit: '#bca2c8', cloudShade: '#4c5194', rim: '#ffc0b8', cover: 0.44,
-    fog: [0.0012, 0.002, 1 / 22, 0.92, 0.3], shadow: 0, cshadow: 0, grade: 0.5, gradeMul: '#d4d4f0', desat: 0.18, halo: 0.4, bloom: 0.02, stars: 0.25 }),
+    cloudLit: '#9c88b4', cloudShade: '#3a3f80', rim: '#ffc0b8', cover: 0.44,
+    fog: [0.0012, 0.002, 1 / 22, 0.92, 0.3], shadow: 0, cshadow: 0, grade: 1, gradeMul: '#747290', desat: 0.3, halo: 0.4, bloom: 0.02, stars: 0.25, leaf: 0.5, lamps: 1 }),
   K(5.9, { // sunrise: peach horizon, pink band, first light, the marine layer in the valley
     skyTop: '#3a5aac', skyMid: '#97a2d8', horizon: '#ffc6a0', band: '#ff9e88', bandAmt: 0.7, glow: '#ff9440',
     sun: '#ffb27c', shade: '#6468b0', shadeAmt: 0.6, fill: [0.42, 0.46, 0.64], bounce: [0.30, 0.22, 0.16],
-    cloudLit: '#ffd0b4', cloudShade: '#8a80b8', rim: '#fff0c8', cover: 0.45,
-    fog: [0.001, 0.0016, 1 / 20, 0.94, 0.28], shadow: 0.35, cshadow: 0.08, grade: 0.12, gradeMul: '#e0dcf4', desat: 0.08, halo: 1, bloom: 0, stars: 0 }),
+    cloudLit: '#fba890', cloudShade: '#8f78a8', rim: '#fac0ab', cover: 0.55,
+    fog: [0.001, 0.0016, 1 / 20, 0.94, 0.28], shadow: 0.35, cshadow: 0.08, grade: 0.7, gradeMul: '#b4a4b4', desat: 0.12, halo: 1, bloom: 0, stars: 0, leaf: 0.55, lamps: 0.4, gold: 0.7 }),
   K(6.5, { // low morning sun, misty
     skyTop: '#4574c4', skyMid: '#a6b9e2', horizon: '#ffdcb8', band: '#ffc29c', bandAmt: 0.4, glow: '#ff9c58',
     sun: '#ffcc98', shade: '#7078b8', shadeAmt: 0.6, fill: [0.42, 0.47, 0.63], bounce: [0.32, 0.23, 0.14],
-    cloudLit: '#fff0dc', cloudShade: '#9a9cc8', rim: '#fff4d0', cover: 0.46,
-    fog: [0.0008, 0.0011, 1 / 22, 0.92, 0.25], shadow: 0.8, cshadow: 0.15, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 1, bloom: 0, stars: 0 }),
+    cloudLit: '#ffe0c8', cloudShade: '#a09cc8', rim: '#ffe8d0', cover: 0.55,
+    fog: [0.0008, 0.0011, 1 / 22, 0.92, 0.25], shadow: 0.8, cshadow: 0.15, grade: 0.15, gradeMul: '#e0d4cc', desat: 0.05, halo: 1, bloom: 0, stars: 0, leaf: 0.72, lamps: 0, gold: 1 }),
   K(9, { // crisp morning
     skyTop: '#3a7ed8', skyMid: '#98c4f0', horizon: '#e2ecf2', band: '#ffffff', bandAmt: 0, glow: '#3a3226',
     sun: '#fff6e6', shade: '#7a8ac6', shadeAmt: 0.58, fill: [0.42, 0.50, 0.60], bounce: [0.30, 0.22, 0.12],
-    cloudLit: '#ffffff', cloudShade: '#a8b8de', rim: '#ffffff', cover: 0.5,
-    fog: [0.0006, 0.0004, 1 / 30, 0.9, 0.22], shadow: 1, cshadow: 0.28, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.8, bloom: 0, stars: 0 }),
+    cloudLit: '#ffffff', cloudShade: '#b0c0e8', rim: '#ffffff', cover: 0.45,
+    fog: [0.0006, 0.0004, 1 / 30, 0.9, 0.22], shadow: 1, cshadow: 0.28, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.8, bloom: 0, stars: 0, gold: 0.08 }),
   K(13, { // noon: deep blue zenith, white cumulus
     skyTop: '#1c6cd0', skyMid: '#4aa4ea', horizon: '#c6ecf6', band: '#ffffff', bandAmt: 0, glow: '#262420',
     sun: '#fffaf0', shade: '#7c8cca', shadeAmt: 0.56, fill: [0.40, 0.52, 0.62], bounce: [0.30, 0.22, 0.12],
-    cloudLit: '#ffffff', cloudShade: '#a6cdee', rim: '#ffffff', cover: 0.55,
+    cloudLit: '#ffffff', cloudShade: '#b4c8ec', rim: '#ffffff', cover: 0.5,
     fog: [0.00055, 0.0002, 1 / 35, 0.9, 0.22], shadow: 1, cshadow: 0.3, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.7, bloom: 0, stars: 0 }),
   K(17.5, { // golden afternoon: the original Stanford palette
     skyTop: '#2a6ccc', skyMid: '#62a8e6', horizon: '#e6ecdc', band: '#ffd6ae', bandAmt: 0.12, glow: '#3c2a12',
     sun: '#fff0d6', shade: '#7f86bd', shadeAmt: 0.58, fill: [0.40, 0.48, 0.62], bounce: [0.34, 0.24, 0.12],
-    cloudLit: '#fff8ec', cloudShade: '#aec4e6', rim: '#fff2d8', cover: 0.5,
-    fog: [0.00055, 0.00025, 1 / 32, 0.9, 0.18], shadow: 1, cshadow: 0.28, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.85, bloom: 0, stars: 0 }),
+    cloudLit: '#fff8ec', cloudShade: '#b0bee6', rim: '#fff2d8', cover: 0.5,
+    fog: [0.00055, 0.00025, 1 / 32, 0.9, 0.18], shadow: 1, cshadow: 0.28, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.85, bloom: 0, stars: 0, gold: 0.3 }),
   K(19.4, { // golden hour: warmer bounce, bluer fill
     skyTop: '#4466ba', skyMid: '#a4acd8', horizon: '#ffd4a2', band: '#ffb27c', bandAmt: 0.5, glow: '#ff9840',
-    sun: '#ffc286', shade: '#7270b2', shadeAmt: 0.6, fill: [0.36, 0.42, 0.64], bounce: [0.42, 0.26, 0.10],
-    cloudLit: '#ffdcb8', cloudShade: '#9a90c2', rim: '#ffe6b0', cover: 0.5,
-    fog: [0.0007, 0.0004, 1 / 30, 0.92, 0.15], shadow: 0.9, cshadow: 0.2, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 1, bloom: 0, stars: 0 }),
+    sun: '#ffb878', shade: '#7270b2', shadeAmt: 0.68, fill: [0.36, 0.42, 0.64], bounce: [0.42, 0.26, 0.10],
+    cloudLit: '#ffd8b8', cloudShade: '#a290c0', rim: '#ffe8c0', cover: 0.58,
+    fog: [0.00048, 0.0004, 1 / 30, 0.92, 0.15], shadow: 1, cshadow: 0.2, grade: 0.2, gradeMul: '#e6d4c0', desat: 0.03, halo: 1, bloom: 0, stars: 0, leaf: 0.68, lamps: 0, gold: 1 }),
   K(20.45, { // sunset: orange horizon, coral band, violet zenith
-    skyTop: '#2e4496', skyMid: '#8a7fbc', horizon: '#ffa46c', band: '#ff7c6c', bandAmt: 0.85, glow: '#ff7228',
-    sun: '#ff9058', shade: '#5c5aa4', shadeAmt: 0.62, fill: [0.38, 0.38, 0.62], bounce: [0.40, 0.22, 0.10],
-    cloudLit: '#ffa486', cloudShade: '#6a5ea2', rim: '#ffd090', cover: 0.5,
-    fog: [0.0009, 0.0008, 1 / 30, 0.92, 0.15], shadow: 0.25, cshadow: 0.05, grade: 0.1, gradeMul: '#ece0f0', desat: 0.05, halo: 1, bloom: 0, stars: 0 }),
+    skyTop: '#34389a', skyMid: '#c2608e', horizon: '#ffb468', band: '#ff5c5c', bandAmt: 0.95, glow: '#ff6a20',
+    sun: '#ffa070', shade: '#5c5aa4', shadeAmt: 0.62, fill: [0.38, 0.38, 0.62], bounce: [0.40, 0.22, 0.10],
+    cloudLit: '#f4806c', cloudShade: '#a4708e', rim: '#fac0ab', cover: 0.62,
+    fog: [0.0009, 0.0008, 1 / 30, 0.92, 0.15], shadow: 0.3, cshadow: 0.05, grade: 0.6, gradeMul: '#c8aca4', desat: 0.08, halo: 1, bloom: 0, stars: 0, leaf: 0.42, lamps: 0.35, gold: 0.8 }),
   K(21.05, { // dusk: afterglow under a deepening blue
-    skyTop: '#1b2a72', skyMid: '#4c4e9e', horizon: '#d08c92', band: '#c47a9c', bandAmt: 0.6, glow: '#5a2418',
+    skyTop: '#141f6a', skyMid: '#4c3f96', horizon: '#d67c6c', band: '#c8587a', bandAmt: 0.8, glow: '#6a2414',
     sun: '#c098b4', shade: '#424892', shadeAmt: 0.56, fill: [0.36, 0.36, 0.58], bounce: [0.20, 0.14, 0.10],
-    cloudLit: '#c88ca4', cloudShade: '#3d4088', rim: '#ff9e80', cover: 0.45,
-    fog: [0.0008, 0.0008, 1 / 30, 0.9, 0.25], shadow: 0, cshadow: 0, grade: 0.45, gradeMul: '#d6d2ee', desat: 0.15, halo: 0.5, bloom: 0.02, stars: 0.2 }),
+    cloudLit: '#ec8ea6', cloudShade: '#8088c8', rim: '#f4a08c', cover: 0.55,
+    fog: [0.0012, 0.001, 1 / 30, 0.92, 0.28], shadow: 0, cshadow: 0, grade: 1, gradeMul: '#7c7690', desat: 0.25, halo: 0.5, bloom: 0.02, stars: 0.2, leaf: 0.42, lamps: 0.9 }),
   K(21.7, BLUE_DEEP),
   K(22.6, NIGHT),
   K(24, NIGHT),
 ];
+for (const k of KEYS) { k.leaf ??= 1; k.lamps ??= 0; k.gold ??= 0; }
+// The approved daytime look (set with the sky sliders), baked in; it fades out as the keys' own night grade takes over.
+const BAKED = { skyBright: 0.99, skySat: 1.01, skyHue: 2, horizon: 1.24, band: 1.19, glow: 1.02, halo: 1.07, sunWarm: 0.38, sunBright: 1.07, shade: 0.96, clouds: 0.1, cloudBright: 0.95, haze: 1.26, stars: 1.04 };
 const COLOR_KEYS = ['skyTop', 'skyMid', 'horizon', 'band', 'glow', 'sun', 'shade', 'cloudLit', 'cloudShade', 'rim', 'gradeMul'];
 const LIN = KEYS.map(k => {
   const o = { ...k };
   for (const c of COLOR_KEYS) o[c] = new THREE.Color(k[c]);
   for (const c of ['fill', 'bounce']) o[c] = new THREE.Color().setRGB(...k[c]); // already linear multipliers
   o.fog = k.fog.slice();
+  const w = 1 - k.grade, t = {};
+  for (const r of TWEAK_ROWS) t[r[0]] = r[5] + (BAKED[r[0]] - r[5]) * w;
+  tweakPalette(o, t);
   return o;
 });
 
@@ -193,6 +241,7 @@ export function createSky(U, FOG) {
     uniform float uBandAmt, uCloudCover, uCloudH, uHalo, uStars, uNight, uTime, uSunVis;
     uniform sampler2D uNoise; uniform mat3 uStarRot; uniform vec2 uCloudDrift;
     varying vec3 vWorld;
+    ${CLOUD_PAINT}
     float hash13(vec3 p){ p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
     void main(){
       vec3 v = normalize(vWorld - cameraPosition);
@@ -239,7 +288,7 @@ export function createSky(U, FOG) {
         float maria = smoothstep(0.5, 0.62, textureLod(uNoise, mp * 0.22 + 0.4, 0.0).a);
         vec3 moon = mix(vec3(1.0, 0.98, 0.9), vec3(0.78, 0.8, 0.86), maria * 0.8) * mix(1.25, 0.55, 1.0 - uNight);
         vec3 dark = c + vec3(0.012, 0.016, 0.03) * uNight;
-        float a = (1.0 - smoothstep(1.0 - mAA, 1.0 + mAA, md)) * mVis * mix(0.5, 1.0, uNight);
+        float a = (1.0 - smoothstep(1.0 - mAA, 1.0 + mAA, md)) * mVis * smoothstep(0.1, 0.6, uNight); // not by day: its unlit side reads as a grey disc
         c = mix(c, mix(dark, moon, lit), a);
       }
       c += vec3(0.5, 0.58, 0.85) * (pow(max(cm, 0.0), 900.0) * 0.35 + pow(max(cm, 0.0), 60.0) * 0.06) * uNight * mVis;
@@ -249,54 +298,24 @@ export function createSky(U, FOG) {
       float disc = smoothstep(cr - sAA, cr + sAA, cs);
       c = mix(c, uSunCol * 4.0, disc * uSunVis);                    // HDR: the diffusion bloom picks it up
 
-      // cumulus layer: a curved cloud deck projected over the dome, eroded billows with toon two-tone light
-      vec2 drift = uCloudDrift;
+      // cirrus: thin high streaks, warped so they curl and break, catching the sunset band
+      vec2 drift = uCloudDrift / 9000.0;
       float hc = max(h, 0.0);
-      vec2 p = v.xz / (hc * 0.9 + 0.1);
-      vec2 uv = p * 0.11 + cameraPosition.xz * (0.11 / uCloudH) + drift; // world-anchored: walking moves under them
-      float base = texture2D(uNoise, uv).r, detail = texture2D(uNoise, uv * 3.3 + drift * 1.7 + 0.37).b;
-      float cov = texture2D(uNoise, uv * 0.21 + 0.61).a;
-      float d = base - (1.0 - detail) * 0.2 * (1.0 - smoothstep(0.3, 0.6, base)); // erode the rims, keep the cores
-      float th = mix(0.55, 0.2, clamp(uCloudCover * (0.2 + 1.6 * cov), 0.0, 1.0));
-      float aa = fwidth(d) * 1.5 + 0.005;
-      float m = smoothstep(th - aa, th + aa, d);
-      // light: density falling off toward the light = the lit flank (a fixed overhead bias keeps noon readable)
-      vec2 toKey = normalize(uKeyDir.xz + vec2(0.0, 1e-3)) * mix(0.05, 0.025, uKeyDir.y);
-      float d2 = texture2D(uNoise, uv + toKey).r;
-      float thick = smoothstep(th, th + 0.3, d);
-      float L = 0.5 + (base - d2) * 4.0 + (0.35 - thick) * 0.3 + uKeyDir.y * 0.08;
-      float lit = smoothstep(0.42, 0.5, L);
-      vec3 cc = mix(uCloudShade, uCloudLit, lit) * (1.0 - 0.08 * thick);
-      cc = mix(cc, mix(uCloudShade, uHorizon, 0.35), (1.0 - lit) * (1.0 - smoothstep(0.0, 0.25, hc)) * 0.6); // far bellies pick up haze
-      float edge = 1.0 - smoothstep(th, th + 0.06, d);
-      float toward = pow(max(dot(v, uKeyDir), 0.0), 4.0);
-      cc += uRimCol * edge * (0.18 + 1.1 * toward) * m;
-      m *= smoothstep(0.015, 0.16, hc);
-
-      // cirrus: thin high streaks that catch the sunset band
       vec2 pc = v.xz / (hc * 0.75 + 0.25);
       vec2 q = vec2(pc.x * 0.8 + pc.y * 0.6, pc.y * 0.8 - pc.x * 0.6);
-      float ci = texture2D(uNoise, vec2(q.x * 0.035, q.y * 0.32) + drift * 0.6).g * texture2D(uNoise, q * 0.05 + 0.2).a;
-      ci = smoothstep(0.26, 0.42, ci) * smoothstep(0.03, 0.25, hc) * 0.4 * (0.4 + uCloudCover);
-      c = mix(c, mix(uCloudLit, uBandCol, uBandAmt * 0.6) * (0.92 + 0.12 * toward), ci);
+      vec2 cw = texture2D(uNoise, q * 0.07 + drift * 0.3).ga - 0.5;
+      float ci = texture2D(uNoise, vec2(q.x * 0.035, q.y * 0.3) + cw * 0.3 + drift * 0.6).g * texture2D(uNoise, q * 0.05 + cw * 0.12 + 0.2).a;
+      ci = smoothstep(0.24, 0.44, ci) * smoothstep(0.03, 0.25, hc) * 0.42 * (0.35 + uCloudCover);
+      c = mix(c, mix(uCloudLit, uBandCol, uBandAmt * 0.6), ci);
 
-      // cloud heads on the horizon: a billowy silhouette, top-lit toward the sun, sinking into the haze
-      // (only the low band can hold the bank or the mountains: everything below runs for h < 0.2 only, with
-      // texture gradients taken outside the branch)
-      float az = atan(v.x, v.z) / 6.2831853, bAA = fwidth(h) * 1.5;
-      vec2 gx = vec2(dFdx(az), 0.0), gy = vec2(dFdy(az), 0.0);
-      #define AZTEX(k, y) textureGrad(uNoise, vec2(az * k, y), gx * k, gy * k)
-      if (h < 0.2) {
-        float prof = 0.012 + 0.05 * pow(AZTEX(1.3, 0.37).r, 2.2) + 0.022 * AZTEX(5.0, 0.71).b; // low, irregular cloud heads (not a sawtooth)
-        prof *= 0.6 + 0.8 * uCloudCover;
-        float bank = 1.0 - smoothstep(prof - bAA, prof + bAA, h);
-        float btop = smoothstep(prof - 0.045, prof, h);
-        vec3 bc = mix(mix(uCloudShade, uCloudLit, 0.35 + 0.45 * side), uCloudLit, btop * (0.5 + 0.5 * side));
-        bc = mix(bc, uHorizon, 0.4) + uRimCol * btop * pow(side, 6.0) * 0.25;
-        c = mix(c, bc, bank * smoothstep(-0.01, 0.01, h) * 0.75);
-      }
-
-      c = mix(c, cc, m);
+      // the clouds: two flat shapes (clouds.js), the bright one warming toward the sun, both sinking into the haze low down
+      vec2 cl = cloudShapes(v, uCloudCover);
+      float sunward = pow(max(cs, 0.0), 3.0), low = 1.0 - smoothstep(0.0, 0.3, hc);
+      vec3 cShade = mix(uCloudShade, fogColor(v), low * low * 0.55);
+      vec3 cLit = mix(uCloudLit, uRimCol, sunward);
+      float fadeIn = smoothstep(0.012, 0.07, hc);
+      c = mix(c, cShade, cl.x * fadeIn);
+      c = mix(c, cLit, cl.y * fadeIn);
       // halo over everything (clouds included): a tight bright ring and a broad warm bloom
       float hg = 0.0336 / pow(1.5776 - 1.52 * cs, 1.5);             // Henyey-Greenstein, g = 0.76, / 4 pi
       c += uSunCol * (pow(max(cs, 0.0), 1400.0) * 1.2 + hg * 0.12 + pow(max(cs, 0.0), 10.0) * 0.06) * uHalo * uSunVis;
@@ -308,6 +327,9 @@ export function createSky(U, FOG) {
       // Santa Cruz Mountains: the long ridge (Black Mountain, Windy Hill, Skyline, Kings Mountain) 8-15 km off
       // from SSE round to WNW, ~3-4 deg up; faint East Bay hills toward the NE. Their own aerial perspective:
       // a desaturated blue from the palette, paling to the fog colour at the base, so terrain melts into them.
+      float az = atan(v.x, v.z) / 6.2831853;                       // (texture gradients taken outside the branch)
+      vec2 gx = vec2(dFdx(az), 0.0), gy = vec2(dFdy(az), 0.0);
+      #define AZTEX(k, y) textureGrad(uNoise, vec2(az * k, y), gx * k, gy * k)
       float A = 180.0 - az * 360.0, mAAh = fwidth(h) * 1.2;          // compass azimuth, degrees
       if (h < 0.1) {
       float n1 = AZTEX(6.0, 0.13).a, n2 = AZTEX(17.0, 0.58).r;
@@ -339,45 +361,6 @@ export function createSky(U, FOG) {
   return { mesh, uniforms };
 }
 
-// ---------------------------------------------------------------- tweaks
-// Live art-direction sliders applied after the keyframes, so they hold at every hour. Neutral defaults; the
-// current set persists in localStorage (triton.sky), and "Copy" puts the non-default values on the clipboard.
-// [key, label, min, max, step, default]
-export const TWEAK_ROWS = [
-  ['skyBright', 'Sky bright', 0.5, 1.5, 0.01, 1],
-  ['skySat', 'Sky sat', 0, 2, 0.01, 1],
-  ['skyHue', 'Sky hue', -40, 40, 1, 0],
-  ['horizon', 'Horizon', 0.6, 1.4, 0.01, 1],
-  ['band', 'Sunset band', 0, 2, 0.01, 1],
-  ['glow', 'Sun glow', 0, 2, 0.01, 1],
-  ['halo', 'Sun halo', 0, 2, 0.01, 1],
-  ['sunWarm', 'Sun warmth', -1, 1, 0.01, 0],
-  ['sunBright', 'Sun bright', 0.6, 1.4, 0.01, 1],
-  ['shade', 'Shade', 0.5, 1.5, 0.01, 1],
-  ['clouds', 'Clouds', -0.5, 0.5, 0.01, 0],
-  ['cloudBright', 'Cloud bright', 0.6, 1.4, 0.01, 1],
-  ['haze', 'Haze', 0, 3, 0.01, 1],
-  ['stars', 'Stars', 0, 2, 0.01, 1],
-];
-const TWEAK = Object.fromEntries(TWEAK_ROWS.map(r => [r[0], r[5]]));
-const loadTweak = () => { try { return JSON.parse(localStorage.getItem('triton.sky')) ?? {}; } catch { return {}; } };
-const saveTweak = tw => { try { localStorage.setItem('triton.sky', JSON.stringify(tw)); } catch {} };
-const WARM = new THREE.Color('#ffa860'), COOL = new THREE.Color('#b8d0ff'), hsl = {};
-const sat = (c, s) => { const l = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b; return c.setRGB(Math.max(0, l + (c.r - l) * s), Math.max(0, l + (c.g - l) * s), Math.max(0, l + (c.b - l) * s)); };
-function tweakPalette(P, t) {
-  for (const k of ['skyTop', 'skyMid']) { P[k].multiplyScalar(t.skyBright); if (t.skyHue) P[k].offsetHSL(t.skyHue / 360, 0, 0); }
-  for (const k of ['skyTop', 'skyMid', 'horizon', 'band']) sat(P[k], t.skySat);
-  P.horizon.multiplyScalar(t.horizon);
-  P.bandAmt *= t.band; P.glow.multiplyScalar(t.glow); P.halo *= t.halo;
-  if (t.sunWarm) P.sun.lerp(t.sunWarm > 0 ? WARM : COOL, Math.abs(t.sunWarm) * 0.6);
-  P.sun.multiplyScalar(t.sunBright);
-  P.shadeAmt = Math.min(1, P.shadeAmt * t.shade);
-  P.cover = THREE.MathUtils.clamp(P.cover + t.clouds, 0, 1);
-  for (const k of ['cloudLit', 'cloudShade', 'rim']) P[k].multiplyScalar(t.cloudBright);
-  P.fog[0] *= t.haze; P.fog[1] *= t.haze;
-  P.stars *= t.stars;
-}
-
 // The sky panel: one slider per tweak (with its value), Reset and Copy. Returns the element (starts hidden).
 export function skyPanel(day) {
   const el = document.createElement('div'); el.className = 'tune sky hidden';
@@ -403,6 +386,29 @@ export function skyPanel(day) {
   btns.append(reset, copy); el.append(btns);
   document.body.append(el);
   return el;
+}
+
+// ---------------------------------------------------------------- night lights
+// One small map instead of hundreds of real lights: R intensity, G ground height, B how high the light reaches (FOG's
+// lampLight). lights: [x, y, z, radius m, reach m, intensity 0..1], lamps and floodlit facades alike.
+export function bakeNightLights(U, lights) {
+  if (!lights.length) return;
+  const N = 1024, ys = lights.map(l => l[1]), y0 = Math.min(...ys), yr = Math.max(Math.max(...ys) - y0, 1);
+  let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9;
+  for (const [x, , z, r] of lights) { x0 = Math.min(x0, x - r); x1 = Math.max(x1, x + r); z0 = Math.min(z0, z - r); z1 = Math.max(z1, z + r); }
+  const ext = Math.max(x1 - x0, z1 - z0, 1) * 1.01, data = new Uint8Array(N * N * 4), best = new Float32Array(N * N);
+  for (const [x, y, z, r, reach, amt] of lights) {
+    const cx = (x - x0) / ext * N, cz = (z - z0) / ext * N, rt = r / ext * N;
+    for (let j = Math.max(0, Math.floor(cz - rt)); j <= Math.min(N - 1, Math.ceil(cz + rt)); j++) for (let i = Math.max(0, Math.floor(cx - rt)); i <= Math.min(N - 1, Math.ceil(cx + rt)); i++) {
+      const q = 1 - ((i + 0.5 - cx) ** 2 + (j + 0.5 - cz) ** 2) / (rt * rt); if (q <= 0) continue;
+      const v = q * q * amt, k = j * N + i;
+      data[k * 4] = Math.min(255, data[k * 4] + v * 255);
+      if (v > best[k]) { best[k] = v; data[k * 4 + 1] = (y - y0) / yr * 255; data[k * 4 + 2] = Math.min(255, reach / 96 * 255); }
+    }
+  }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  t.magFilter = t.minFilter = THREE.LinearFilter; t.needsUpdate = true;
+  U.uLampTex.value = t; U.uLampRect.value.set(x0, z0, 1 / ext, 1 / ext); U.uLampY.value.set(y0, yr);
 }
 
 // ---------------------------------------------------------------- time of day controller
@@ -457,7 +463,8 @@ export function timeOfDay({ U, sky, base, hour = 17.5, azimuth = 0, relight = nu
     U.uCloudShadow.value = P.cshadow * THREE.MathUtils.smoothstep(sunAlt, 3, 12);
     U.uShadowOn.value = P.shadow;
     U.uNight.value = night;
-    U.uGradeAmt.value = P.grade; U.uGradeMul.value.copy(P.gradeMul); U.uGradeDesat.value = P.desat;
+    U.uGradeAmt.value = P.grade; U.uGradeMul.value.copy(P.gradeMul); U.uGradeDesat.value = P.desat; U.uGradeLeaf.value = P.leaf;
+    U.uLampAmt.value = P.lamps; U.uGold.value = P.gold;
     if (sky) {
       const s = sky.uniforms;
       s.uMoonDir.value.copy(moon); s.uKeyDir.value.copy(key);
@@ -477,7 +484,7 @@ export function timeOfDay({ U, sky, base, hour = 17.5, azimuth = 0, relight = nu
   let lastT = performance.now();
   const tick = () => { // per rendered frame: the slow clock, and re-asserting shadow strength (a quality switch resets it)
     const now = performance.now(), dt = Math.min((now - lastT) / 1000, 0.25); lastT = now;
-    U.uCloudDrift.value.copy(U.uWind.value).multiplyScalar(U.uTime.value * 0.0016);
+    U.uCloudDrift.value.copy(U.uWind.value).multiplyScalar(U.uTime.value * 5); // metres; ~5 m/s
     if (st.clock) { st.hour = (st.hour + dt * st.rate) % 24; apply(); }
     else U.uShadowOn.value = P.shadow;
   };

@@ -8,6 +8,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createApp, styleMat, rng, at, segGeo, U, FOG, SHADOW, CAMFADE, TOON, makeMirror } from './kit.js';
 import { grassLayer, birds, NOISE } from './nature.js';
 import { makeTree } from './trees.js';
+import { bakeNightLights } from './sky.js';
 import FOLIAGE from './foliage-presets.js'; // tree + grass tuning (treelab.html, grasslab.html)
 
 const V3 = THREE.Vector3, V2 = THREE.Vector2;
@@ -872,9 +873,10 @@ function buildingMat() {
           float on = step(r, uNight * mix(0.42, 0.8, shop));
           vec3 wc = mix(vec3(1.0, 0.6, 0.25), vec3(1.0, 0.85, 0.58), r2);
           wc = mix(wc, vec3(0.72, 0.84, 1.0), step(0.94, r2));      // the odd cool screen-lit room
-          em = wc * glass * mix(0.4 * uNight, on, detail) * 1.25 * smoothstep(0.0, 0.3, uNight);
-          em += vec3(1.0, 0.58, 0.26) * arch * 0.3 * uNight * smoothstep(-0.5, spring + 1.0, v);
+          em = wc * glass * mix(0.4 * uNight, on, detail) * 0.72 * smoothstep(0.0, 0.3, uNight);
+          em += vec3(1.0, 0.58, 0.26) * arch * 0.13 * uNight * smoothstep(-0.5, spring + 1.0, v);
         }
+        if (uGold > 0.0 && glass > 0.0) em += vec3(1.0, 0.64, 0.28) * glass * uGold * 0.9 * pow(max(dot(n, uLightDir), 0.0), 2.0) * shadowAt(vWorld + n * 0.12); // windows catching the low sun
         vec3 gl = mix(vGlass, uSkyMid, 0.18 + 0.3 * clamp(fy / max(fh, 1.0), 0.0, 1.0)) * (1.0 - 0.28 * recess);
         col = mix(col, vTrim, frameM);
         col = mix(col, gl, glass);
@@ -1642,8 +1644,8 @@ function bakeImpostors(renderer, protos, rt = null, only = null) { // only: re-b
     rt = new THREE.WebGLRenderTarget(IMP_VIEWS * IMP_CELL, baked.length * IMP_CELL, { type: THREE.HalfFloatType });
     rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter; rt.texture.magFilter = THREE.LinearFilter;
   }
-  const saved = ['uGradeAmt', 'uFogNear', 'uFogFar', 'uShadowOn', 'uCloudShadow'].map(k => [k, U[k].value]), fogX = U.uFogExp.value.x;
-  U.uGradeAmt.value = 0; U.uFogNear.value = 1e6; U.uFogFar.value = 2e6; U.uShadowOn.value = 0; U.uCloudShadow.value = 0; U.uFogExp.value.x = 0;
+  const saved = ['uGradeAmt', 'uLampAmt', 'uFogNear', 'uFogFar', 'uShadowOn', 'uCloudShadow'].map(k => [k, U[k].value]), fogX = U.uFogExp.value.x;
+  U.uGradeAmt.value = 0; U.uLampAmt.value = 0; U.uFogNear.value = 1e6; U.uFogFar.value = 2e6; U.uShadowOn.value = 0; U.uCloudShadow.value = 0; U.uFogExp.value.x = 0;
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   const prevClear = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha(), prevFocus = U.uFocus.value.clone();
   renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); if (only === null) renderer.clear();
@@ -1919,9 +1921,11 @@ const PROTOS = {
 };
 const BIKE_COLS = ['#2b2b2b', '#e9e7e1', '#8c1515', '#2f5d8c', '#6f7a72', '#c8c3b5', '#3b5f3f', '#b8862f'].map(h => new THREE.Color(h));
 function streetProps(scene) {
+  const nightLights = [];
   const PC = 150, cellsMap = new Map(), r = rng(77), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new V3(1, 1, 1), p = new V3();
   const put = (type, x, z, rot, y = null, col = null) => {
     if (type === 'lamp' && seqNoLamp(x, z)) return; // photos: none in the Huang court, on the tiers or down in the road cut and dock
+    if (type === 'lamp') nightLights.push([x, y ?? groundTop(x, z), z, 17, 8, 0.6]);
     const k = `${Math.floor(x / PC)},${Math.floor(z / PC)}`;
     if (!cellsMap.has(k)) cellsMap.set(k, { cx: (Math.floor(x / PC) + 0.5) * PC, cz: (Math.floor(z / PC) + 0.5) * PC, items: {} });
     const it = cellsMap.get(k).items; (it[type] ??= []).push([m.compose(p.set(x, y ?? groundTop(x, z), z), q.setFromEuler(e.set(0, rot, 0)), one).toArray(), col]);
@@ -2009,6 +2013,11 @@ function streetProps(scene) {
       im.computeBoundingSphere(); im.userData.type = type; g.add(im);
     }
   }
+  // Floodlit at night (photos): the church front and Hoover Tower; a low wash around the Quad's arcades.
+  const flood = (lat, lon, r, reach, amt) => { const [x, z] = proj(lat, lon); nightLights.push([x, groundTop(x, z), z, r, reach, amt]); };
+  flood(37.42685, -122.17036, 58, 46, 0.85); flood(37.42760, -122.16680, 34, 96, 1);
+  flood(37.42745, -122.17036, 120, 9, 0.14);
+  bakeNightLights(U, nightLights);
   const RANGE = { lamp: 340, burgher: 300, bench: 220, rack: 170, bike: 150, signal: 300, sculpture: 300, shelter: 240, stop: 200, yield: 200, busstop: 200,
     bluephone: 220, picnic: 200, infoboard: 160, postbox: 140, bin: 130, hoop: 130, hydrant: 120, bollard: 120, drinking: 110 };
   return pos => {

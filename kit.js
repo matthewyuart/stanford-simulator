@@ -12,6 +12,7 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createSky, timeOfDay, skyPanel } from './sky.js';
+import { WEATHER } from './clouds.js';
 import { createAvatar } from './player.js';
 import { funSettings } from './fun.js';
 
@@ -58,12 +59,15 @@ export const U = {
   uNight: { value: 0 },                            // 0 day .. 1 night: lit windows, lanterns, stars
   uSunDir: { value: new V3(0, 1, 0) },             // the real sun (uLightDir may be the moon, or a lifted sun)
   uFogGlow: { value: new THREE.Color(0, 0, 0) },   // sun-side glow added to the fog/horizon colour
-  uGradeAmt: { value: 0 }, uGradeMul: { value: new THREE.Color(1, 1, 1) }, uGradeDesat: { value: 0 }, // night exposure grade
+  uGradeAmt: { value: 0 }, uGradeMul: { value: new THREE.Color(1, 1, 1) }, uGradeDesat: { value: 0 }, uGradeLeaf: { value: 1 }, // low-light exposure grade
+  // lamps and floodlights (sky.js bakeNightLights): a map of warm pools, read only while uLampAmt > 0
+  uLampTex: { value: null }, uLampRect: { value: new THREE.Vector4() }, uLampY: { value: new THREE.Vector2(0, 1) }, uLampAmt: { value: 0 },
+  uGold: { value: 0 }, // 0 .. 1 golden hour on buildings (toonShade, window glints)
   // aerial perspective (FOG): x distance density 1/m (0 = the legacy linear uFogNear..uFogFar fog), y height-fog density,
   // z height-fog falloff 1/m, w height-fog base y; uFogMisc: x max fog, y aerial desaturation
   uFogExp: { value: new THREE.Vector4(0, 0, 0.03, 0) }, uFogMisc: { value: new THREE.Vector2(1, 0) },
   // cloud shadows (SHADOW): the sky's cloud deck projected along uCloudSun onto the world; uCloudShadow = darkening
-  uCloudTex: { value: null }, uCloudShadow: { value: 0 }, uCloudCover: { value: 0.5 }, uCloudH: { value: 300 },
+  uCloudTex: { value: null }, uCloudShadow: { value: 0 }, uCloudCover: { value: 0.5 }, uCloudH: { value: 1500 },
   uCloudSun: { value: new V3(0, 1, 0) }, uCloudDrift: { value: new THREE.Vector2() },
 };
 
@@ -87,16 +91,14 @@ function mixPalette(a, b, t) {
 
 // ---------------------------------------------------------------- shaders
 // Sun shadows from an orthographic depth map; 3x3 PCF keeps edges soft enough to band nicely.
-// Cloud shadows: the sky's cumulus deck (same noise, threshold and drift as sky.js) traced along the light onto
-// the world, so the shadows on the lawns are the clouds overhead. Off (uCloudShadow 0) at night.
+// Cloud shadows: the clouds' weather map (clouds.js) traced along the light onto the world, so the shadows on the
+// lawns are the clouds overhead. Off (uCloudShadow 0) at night.
 export const SHADOW = /* glsl */`
 uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex; uniform mat4 uShadowMatrix; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH; uniform vec2 uShadowTexel, uCloudDrift; uniform vec3 uCloudSun;
+${WEATHER}
 float cloudShadow(vec3 wp){
   if (uCloudShadow <= 0.0) return 1.0;
-  vec2 q = (wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y)) * (0.11 / uCloudH) + uCloudDrift;
-  float base = texture2D(uCloudTex, q).r, cov = texture2D(uCloudTex, q * 0.21 + 0.61).a;
-  float th = mix(0.55, 0.2, clamp(uCloudCover * (0.2 + 1.6 * cov), 0.0, 1.0));
-  return 1.0 - uCloudShadow * smoothstep(th - 0.04, th + 0.06, base * 0.92);
+  return 1.0 - uCloudShadow * cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 0.0).x;
 }
 float shadowAt(vec3 wp){
   float cs = cloudShadow(wp);
@@ -145,7 +147,7 @@ void lodFade(vec3 origin){
 // toonShade(col, n, d, sh, s): d = dot(n, light), sh = shadow-map visibility (0..1), s = shade strength.
 // Hosts declare uShadeColor and uSunTint themselves.
 export const TOON = /* glsl */`
-uniform vec3 uFill, uBounce; uniform float uShadeModel;
+uniform vec3 uFill, uBounce; uniform float uShadeModel, uGold;
 // Shadow is never lighter than the sunlit surface it falls on: the cool fill keeps its hue but is held to at most
 // 60% of the lit luminance (Genshin's two-tone split), easing off at dusk/night when the sun no longer dominates.
 vec3 shadeCap(vec3 shade, vec3 lit){
@@ -163,13 +165,16 @@ vec3 toonShade(vec3 col, vec3 n, float d, float sh, float s){
   float ramp = mix(1.0, mix(0.8, 1.0, smoothstep(0.1, 0.6, d)), wall);
   // Same for walls turned away: darker as they face further from the sun. After shadeCap, which would flatten it, and it never touches cast shadow (d > -0.05).
   shade *= mix(1.0, mix(1.0, 0.78, smoothstep(0.05, 0.5, -d)), wall);
+  // Golden hour: what faces the low sun glows, walls and roof slopes but not the ground, against the cool shade side.
+  lit *= mix(vec3(1.0), vec3(1.26, 1.06, 0.82), uGold * smoothstep(0.0, 0.5, d) * (1.0 - smoothstep(0.9, 1.0, n.y)));
   return mix(shade, lit * ramp, nl * sh);
 }`;
 
 // Aerial perspective (look-research #2): exponential distance fog plus analytic height fog (iq), capped at
 // uFogMisc.x so far silhouettes survive, with slight desaturation. uFogExp.x == 0 keeps the legacy linear fog.
 export const FOG = /* glsl */`
-uniform vec3 uHorizon, uSunDir, uFogGlow, uGradeMul; uniform float uFogNear, uFogFar, uFogPow, uGradeAmt, uGradeDesat;
+uniform vec3 uHorizon, uSunDir, uFogGlow, uGradeMul; uniform float uFogNear, uFogFar, uFogPow, uGradeAmt, uGradeDesat, uGradeLeaf, uLampAmt;
+uniform sampler2D uLampTex; uniform vec4 uLampRect; uniform vec2 uLampY;
 uniform vec4 uFogExp; uniform vec2 uFogMisc;
 float fogF(vec3 wp){ vec3 rd = wp - cameraPosition; float d = length(rd);
   if (uFogExp.x <= 0.0) return pow(clamp((d - uFogNear) / (uFogFar - uFogNear), 0., 1.), uFogPow);
@@ -178,10 +183,23 @@ float fogF(vec3 wp){ vec3 rd = wp - cameraPosition; float d = length(rd);
   return min(1.0 - exp(-d * uFogExp.x - max(fh, 0.0)), uFogMisc.x); }
 vec3 aerial(vec3 c, float f){ return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), f * uFogMisc.y); }
 vec3 fogColor(vec3 v){ float g = max(dot(normalize(vec3(v.x, 0.0, v.z) + 1e-6), uSunDir), 0.0); g *= g; return uHorizon + uFogGlow * g * g * (0.4 + 0.6 * g); }
+// Low light takes colour before it takes brightness: stone keeps some value while foliage, dry grass and tile, whose
+// colour is most of what they have, drop away (and come back under a lamp).
 vec3 todGrade(vec3 c){ if (uGradeAmt <= 0.0) return c;
-  return mix(c, mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), uGradeDesat) * uGradeMul, uGradeAmt); }
-vec3 applyFog(vec3 c, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c), f), fogColor(wp - cameraPosition), f); }
-vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c), f) + e, fogColor(wp - cameraPosition), f); }`;
+  float Y = dot(c, vec3(0.2126, 0.7152, 0.0722)), hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
+  float leaf = max(smoothstep(0.0, 0.3, (c.g - max(c.r, c.b)) / max(Y, 1e-3)), smoothstep(0.66, 0.88, sat));
+  return mix(c, mix(c, vec3(Y), uGradeDesat) * uGradeMul * mix(1.0, uGradeLeaf, leaf), uGradeAmt); }
+// Warm light from the lamp map, falling off above each light's reach.
+vec3 lampLight(vec3 c, vec3 wp){ if (uLampAmt <= 0.0) return vec3(0.0);
+  vec2 uv = (wp.xz - uLampRect.xy) * uLampRect.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
+  vec4 l = texture2D(uLampTex, uv); if (l.r < 0.004) return vec3(0.0);
+  float up = wp.y - (uLampY.x + l.g * uLampY.y), reach = l.b * 96.0 + 0.5;
+  float Y = dot(c, vec3(0.2126, 0.7152, 0.0722)), hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
+  float leaf = max(smoothstep(0.0, 0.3, (c.g - max(c.r, c.b)) / max(Y, 1e-3)), smoothstep(0.66, 0.88, sat));
+  return c * vec3(1.0, 0.6, 0.27) * 2.6 * mix(1.0, 0.4, leaf) * l.r * uLampAmt * (1.0 - smoothstep(reach * 0.55, reach, up)); } // lawns and leaves take the light less than stone
+vec3 applyFog(vec3 c, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f), fogColor(wp - cameraPosition), f); }
+vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f) + e, fogColor(wp - cameraPosition), f); }`;
 
 const VS = /* glsl */`
 uniform float uTime, uSway;
