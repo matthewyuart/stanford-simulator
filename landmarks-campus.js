@@ -19,12 +19,13 @@ export const replaces = OFF ? [] : [
   'w30775809', 'w26252222', 'w232805686', 'w232805683', // Old Union, Tresidder, Bookstore, Clock Tower pergola
   'w232805722', 'w232805663', // Memorial Auditorium, Cubberley
   'w81794792', 'w81794794', 'w232841885', 'w232841933', 'w81794793', // Huang, Spilker, Gates, Packard, Y2E2
+  'w1434557267', 'w232841892', // CoDa, Hewlett Teaching Center
   'w205182889', 'r12236339', 'w158630340', // Bing Concert Hall, Cantor Arts Center, Clark Center
   'w232841906', 'w232841915', 'w232841954', // Encina Hall west, centre, east
   // second wave
   'w232805685', 'w232805717', 'w232805735', 'w333374283', 'r3126352', // Lathrop, Littlefield, Law, Arrillaga Dining, FloMo
   'w343020505', 'w343020506', 'w343020507', 'w182440069', 'w30775908', 'w182440070', 'w30775913', 'w182440071', 'w31711622', // Wilbur houses + dining
-  'r22862', 'w232805733', // Stern, Roble
+  'r22862', 'w232805733', 'w518906031', // Stern, Roble, Windhover
   'w518906030', 'w917710378', 'w1040629368', 'w1040231570', 'w1040629369', 'w1040629366', 'w1040629365', 'w1040377400', 'w1040629367', 'w1040629370', // Lagunita Court
   'w307364465', 'w86355804', // Shriram, Allen
   'r12460152', // Braun Music Center (Lasuen Mall passes through it; braun() below)
@@ -484,7 +485,7 @@ export function build(ctx) {
       shp.moveTo(-w / 2, 12.6); shp.lineTo(w / 2, 12.6); shp.lineTo(w / 2, sp); shp.quadraticCurveTo(w / 2, top, 0, top); shp.quadraticCurveTo(-w / 2, top, -w / 2, sp); shp.closePath();
       dk.push(new THREE.ShapeGeometry(shp, 6).applyMatrix4(M));
       gs.push(box(-w / 2, w / 2, 13.55, 13.65, 0.02, 0.12).applyMatrix4(M), box(-w / 2 - 0.1, w / 2 + 0.1, 12.45, 12.7, 0, 0.35).applyMatrix4(M));
-      if (wide && i % 2 === 0) rust.push(box(-w / 2, w / 2, 4.3, 4.75, 0, 1.4).applyMatrix4(M));
+      if (i === 2) { rust.push(box(-4.3, 4.3, 0.85, 1.3, 0, 1.5).applyMatrix4(M)); for (const y of [1.55, 1.8, 2.05, 2.3]) gs.push(box(-4.3, 4.3, y, y + 0.04, 1.45, 1.5).applyMatrix4(M)); } // the red balcony (Commons Huang 1-3)
     }
     putAll(Fh, dk, '#3a3d48'); putAll(Fh, gs, '#e9e5dc'); putAll(Fh, rust, '#8a4b2e');
     // freestanding arcades: stone piers carrying a thin pale fabric canopy
@@ -495,26 +496,15 @@ export function build(ctx) {
       putAll(F, parts, '#cdb68c');
       put(F, box(u0 - 0.8, u1 + 0.8, 4.75, 4.85, v0 - 0.8, v1 + 0.8), '#f1eee6');
     };
-    colon(-28, 70, 27, 31.5); colon(-28, 11, 102, 106.5); colon(46, 70, 102, 106.5);
+    colon(-28, 70, 27, 31.5); colon(-28, 11, 102, 106.5); // the east half is engQuadGround's stone arcade (photos)
   }
 
   // Gates (RAMSA 1996), Packard, Y2E2: the SEQ's other faces, restyled on their own footprints and baked roofs.
   function engNeighbours() {
     begin('engNeighbours');
-    const gb = byId.get('w232841885'), pb = byId.get('w232841933'), yb = byId.get('w81794793');
+    const gb = byId.get('w232841885'), yb = byId.get('w81794793'); // Packard: hewlettPackard()
     if (gb) addBuilding(gb.rings, 16.6, style({ wall: '#dcc59b', roof: '#b4573a', trim: '#e6d4ae', glass: '#3f4859', win: { type: 'punched', w: 1.3, h: 2.0, sp: 2.9, sill: 1.0 }, floorH: 3.9,
       base: { h: 1.2, col: '#c8ad7e' }, cornice: { h: 0.6, col: '#e6d4ae' }, ground: 'arcade', arcade: { span: 4.0, spring: 3.0 } }), { id: gb.id, idx: gb.idx, ground: gb.g });
-    if (pb) {
-      addBuilding(pb.rings, 14, style({ wall: '#dcc8a2', roof: '#cfc6b4', trim: '#9aa29a', glass: '#4a6074', win: { type: 'curtain_wall', w: 3, h: 3.6, sp: 3.0, sill: 0 }, floorH: 4.4, ground: 'glass', base: null, cornice: { h: 0.6, col: '#e8dcc0' } }),
-        { ground: pb.g, roof: 'flat' });
-      const Fp = frame(-360, -170, 14.6, pb.g);
-      block(Fp, 2, 46, -60, -32, 17.2, style({ wall: '#e3d3b0', roof: '#cfc6b4', trim: '#e8dcc0', glass: '#4a6074', win: { type: 'ribbon', w: 2, h: 1.6, sp: 4, sill: 0.4 }, floorH: 3.2 }), 'flat', 14);
-      // trabeated arcade stepping south into Via Pueblo / the quad
-      const parts = [];
-      for (let i = 0; i <= 14; i++) { const u = -5 + i * 4.6; parts.push(box(u - 0.4, u + 0.4, 0, 4.2, -21.6, -20.8)); post(Fp, u, -21.2, 0.45); }
-      parts.push(box(-5.5, 60, 4.2, 4.9, -22.2, -20.4));
-      putAll(Fp, parts, '#d3bf98');
-    }
     if (yb) addBuilding(yb.rings, 15.3, style({ wall: '#d6c095', roof: '#b4573a', trim: '#8b5a3c', glass: '#3c4a5a', win: { type: 'grid', w: 2.2, h: 2.4, sp: 3.0, sill: 0.8 }, floorH: 3.9,
       base: { h: 1.0, col: '#c2a77a' }, cornice: { h: 0.6, col: '#e6d4ae' }, ground: 'glass' }), { id: yb.id, idx: yb.idx, ground: yb.g });
   }
@@ -740,27 +730,24 @@ export function build(ctx) {
     }
     return { F, parts: out };
   }
-  // Ivy (Roble): the wall itself turns ivy-green bay by bay, as an overlay 4 cm proud of the facade that carries the
-  // same window layout (u measured from the parent edge's first bay, as walls() lays it out: count = floor((L-1)/sp),
-  // offset o = (L - count*sp)/2), so the windows peep through the leaves. Heights random-walk from bay to bay and
-  // the top edge billows with leafy scallops.
-  function ivy(ch, e, g, top, fx, r, { cover = 0.85, col = ['#4a6b38', '#6f9548'] } = {}) {
-    const sp = fx.F[3], k = Math.max(0, Math.floor((e.L - 1) / sp)), o = (e.L - k * sp) / 2, n = [e.n[0], 0, e.n[1]], c0 = col3(col[0]), c1 = col3(col[1]);
-    const cut = [0, ...Array.from({ length: k + 1 }, (_, i) => o + i * sp), e.L].filter((v, i, a) => i === 0 || v - a[i - 1] > 0.05);
-    let hh = top * (0.4 + r() * 0.5); const caps = [];
-    for (let i = 0; i < cut.length - 1; i++) {
-      hh = clamp(hh + (r() - 0.5) * 4.5, 0, top - 0.6); if (r() > cover || hh < 1.2) continue;
-      const s0 = cut[i], s1 = cut[i + 1], P = s => [e.a[0] + e.t[0] * s + e.n[0] * 0.04, e.a[1] + e.t[1] * s + e.n[1] * 0.04], A = P(s0), Bq = P(s1), y1 = g + hh;
-      const mix = t => c0.map((v, j) => v + (c1[j] - v) * t), cb = mix(0), ct = mix(hh / top);
-      const V = (p, y, s, c) => [[p[0], y, p[1]], [s - o, y - g]];
-      // two tris with per-vertex colour: push them as two calls so the gradient survives (tri takes one colour)
-      tri(ch, [V(A, g - 1, s0), V(Bq, g - 1, s1), V(Bq, y1, s1)], n, ct, [0, 0, top, k * sp], fx);
-      tri(ch, [V(A, g - 1, s0), V(Bq, y1, s1), V(A, y1, s0)], n, ct, [0, 0, top, k * sp], fx);
-      count(2);
-      const m = Math.max(1, Math.round((s1 - s0) / 0.9));
-      for (let j = 0; j < m; j++) { const sc = s0 + (j + 0.5) * (s1 - s0) / m, rr = (s1 - s0) / m * (0.55 + r() * 0.25); caps.push(new THREE.CircleGeometry(rr, 7, 0, Math.PI).translate(e.L / 2 - sc, hh - 0.05, 0.045)); }
+  // Ivy (Roble): leafy clumps climbing the wall in vines. blobs are [centre s along the edge, half width, y0, y1];
+  // holes [s0, s1, y0, y1] stay clear so the windows are never covered. Every leaf disc is tilted a little: discs in
+  // one plane within 8 cm of the wall would make separateCoplanar() push the wall back behind them (up to ~1 m).
+  function ivy(ch, e, g, blobs, holes, r, { cell = 0.42, rad = [0.22, 0.38], col = ['#34592c', '#47733a', '#5f8d45'] } = {}) {
+    const gs = col.map(() => []);
+    const leaf = (s, yy, rr, k) => gs[k].push(new THREE.CircleGeometry(rr, 5, r() * 6).rotateX((r() - 0.5) * 0.5).rotateY((r() - 0.5) * 0.5).translate(e.L / 2 - s, yy, 0.16 + k * 0.05));
+    for (const [sc, sh, y0, y1] of blobs) {
+      const n = Math.round(2 * sh * (y1 - y0) / (cell * cell));
+      for (let i = 0; i < n; i++) {
+        const t = r(), yy = y0 + t * (y1 - y0), dx = r() * 2 - 1, s = sc + dx * sh, rr = rad[0] + r() * (rad[1] - rad[0]);
+        if (Math.abs(dx) > 1 - 0.45 * t * t || s < 0.3 || s > e.L - 0.3) continue; // vines narrow as they climb
+        if (holes.some(([a, b, c, d]) => s > a - rr * 0.8 && s < b + rr * 0.8 && yy > c - rr * 0.8 && yy < d + rr * 0.8)) continue;
+        // a dark mass behind every third leaf fills the clump with few triangles
+        if (i % 3 === 0) leaf(s, yy, rr * 1.9, 0);
+        leaf(s, yy + (r() - 0.5) * 0.2, rr, 1 + Math.floor(r() * (col.length - 1)));
+      }
     }
-    if (caps.length) putAll({ ...W0, ch }, at(caps, EM(e.m, g, e.t)), col[1]);
+    gs.forEach((g1, k) => { if (g1.length) putAll({ ...W0, ch }, at(g1, EM(e.m, g, e.t)), col[k]); });
   }
 
   // ---------------------------------------------------------------- Lathrop Library (former GSB South, 1966)
@@ -979,16 +966,29 @@ export function build(ctx) {
         rail.push(...at(rs, M)); if (e.L < 18) break;
       }
     }
-    for (const [e] of longest) { // slatted pergola entries between deep orange-red fins, the dark breezeway behind
-      const M = EM(e.m, b.g, e.t);
-      fin.push(...at([box(-2.6, -2.2, 0, 3.7, 0, 3.4), box(2.2, 2.6, 0, 3.7, 0, 3.4), box(-2.6, 2.6, 3.7, 3.9, 0, 3.4)], M));
-      for (let k = 0; k < 7; k++) slat.push(...at([box(-2.2, 2.2, 3.45, 3.62, 0.35 + k * 0.45, 0.47 + k * 0.45)], M));
-      dk.push(...at([box(-1.7, 1.7, 0.05, 2.9, -0.6, 0.03)], M));
-      rail.push(...at([box(-2.1, -2.06, 0, 0.95, 0.4, 3.3), box(2.06, 2.1, 0, 0.95, 0.4, 3.3)], M)); // ramp rails
-      for (const x of [-2.4, 2.4]) { const p = wp(e, x, 0.2), q = wp(e, x, 3.4); addSeg(p[0], p[1], q[0], q[1]); }
+    // Along-edge shift (metres along the walk, keyed to each edge's midpoint) keeps the LiDAR trees off the entries;
+    // stanford.js STERN_ENTRIES paints the matching concrete landings.
+    const SHIFT = [[447.5, 264.8, 1.8], [389.1, 249.8, 7], [377.9, 261.5, 5], [449, 282.3, -2], [460.3, 305.8, 7]];
+    const hedge = [], curb = [];
+    for (const [e] of longest) { // slatted pergola entries between deep orange-red fins, clipped hedges in coral-curbed beds either side
+      const su = SHIFT.find(q => Math.hypot(q[0] - e.m[0], q[1] - e.m[1]) < 1)?.[2] ?? 0, M = EM(e.m, b.g, e.t), X = x => x - su;
+      fin.push(...at([box(X(-2.6), X(-2.2), -0.3, 3.7, 0, 3.4), box(X(2.2), X(2.6), -0.3, 3.7, 0, 3.4), box(X(-2.6), X(2.6), 3.7, 3.9, 3.1, 3.4)], M));
+      for (let k = 0; k < 7; k++) slat.push(...at([box(X(-2.2), X(2.2), 3.45, 3.62, 0.35 + k * 0.45, 0.47 + k * 0.45)], M));
+      face({ ...W0, ch }, wp(e, X(1.7), 0.24), wp(e, X(-1.7), 0.24), b.g - 0.1, b.g + 2.9, '#34454f'); // glazed double door
+      band.push(...at([box(X(-0.04), X(0.04), 0, 2.9, 0.24, 0.29), box(X(-1.7), X(1.7), 2.32, 2.4, 0.24, 0.29), box(X(-1.76), X(-1.68), 0, 2.96, 0.2, 0.29), box(X(1.68), X(1.76), 0, 2.96, 0.2, 0.29), box(X(-1.76), X(1.76), 2.9, 2.98, 0.2, 0.29)], M)); // door leaves, transom bar
+      for (const sx of [-1, 1]) { // handrails up the entry, then the planting beds
+        const rx = X(sx * 1.95), rs = [box(rx - 0.03, rx + 0.03, 0.9, 0.96, 0.4, 3.3)];
+        for (const z of [0.5, 1.85, 3.2]) rs.push(box(rx - 0.025, rx + 0.025, -0.1, 0.92, z - 0.025, z + 0.025));
+        rail.push(...at(rs, M));
+        const h0 = X(sx > 0 ? 2.9 : -6), h1 = X(sx > 0 ? 6 : -2.9);
+        hedge.push(...at([box(h0 + 0.1, h1 - 0.1, -0.2, 1.05, 0.55, 1.65)], M));
+        curb.push(...at([box(h0, h1, -0.2, 0.22, 0.4, 1.8)], M));
+        addSeg(...wp(e, h0, 1.1), ...wp(e, h1, 1.1));
+      }
+      for (const x of [X(-2.4), X(2.4)]) { const p = wp(e, x, 0.2), q = wp(e, x, 3.4); addSeg(p[0], p[1], q[0], q[1]); }
     }
     const WC = { ...W0, ch };
-    putAll(WC, band, SAGE); putAll(WC, fas, FASC); putAll(WC, fin, DEEP); putAll(WC, slat, '#f2ede4'); putAll(WC, dk, '#4a3a34'); putAll(WC, rail, RAIL); putAll(WC, slab, '#d9795a');
+    putAll(WC, band, SAGE); putAll(WC, fas, FASC); putAll(WC, fin, DEEP); putAll(WC, slat, '#f2ede4'); putAll(WC, dk, '#4a3a34'); putAll(WC, rail, RAIL); putAll(WC, slab, '#d9795a'); putAll(WC, curb, '#d5704c'); putAll(WC, hedge, ['#4d7a3c', '#7fa958', 0, 1.05]);
     sternCourts();
   }
   // Courts between Stern and Wilbur (Esri imagery; OSM pitches; Stanford Daily 2012 "Where's our sand?"): two full
@@ -1028,28 +1028,217 @@ export function build(ctx) {
   }
 
   // ---------------------------------------------------------------- Roble Hall (1918) and Lagunita Court (1934)
-  // Roble: Commons "View of Roble Hall.jpg", "Roble Hall … August 16 2022.jpg": a three-storey H of warm tan
-  // stucco smothered in ivy, white-sashed windows, a central round-arched doorway with a balcony, low hips.
+  // Roble: Commons "Roble Hall at Stanford University on August 16 2022.jpg" and "View of Roble Hall.jpg", Esri z19
+  // for the plan, LiDAR for heights (eave 11.24, ridge 15.97). Dusty rose-tan stucco, weathered taupe tile (not red),
+  // three floors of white double-hung sash in pale moulded surrounds at 3.66 m bays, ivy in vines round the centre,
+  // a pink-columned arched doorway with a balcony; hedges, planter walls, a walk and steps down to a concrete plaza.
   function roble() {
     const b = byId.get('w232805733'); if (!b) return;
     begin('roble');
-    const S = style({ wall: '#c8ad86', roof: '#a9533a', trim: '#f4f0e6', glass: '#3c4250', win: { type: 'punched', w: 1.15, h: 1.9, sp: 2.7, sill: 0.9 }, floorH: 3.7, base: { h: 1.2, col: '#a99172' }, cornice: { h: 0.5, col: '#ddcaa7' }, eave: 0.9 });
-    addBuilding(b.rings, 11.8, S, { idx: b.idx, ground: b.g, base: b.g - 1.5 });
-    const r = ctx.rng(1918), es = edges(b.rings[0]), ch = chunk(...b.rings[0][0]);
-    const fx = facadeOf(S, 11.8);
-    for (const e of es) if (e.L > 4) ivy(ch, e, b.g, 11.8, fx, r, { cover: 0.72 });
-    // entrance: the north-facing edge nearest the centroid's x gets the arched door, steps and balcony
-    const [cx] = ctx.centroid(b.rings[0]), front = es.filter(e => e.n[1] < -0.85 && e.L > 8).sort((p, q) => Math.abs(p.m[0] - cx) - Math.abs(q.m[0] - cx))[0];
-    if (front) {
-      const M = EM(front.m, b.g, front.t), tg = [], dk = [];
-      tg.push(box(-2.2, -1.5, 0, 4.4, 0, 0.45), box(1.5, 2.2, 0, 4.4, 0, 0.45), box(-2.4, 2.4, 4.4, 4.9, 0, 0.55));
-      tg.push(new THREE.RingGeometry(1.15, 1.5, 12, 1, 0, Math.PI).translate(0, 2.9, 0.47));
-      tg.push(box(-2.0, 2.0, 4.9, 5.05, 0, 1.2), ...[-1.9, -0.95, 0, 0.95, 1.9].map(x => box(x - 0.05, x + 0.05, 5.05, 5.95, 1.1, 1.2)), box(-2.0, 2.0, 5.9, 6.0, 1.1, 1.2));
-      for (let i = 0; i < 4; i++) tg.push(box(-2.6, 2.6, -0.3, 0.18 * (i + 1), 0, 0.4 * (4 - i)));
-      const dsh = new THREE.Shape(); dsh.moveTo(-1.15, 0.7); dsh.lineTo(1.15, 0.7); dsh.lineTo(1.15, 2.9); dsh.absarc(0, 2.9, 1.15, 0, Math.PI, false); dsh.closePath();
-      dk.push(new THREE.ShapeGeometry(dsh, 8).translate(0, 0, 0.03));
-      putAll({ ...W0, ch }, at(tg, M), '#efe8da'); putAll({ ...W0, ch }, at(dk, M), '#4a3a2e');
+    const WALL = '#c9a893', MOULD = '#dec8b4', SASH = '#f4f0e6', PINK = '#c39d8a', H = 11.3;
+    const S = style({ wall: WALL, roof: '#877768', trim: SASH, glass: '#4a5560', win: { type: 'punched', w: 1.2, h: 2.1, sp: 3.66, sill: 0.85 }, floorH: 3.7, base: { h: 0.55, col: '#a98d79' }, cornice: { h: 0.35, col: '#eadfce' }, eave: 0.9 });
+    addBuilding(b.rings, H, S, { idx: b.idx, ground: b.g, base: b.g - 1.5 });
+    const r = ctx.rng(1918), es = edges(b.rings[0]), ch = chunk(...b.rings[0][0]), CH = { ...W0, ch };
+    const fx = facadeOf(S, H), sp = fx.F[3], ww = fx.F[1], wh = fx.F[2], sill = fx.G[0], fh = fx.G[1];
+    const front = es.filter(e => e.n[1] < -0.8).sort((p, q) => q.L - p.L)[0]; // the 44.6 m north side between the wings
+    const plane = (x0, x1, y0, y1, z) => new THREE.PlaneGeometry(x1 - x0, y1 - y0).translate((x0 + x1) / 2, (y0 + y1) / 2, z);
+    const lintels = [], sashes = [];
+    for (const e of es) {
+      const k = Math.max(0, Math.floor((e.L - 1) / sp)), o = (e.L - k * sp) / 2, holes = [], isFront = e === front;
+      if (isFront) holes.push([e.L / 2 - 3.1, e.L / 2 + 3.1, 0, 6.3]);
+      if (e.L > 6) for (let i = 0; i < k; i++) for (let f = 0; f < 3; f++) {
+        const s = o + (i + 0.5) * sp, y0 = sill + f * fh, y1 = y0 + wh, x = e.L / 2 - s;
+        holes.push([s - ww / 2 - 0.22, s + ww / 2 + 0.22, y0 - 0.22, y1 + (isFront && f === 0 ? 0.9 : 0.22)]);
+        if (isFront && i === (k - 1) / 2 && f === 0) continue; // the door
+        const m = at([plane(x - ww / 2 - 0.2, x + ww / 2 + 0.2, y1, y1 + 0.2, 0.1), plane(x - ww / 2 - 0.2, x + ww / 2 + 0.2, y0 - 0.14, y0, 0.1),
+          plane(x - ww / 2 - 0.2, x - ww / 2, y0, y1, 0.1), plane(x + ww / 2, x + ww / 2 + 0.2, y0, y1, 0.1)], EM(e.m, b.g, e.t));
+        lintels.push(...m);
+        sashes.push(...at([plane(x - ww / 2, x + ww / 2, y0 + wh * 0.52, y0 + wh * 0.52 + 0.07, 0.1)], EM(e.m, b.g, e.t)));
+        if (isFront && f === 0) lintels.push(...at([new THREE.RingGeometry(ww * 0.86, ww * 0.86 + 0.2, 10, 1, 0.5, Math.PI - 1).translate(x, y1 + 0.22 - ww * 0.42, 0.19), plane(x - ww / 2 - 0.3, x + ww / 2 + 0.3, y1 + 0.2, y1 + 0.3, 0.28)], EM(e.m, b.g, e.t)));
+      }
+      // Vines: measured off the 2022 photo round the door (+s is the photo's left); elsewhere a seeded scatter.
+      const c = e.L / 2, top = H - 0.7;
+      const blobs = isFront ? [[c + 5.5, 1.8, 0.6, top], [c + 9.2, 1.4, 0.8, 5.2], [c + 2.6, 0.9, 5.2, 8.2], [c - 5.2, 2.2, 3.1, 6.4], [c + 7, 6.5, 8.0, top], [c - 3.8, 3.8, 7.3, top], [c + 12.6, 1.2, 7.8, top]]
+        : e.L > 3.5 ? Array.from({ length: Math.round(e.L / 16 + r() * 0.8) }, () => { const y1 = 3.5 + r() * (top - 3.5); return [e.L * (0.1 + r() * 0.8), 0.9 + r() * 1.3, 0.6, y1]; }) : [];
+      if (blobs.length) ivy(ch, e, b.g, blobs, holes, r, isFront ? {} : { cell: 0.62, rad: [0.3, 0.48] });
     }
+    putAll(CH, lintels, MOULD); putAll(CH, sashes, SASH);
+    // ridge vents: dark boxes with a pale band, wings ~30% and 70% along their ridges, one mid-bar (Esri, 2022 photo)
+    const deg = Math.atan2(front.t[1], front.t[0]) / D2R, vent = (x, z, y0, wide = 1) => { const V = frame(x, z, deg, b.g); putAll(V, [box(-0.9 * wide, 0.9 * wide, y0, y0 + 1.1, -0.7, 0.7)], '#5f5046'); putAll(V, [box(-1.0 * wide, 1.0 * wide, y0 + 1.1, y0 + 1.2, -0.8, 0.8)], '#d9d0c0'); };
+    vent(front.m[0] + front.n[0] * -10.5, front.m[1] + front.n[1] * -10.5, H + 3.8, 1.1);
+    for (const [xa, za, xb, zb] of [[-337.4, 347.85, -359, 387.3], [-391.7, 317.8, -413.6, 356.9], [-417.75, 303.3, -440, 342]]) for (const t of [0.3, 0.7]) vent(xa + (xb - xa) * t, za + (zb - za) * t, H + 2.1);
+    // ---- entrance
+    const M = EM(front.m, b.g, front.t), pk = [], tg = [], dk = [], wh1 = [], step = [];
+    for (const x of [-1.95, 1.95]) {
+      pk.push(box(x - 0.5, x + 0.5, 0.45, 4.15, -0.2, 0.32)); // pilaster back
+      pk.push(cyl(x, 0.95, 0.27, 0.23, 0.75, 4.0, 10), box(x - 0.36, x + 0.36, 4.0, 4.2, 0.59, 1.31)); tg.push(box(x - 0.36, x + 0.36, 0.45, 0.75, 0.59, 1.31));
+    }
+    pk.push(box(-2.6, 2.6, 4.2, 4.7, -0.2, 1.35));              // entablature
+    tg.push(box(-2.75, 2.75, 4.7, 4.86, -0.2, 1.5));            // balcony slab
+    for (let i = 0; i <= 10; i++) { const x = -2.4 + i * 0.48; tg.push(cyl(x, 1.3, 0.05, 0.05, 4.86, 5.6, 5)); }
+    for (let i = 0; i <= 2; i++) { const z = 0.2 + i * 0.4; for (const x of [-2.4, 2.4]) tg.push(cyl(x, z, 0.05, 0.05, 4.86, 5.6, 5)); }
+    tg.push(box(-2.55, 2.55, 5.6, 5.72, 1.22, 1.38), box(-2.55, -2.25, 5.6, 5.72, -0.2, 1.38), box(2.25, 2.55, 5.6, 5.72, -0.2, 1.38));
+    // arched doorway: a white surround, dark fanlight, white French doors with a glazed grid
+    wh1.push(new THREE.RingGeometry(1.0, 1.28, 14, 1, 0, Math.PI).translate(0, 2.62, 0.1), plane(-1.28, -1.0, 0.45, 2.62, 0.1), plane(1.0, 1.28, 0.45, 2.62, 0.1), plane(-1.0, 1.0, 0.45, 2.55, 0.1));
+    dk.push(new THREE.CircleGeometry(1.0, 14, 0, Math.PI).translate(0, 2.62, 0.1), plane(-0.04, 0.04, 0.45, 2.55, 0.19));
+    for (const s of [-1, 1]) for (let i = 0; i < 2; i++) for (let j = 0; j < 4; j++) dk.push(plane(s * 0.5 + (i - 0.5) * 0.4 - 0.15, s * 0.5 + (i - 0.5) * 0.4 + 0.15, 1.15 + j * 0.34, 1.43 + j * 0.34, 0.19));
+    for (let i = 0; i < 3; i++) step.push(box(-3.5 + i * 0.25, 3.5 - i * 0.25, -0.4, 0.15 * (i + 1), -0.2, 2.6 - i * 0.55));
+    for (const s of [-1, 1]) { const lp = [[0.18, 0.45], [0.26, 0.56], [0.17, 0.8], [0.3, 1.02]]; tg.push(new THREE.LatheGeometry(lp.map(([a, y]) => new THREE.Vector2(a, y)), 8).translate(s * 2.95, 0, 1.2)); }
+    putAll(CH, at(pk, M), PINK); putAll(CH, at(tg, M), '#ece6d8'); putAll(CH, at(wh1, M), '#f6f3ec'); putAll(CH, at(dk, M), '#2f3238'); putAll(CH, at(step, M), '#d6cfc0');
+    // ---- grounds. Frame on the door: u along the facade, v = -distance from the wall. The walk stays level to a
+    // retaining line at d 17, then three steps fall to the plaza (LiDAR ground drops 0.5 m here).
+    const G = frame(front.m[0], front.m[1], deg, b.g), ty = gy(G, 0, -3) + 0.1, pl = gy(G, 0, -20), cn = [], curb = [], hedge = [], hedge2 = [], rose = [], rail = [];
+    cn.push(box(-1.7, 1.7, -1, ty, -17, -2.2));
+    const nS = 3; for (let i = 0; i < nS; i++) cn.push(box(-3.1, 3.1, -1, ty + (pl + 0.02 - ty) * (i + 1) / (nS + 0.0), -17.6 - i * 0.55, -17));
+    for (const s of [-1, 1]) {
+      const z = s * 13.5;
+      curb.push(box(Math.min(s * 3.1, z), Math.max(s * 3.1, z), -1, ty + 0.12, -17.45, -17.0));
+      // planted beds: clipped hedges behind the wall and along the facade, roses at the door end
+      const row = (u0, u1, v0, v1, h, list) => { list.push(box(Math.min(u0, u1), Math.max(u0, u1), -0.6, ty + h - 0.3, v0, v1)); const n = Math.max(2, Math.round(Math.abs(u1 - u0) / 1.5)); for (let i = 0; i < n; i++) { const u = u0 + (u1 - u0) * (i + 0.5) / n; list.push(new THREE.IcosahedronGeometry(0.85, 0).scale(1.05, 0.55, (v1 - v0) / 1.6).rotateY(r() * 6).translate(u, ty + h - 0.3, (v0 + v1) / 2)); } };
+      row(s * 3.3, s * 13.2, -16.9, -15.4, 0.85, hedge);
+      row(s * 3.7, s * 19.8, -2.7, -1.0, 1.25, hedge2);
+      for (const u of [4.4, 5.6, 7.2, 8.6, 10.5, 12.2, 14, 16]) rose.push(new THREE.IcosahedronGeometry(0.2 + r() * 0.08, 0).translate(s * u, ty + 0.98 + r() * 0.22, -3.0 + r() * 0.5));
+      solid(G, Math.min(s * 3.1, z), Math.max(s * 3.1, z), -17.45, -17.0);
+      // steel rail at the top of the steps (2022 photo)
+      { const L = Math.hypot(ty - pl, 2.3); rail.push(new THREE.BoxGeometry(0.06, 0.06, L).rotateX(-Math.asin((ty - pl) / L)).translate(s * 2.75, (ty + pl) / 2 + 0.92, -17.55), box(s * 2.75 - 0.03, s * 2.75 + 0.03, pl, pl + 0.92, -18.73, -18.67), box(s * 2.75 - 0.03, s * 2.75 + 0.03, ty, ty + 0.92, -16.43, -16.37)); }
+    }
+    putAll(G, cn, '#d3cec5'); putAll(G, curb, '#bdb4a4'); putAll(G, hedge, ['#3e5e33', '#5f8347', ty, ty + 1]); putAll(G, hedge2, ['#3e5e33', '#5f8347', ty, ty + 1.2]); putAll(G, rose, '#c9708c'); putAll(G, rail, '#efeee8');
+  }
+  // Windhover Contemplative Center (Aidlin Darling 2014). Layout from the architects' floor plan on ArchDaily, oriented
+  // and sized against Esri z19 (pool south, restrooms north, grove and labyrinth east, parking west) and LiDAR (roof
+  // 5.2, plant to 5.76). Materials from Matthew Millman's photos: banded rammed-earth walls, a thin black metal roof
+  // with a warm slatted soffit, full-height glass, black pool with two stone monoliths, corten planter, bamboo, dark
+  // timber deck behind a screen of irregular vertical fins (east), pebble strip and DG with young ginkgos (west).
+  // Frame: u runs south to north along the bar, v points east to the grove.
+  function windhover() {
+    const b = byId.get('w518906031'); if (!b) return;
+    begin('windhover');
+    const F = frame(-369.25, 266, -76.7, b.g), r = ctx.rng(2014);
+    const STRATA = ['#c6b493', '#bfad8c', '#cdbc9b', '#b8a686', '#c3b190', '#d0c09f', '#bcaa89', '#c9b896'];
+    const wallsE = STRATA.map(() => []);
+    // Rammed earth: stacked lifts of slightly different tones; `ends` closes collision.
+    const rammed = (u0, u1, v0, v1, top = 4.9) => {
+      let y = -0.4, i = Math.floor(r() * 8);
+      while (y < top) { const h = 0.12 + r() * 0.26, y1 = Math.min(top, y + h); wallsE[(i += 1 + Math.floor(r() * 3)) % 8].push(box(u0, u1, y, y1, v0, v1)); y = y1; }
+      solid(F, u0, u1, v0, v1);
+    };
+    // Ground overlay following the terrain on a coarse grid.
+    const groundT = (u0, u1, v0, v1, lift, step = 5) => { const nu = Math.max(1, Math.round((u1 - u0) / step)), nv = Math.max(1, Math.round((v1 - v0) / step)), ts = [], p = (u, v) => [u, gy(F, u, v) + lift, v];
+      for (let i = 0; i < nu; i++) for (let j = 0; j < nv; j++) { const a0 = u0 + (u1 - u0) * i / nu, a1 = u0 + (u1 - u0) * (i + 1) / nu, c0 = v0 + (v1 - v0) * j / nv, c1 = v0 + (v1 - v0) * (j + 1) / nv; ts.push(...quadT(p(a0, c0), p(a0, c1), p(a1, c1), p(a1, c0))); } return triGeo(ts, 1); };
+    const lay = (u0, u1, v0, v1, col, lift = 0.07, step) => put(F, groundT(u0, u1, v0, v1, lift, step), col);
+    const ringT = (uc, vc, r0, r1, a0, a1, lift, n = 24) => { const ts = [], p = (R, a) => { const u = uc + Math.cos(a) * R, v = vc + Math.sin(a) * R; return [u, gy(F, u, v) + lift, v]; };
+      for (let i = 0; i < n; i++) { const t0 = a0 + (a1 - a0) * i / n, t1 = a0 + (a1 - a0) * (i + 1) / n; ts.push(...quadT(p(r0, t0), p(r1, t0), p(r1, t1), p(r0, t1))); } return triGeo(ts, 1); };
+    const INK = '#3a2b21', WOOD = ['#5c3e2b', '#8a5f40', 0, 4.4];
+
+    // ---- ground: mulch under the grove (east), DG walk and ginkgos (west), pebble strips, stone landing
+    lay(-34, 42, 7.2, 32, '#77624c', 0.18, 4);
+    lay(-14, 36, -12.2, -7.4, '#c8a678', 0.18, 4);
+    lay(-34, -14, -12.2, -9.6, '#c8a678', 0.18, 4);
+    lay(-11, 25, 7.2, 8.4, '#50565a', 0.27, 6);
+    lay(6, 25, -7.4, -5.4, '#50565a', 0.27, 6);
+    lay(-34, -5, -9.6, -7.4, '#d9d3c3', 0.27, 6);
+    lay(-21, -18.3, -7.4, -2.1, '#d9d3c3', 0.27, 6);
+    for (let i = 0; i < 7; i++) { const u = -13 + i * 3.1, w = 1 + 0.5 * (i % 3); put(F, groundT(u, u + 2.2, -11.2 + (i % 2) * 0.5, -11.2 + (i % 2) * 0.5 + w, 0.27, 4), '#d4cdbb'); }
+    const peb = []; for (let i = 0; i < 90; i++) { const west = r() < 0.4, u = west ? 6 + r() * 19 : -11 + r() * 36, v = west ? -7.3 + r() * 1.8 : 7.3 + r() * 1; peb.push(new THREE.CircleGeometry(0.05 + r() * 0.06, 5).rotateX(-Math.PI / 2).scale(1.4, 1, 1).rotateY(r() * 6).translate(u, gy(F, u, v) + 0.36, v)); }
+    putAll(F, peb, '#646a6d');
+    const bark = []; for (let i = 0; i < 70; i++) { const u = -32 + r() * 72, v = 9 + r() * 22; bark.push(new THREE.CircleGeometry(0.25 + r() * 0.5, 5).rotateX(-Math.PI / 2).scale(1.5, 1, 1).rotateY(r() * 6).translate(u, gy(F, u, v) + 0.27, v)); }
+    putAll(F, bark, '#67533f');
+
+    // ---- reflecting pool: black water with painted reflections of the walls and of the sky
+    const py = Math.max(gy(F, -31.6, -5.2), gy(F, -31.6, 5), gy(F, -16, -5.2), gy(F, -16, 5)) + 0.22;
+    const lvl = (u0, u1, v0, v1, y, col) => put(F, box(u0, u1, y - 0.5, y, v0, v1), col);
+    lvl(-31.6, -15.5, -5.2, 5, py, '#1d262c');
+    lvl(-31.6, -25.9, -3.5, 2, py + 0.09, '#2c404d'); lvl(-25.9, -22.4, -3.5, 0.5, py + 0.09, '#2c404d'); // open sky in the middle of the water
+    for (const [v0, v1, c] of [[3.9, 5, '#a0906f'], [2.6, 3.9, '#83765d'], [1.4, 2.6, '#5e5647'], [0.5, 1.4, '#3f3e38']]) lvl(-25.9, -15.5, v0, v1, py + 0.09, c); // east wall reflection
+    for (const [u0, u1, c] of [[-20.4, -18.3, '#7f735e'], [-22.4, -20.4, '#55503f']]) lvl(u0, u1, -5.2, -2.1, py + 0.09, c);
+    lvl(-31, -29, 2.2, 4.8, py + 0.09, '#6d6c63');                    // monolith reflection
+    const lip = []; lip.push(box(-32, -31.6, -1, py + 0.2, -5.6, 5.4), box(-31.6, -18.3, -1, py + 0.2, -5.6, -5.2), box(-31.6, -25.9, -1, py + 0.2, 5, 5.4));
+    putAll(F, lip, '#2c3236');
+    // two split stone monoliths in the south-east corner, a stone bench on the landing, a rain chain off the eave
+    putAll(F, [box(-30.3, -29.6, py - 0.2, py + 2.6, 3.1, 4.0), box(-29.45, -28.95, py - 0.2, py + 2.2, 3.5, 4.3)], ['#a9a597', '#c9c5b6', py, py + 2.6]);
+    put(F, box(-20.7, -19, py, py + 0.42, -7.4, -4.8), '#b6aa92');
+    put(F, cyl(-19.9, -6.9, 0.035, 0.035, py + 0.6, 4.4, 5, true), '#35383a');
+    // corten planter of pale rocks and grass tufts along the pool's west side, bamboo beyond it
+    put(F, box(-31.5, -21, -0.3, py + 0.65, -7.4, -5.2), ['#5c3a24', '#7a4e2e', py, py + 0.65]); solid(F, -31.5, -21, -7.4, -5.2);
+    lay(-31.3, -21.2, -7.25, -5.35, '#d7d4cb', py + 0.76 - gy(F, -26, -6.3), 12);
+    const tufts = []; for (let i = 0; i < 8; i++) { const u = -30.2 + i * 1.3, v = -6.3 + (i % 2 ? 0.45 : -0.45); tufts.push(new THREE.ConeGeometry(0.34, 0.75, 5).translate(u, py + 1.05, v)); }
+    putAll(F, tufts, ['#5c7144', '#93a169', py + 0.7, py + 1.8]);
+    const culm = [], leaf = [];
+    const bamboo = (u, v) => { const yy = gy(F, u, v), h = 4.6 + r() * 1.6; for (let i = 0; i < 4; i++) culm.push(cyl(u + (r() - 0.5) * 1.1, v + (r() - 0.5) * 1.1, 0.05, 0.04, yy, yy + h - 0.8, 4, true));
+      for (let i = 0; i < 4; i++) leaf.push(new THREE.IcosahedronGeometry(1, 0).scale(0.5, 0.95, 0.5).rotateY(r() * 6).translate(u + (r() - 0.5) * 1.2, yy + h * (0.42 + i * 0.17), v + (r() - 0.5) * 1.2)); };
+    for (const v of [-7.5, 7.5]) bamboo(-33.2, v); // the pool's south side stays open (plan, Esri)
+    for (let u = -31; u < -26; u += 2.6) bamboo(u, 6.5);
+    for (let u = -31; u < -20; u += 3) bamboo(u, -8.6);
+    putAll(F, culm, ['#55703c', '#86a05a', 0, 5]); putAll(F, leaf, ['#4c6f39', '#7fa055', 1, 6.5]);
+
+    // ---- rammed-earth walls (the plan's heavy black lines)
+    rammed(-25.9, -11, 5, 5.6);          // east wall, standing in the pool
+    rammed(-18.3, -17.7, -9, -2.1);      // south face of the vestibule, past the eave to the west
+    rammed(-17.7, -14.7, -7.6, -7);      // vestibule west
+    rammed(-15.3, -14.7, -7, -2.1);      // vestibule east
+    rammed(-10.7, 6.5, -6, -5.4);        // long west wall
+    rammed(6.5, 7.1, -7.5, -5.4, 5.05);  // its fin, through the eave
+    rammed(31.4, 32, -5.6, 5.6);         // north end
+    wallsE.forEach((gs, i) => putAll(F, gs, STRATA[i]));
+
+    // ---- glass: dark-framed full-height panes. West and pool sides reflect sky and trees, east shows the warm room.
+    const glassBox = (u0, u1, v0, v1, col) => { put(F, box(u0, u1, 0, 4.36, v0, v1), col); solid(F, u0, u1, v0, v1); };
+    const SKY = ['#33423f', '#a5bcc0', 0.3, 4.3], ROOM = ['#6a4f36', '#d9b987', 0.3, 4.3], COURT = ['#5a6a60', '#d7e2dc', 0.3, 4.3];
+    glassBox(7.1, 23.9, -5.45, -5.35, SKY);
+    glassBox(-15.55, -15.45, -2.1, 5, SKY);
+    glassBox(-11, 23.9, 4.35, 4.45, ROOM);
+    glassBox(-14.7, -10.7, -5.55, -5.45, ['#2d3233', '#62737a', 0.3, 4.3]); // entry
+    const cu0 = 8.6, cu1 = 17.8, cv0 = -3.5, cv1 = 3;      // open courtyard
+    put(F, box(cu0, cu1, 0, 4.36, cv0, cv0 + 0.06), COURT); put(F, box(cu0, cu1, 0, 4.36, cv1 - 0.06, cv1), COURT);
+    put(F, box(cu0, cu0 + 0.06, 0, 4.36, cv0, cv1), COURT); put(F, box(cu1 - 0.06, cu1, 0, 4.36, cv0, cv1), COURT);
+    lay(cu0, cu1, cv0, cv1, '#50565a', 0.1, 10);
+    const mull = [], mullRun = (u0, u1, v, st) => { const n = Math.round((u1 - u0) / st); for (let i = 0; i <= n; i++) { const u = u0 + (u1 - u0) * i / n; mull.push(box(u - 0.035, u + 0.035, 0, 4.36, v - 0.16, v + 0.16)); } };
+    mullRun(7.1, 23.9, -5.4, 1.5); mullRun(-11, 23.9, 4.4, 2.4);
+    for (let v = -2.1; v <= 5; v += 1.78) mull.push(box(-15.66, -15.34, 0, 4.36, v - 0.035, v + 0.035));
+    for (let u = -14.7; u <= -10.7; u += 1.33) mull.push(box(u - 0.035, u + 0.035, 0, 4.36, -5.66, -5.34));
+    put(F, box(-15.64, -15.58, 1.2, 2.9, 1.75, 2.95), '#8e3f30'); // the red painting on the far wall, seen through the pool glass (photos)
+    mullRun(cu0, cu1, cv0 + 0.03, 2.3); mullRun(cu0, cu1, cv1 - 0.03, 2.3);
+    for (let v = cv0; v <= cv1; v += 2.15) mull.push(box(cu0 - 0.08, cu0 + 0.16, 0, 4.36, v - 0.035, v + 0.035), box(cu1 - 0.16, cu1 + 0.08, 0, 4.36, v - 0.035, v + 0.035));
+    putAll(F, mull, '#23262a');
+    put(F, box(7.1, 23.9, -0.3, 0.4, -5.62, -5.42), '#212427'); // black plinth under the west glass
+    put(F, box(7.1, 23.9, -0.3, 0.14, -5.78, -5.62), '#cfc8b8');
+
+    // ---- restroom block: warm vertical timber cladding, with its boards as thin dark grooves
+    const cl = []; put(F, box(23.9, 31.4, -0.3, 4.36, -5.6, 5.6), WOOD); solid(F, 23.9, 31.4, -5.6, 5.6);
+    for (let u = 24.3; u < 31.4; u += 0.62) for (const v of [-5.6, 5.6]) cl.push(box(u - 0.018, u + 0.018, 0, 4.36, v - 0.1, v + 0.1));
+    putAll(F, cl, '#523524');
+
+    // ---- east deck and its screen: dark timber deck on a plinth, irregular fins from deck to soffit
+    put(F, box(-11, 24, -0.4, 0.34, 4.45, 7.3), '#4a3325');
+    const pl = []; for (let v = 4.7; v < 7.25; v += 0.31) pl.push(box(-11, 24, 0.34, 0.43, v, v + 0.03)); putAll(F, pl, '#2f2118');
+    const fin = []; { let u = -10.8; while (u < 24) { const w = 0.05 + r() * 0.06; fin.push(box(u, u + w, 0.2, 4.36, 6.74, 6.86)); u += r() < 0.35 ? 0.13 + r() * 0.15 : 0.3 + r() * 0.75; } }
+    putAll(F, fin, [INK, '#553c2b', 0.3, 4.4]);
+    const bench = []; for (const [u0, u1] of [[-6, -1.5], [3, 7.5], [11, 15.5]]) bench.push(box(u0, u1, 0.72, 0.84, 5.2, 5.8), box(u0 + 0.2, u0 + 0.5, 0.2, 0.72, 5.25, 5.75), box(u1 - 0.5, u1 - 0.2, 0.2, 0.72, 5.25, 5.75));
+    putAll(F, bench, '#5b3f2c');
+
+    // ---- roof: a thin black lid with a warm slatted soffit, cut open over the courtyard
+    const RU0 = -20, RU1 = 32.3, RV0 = -7, RV1 = 7, RY0 = 4.4, RY1 = 5.2;
+    const roofPieces = [[RU0, cu0, RV0, RV1], [cu1, RU1, RV0, RV1], [cu0, cu1, RV0, cv0], [cu0, cu1, cv1, RV1]];
+    putAll(F, roofPieces.map(([a, c, d, e]) => box(a, c, RY0, RY1, d, e)), ['#1f2225', '#2b2e31', RY0, RY1]);
+    putAll(F, roofPieces.map(([a, c, d, e]) => box(a + 0.02, c - 0.02, RY1, RY1 + 0.09, d + 0.02, e - 0.02)), '#3b3e40');
+    putAll(F, roofPieces.map(([a, c, d, e]) => box(a + 0.04, c - 0.04, RY0 - 0.09, RY0, d + 0.04, e - 0.04)), '#7a5433');
+    const sl = []; for (let u = RU0 + 0.2; u < RU1; u += 0.36) if (u < cu0 || u > cu1) sl.push(triGeo(quadT([u, RY0 - 0.18, RV0 + 0.1], [u + 0.04, RY0 - 0.18, RV0 + 0.1], [u + 0.04, RY0 - 0.18, RV1 - 0.1], [u, RY0 - 0.18, RV1 - 0.1]), -1));
+    putAll(F, sl, '#472f1e');
+    put(F, box(26, 31, RY1 + 0.09, 5.76, -4, 2), '#4b4e50');                  // rooftop plant (LiDAR h_max 5.76, Esri)
+    put(F, box(19.6, 23, RY1 + 0.09, 5.45, -4.2, 4.2), '#55595b'); put(F, box(19.9, 22.7, 5.45, 5.54, -3.9, 3.9), '#b9c6cc'); // skylight (Esri)
+
+    // ---- courtyard maple, west ginkgos (the plan's yellow crowns; 2015 photos show them young and staked)
+    const tree = (u, v, y, h, rr, cols, n = 3) => { put(F, cyl(u, v, 0.1 + h * 0.012, 0.05, y, y + h * 0.7, 5, true), '#4c3a2d'); for (let i = 0; i < n; i++) put(F, new THREE.IcosahedronGeometry(rr * (0.8 + r() * 0.3), 0).scale(1, 1.05, 1).rotateY(r() * 6).translate(u + (r() - 0.5) * rr, y + h * (0.62 + i * 0.16), v + (r() - 0.5) * rr), cols[i % cols.length]); };
+    tree((cu0 + cu1) / 2, (cv0 + cv1) / 2, gy(F, 13, 0), 4.6, 1.5, ['#8f3a2c', '#a4493a', '#b25c43']);
+    for (const u of [-5.5, 3.5, 9, 14, 20]) tree(u, -8.6, gy(F, u, -8.6), 5.4 + r() * 1.2, 0.7, ['#8ea04a', '#b3ae4b', '#cdbf55']);
+
+    // ---- contemplative grove (a low stone ring among the oaks) and the meditation labyrinth (north-east of the bar)
+    const stones = []; for (let i = 0; i < 26; i++) { const a = i / 26 * Math.PI * 2, u = -4 + Math.cos(a) * 8.6, v = 17.3 + Math.sin(a) * 8.6, yy = gy(F, u, v), w = 0.55; stones.push(box(-w, w, -0.2, 0.42, -0.2, 0.2).rotateY(-a + Math.PI / 2).translate(u, yy, v)); }
+    putAll(F, stones, ['#8b8476', '#b4ab99', 0, 9.2]);
+    // a level stone disc on the falling ground, its rim buried on the high side: terrain folds would crack a draped one
+    const LU = 33, LV = 22.2, LY = Math.max(...Array.from({ length: 12 }, (_, i) => gy(F, LU + Math.cos(i * 0.5236) * 6.2, LV + Math.sin(i * 0.5236) * 6.2))) + 0.34, flat = (R0, R1, a0, a1) => new THREE.RingGeometry(R0, R1, 24, 1, a0, a1 - a0).rotateX(-Math.PI / 2).translate(LU, LY + 0.09, LV);
+    put(F, cyl(LU, LV, 6.2, 6.2, LY - 1.4, LY, 24), '#cabfa8');
+    for (let i = 0; i < 6; i++) put(F, flat(1.0 + i * 0.84, 1.28 + i * 0.84, 0.55 + i * 0.5, 0.55 + i * 0.5 + 5.6), '#857d6f');
   }
   // Lagunita Court: two-storey Spanish Colonial houses of yellow-cream stucco and tile gables round garden courts
   // (Commons "Lagunita Court … January 2013.jpg", "Lagunita Court - panoramio.jpg"); Meier and Norcliffe (2016)
@@ -1190,7 +1379,7 @@ export function build(ctx) {
   }
   function row() { begin('row'); ROW.forEach((id, k) => { const b = byId.get(id); if (b) try { rowHouse(b, k); } catch (e) { console.error('row house', id, e); } }); }
 
-  // ---------------------------------------------------------------- café patios: Coupa (Green Library) and Tresidder
+  // ---------------------------------------------------------------- café patio: Tresidder (Coupa's is in coupaGreen)
   // Commons "Stanford University red umbrellas.jpg": teak tables under deep red market umbrellas.
   function patios() {
     begin('patios');
@@ -1252,65 +1441,147 @@ export function build(ctx) {
   function engQuadGround() {
     if (!byId.get('w81794792')) return;
     begin('engQuadGround');
-    const F = frame(-360, -170, 14.6, 0), Fh = frame(-360, -170, 14.6, 2.15), BASE = -3.2;
-    const WALL = '#c9b896', COPE = '#e8dfca', PAVE = '#d6cfc0', STONE = '#d9cfba', GRASS = '#7d9a45', SHRUB = '#5d7a3a';
-    const walls = [], tops = [], copes = [], greens = [], shrubs = [], steps = [], conc = [], rail = [];
-    // boxes from a unit box: setY moves its bottom (hi=false) and top (hi=true) vertices, for sloped tops
+    const F = frame(-360, -170, 14.6, 0), BASE = -3.2, HG = ctx.hashOf;
+    const CONC = '#d6d1c4', CAST = '#bfbaad', TAN = ['#a4937a', '#c7b48f', -1, 4.5], COPE = '#ece6d6', STEEL = '#8e9497', DARKST = '#4c5155', FRAME = '#6e3226', GLASS = '#2c3440', MULCH = '#6f5b46', GROUT = '#a89c82';
+    const bk = new Map(), add = (c, ...gs) => { if (!bk.has(c)) bk.set(c, []); bk.get(c).push(...gs); }, flush = () => { for (const [c, gs] of bk) putAll(F, gs, c); bk.clear(); };
     const ub = (u0, u1, v0, v1, f) => { const g = box(u0, u1, 0, 1, v0, v1), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, f(p.getX(i), p.getZ(i), p.getY(i) > 0.5)); return g; };
-    // a podium: walls up to `top - 0.25`, a paving skin to `top + 0.03`; fn (u, v) -> level for a sloped top
-    const slab = (u0, u1, v0, v1, top, skin = tops, fn = null) => {
-      const lv = fn ?? (() => top);
-      walls.push(ub(u0, u1, v0, v1, (u, v, hi) => hi ? lv(u, v) - 0.25 : BASE));
-      skin.push(ub(u0, u1, v0, v1, (u, v, hi) => lv(u, v) + (hi ? 0.03 : -0.25)));
+    const flat = (u0, u1, v0, v1, lv) => { const g = new THREE.PlaneGeometry(u1 - u0, v1 - v0).rotateX(-Math.PI / 2).translate((u0 + u1) / 2, 0, (v0 + v1) / 2), p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setY(i, lv(p.getX(i), p.getZ(i))); return g; };
+    // a podium: wall up to the level, a thin skin on top; fn (u, v) -> level for sloped tops
+    const slab = (u0, u1, v0, v1, top, wall = CONC, skin = CONC, fn = null) => { const lv = fn ?? (() => top);
+      add(wall, ub(u0, u1, v0, v1, (u, v, hi) => hi ? lv(u, v) - 0.06 : BASE)); add(skin, ub(u0, u1, v0, v1, (u, v, hi) => lv(u, v) + (hi ? 0.03 : -0.06))); };
+    // real paving: separate units over a dark bed 15 cm down, so the joints are gaps. Faces under 8 cm apart get pushed
+    // around by stanford.js separateCoplanar (the doubled joints and sunk tiles of the last pass): never stack that close
+    const units = (u0, u1, v0, v1, du, dv, lv, tones, gap = 0.03, bond = 0) => {
+      add(CAST, ub(u0, u1, v0, v1, (u, v, hi) => hi ? lv(u, v) - 0.3 : BASE)); add(GROUT, flat(u0, u1, v0, v1, (u, v) => lv(u, v) - 0.12));
+      let row = 0;
+      for (let v = v0; v < v1 - 0.01; v += dv, row++) for (let u = u0 - (row % 2 ? bond : 0); u < u1 - 0.01; u += du) {
+        const a = Math.max(u, u0), b = Math.min(u + du, u1), c = Math.min(v + dv, v1); if (b - a < 0.1) continue;
+        add(tones[Math.floor(HG(a * 13.1 + v * 7.3) * tones.length)], flat(a + gap, b - gap, v + gap, c - gap, (p, q) => lv(p, q) + 0.03));
+      }
     };
-    const parapet = (u0, u1, v0, v1, top, h = 1.0, fn = null) => {
-      const lv = fn ?? (() => top);
-      walls.push(ub(u0, u1, v0, v1, (u, v, hi) => lv(u, v) + (hi ? h - 0.1 : -0.3)));
-      copes.push(ub(u0 - 0.06, u1 + 0.06, v0 - 0.06, v1 + 0.06, (u, v, hi) => lv(u, v) + (hi ? h : h - 0.1)));
-    };
+    // rail bars are upright ribbons with no top face, so feet can't climb them (the walk overlay takes any upward face)
+    const rib = (a, ya, b, yb, t, c) => { const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), nx = dz / L, nz = -dx / L, q = [];
+      for (const s of [1, -1]) { const ox = nx * s * 0.012, oz = nz * s * 0.012, A = [a[0] + ox, ya - t, a[1] + oz], B = [b[0] + ox, yb - t, b[1] + oz], C = [b[0] + ox, yb + t, b[1] + oz], D = [a[0] + ox, ya + t, a[1] + oz];
+        const v = s > 0 ? [A, C, B, A, D, C] : [A, B, C, A, C, D]; for (const w of v) q.push(w[0], w[1], w[2]); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)); g.computeVertexNormals(); add(c, g); };
+    const barU = (u0, y0, u1, y1, v, c = STEEL, t = 0.02) => rib([u0, v], y0, [u1, v], y1, t, c);
+    const barV = (v0, y0, v1, y1, u, c = STEEL, t = 0.02) => rib([u, v0], y0, [u, v1], y1, t, c);
+    const fence = (u0, v0, u1, v1, top) => addSeg(...F.P(u0, v0), ...F.P(u1, v1), 0.1, top);
+    // horizontal-bar guard rail on dark posts (photos: every wall top in the quad)
+    const guardU = (u0, u1, v, lv, n = 5, h = 1.05, st = 2.4) => { fence(u0, v, u1, v, Math.max(lv(u0), lv(u1)) + h + 0.05); for (let k = 1; k <= n; k++) barU(u0, lv(u0) + h * k / n, u1, lv(u1) + h * k / n, v);
+      for (let u = u0; u <= u1 + 0.01; u += st) add(DARKST, box(u - 0.028, u + 0.028, lv(u) - 0.1, lv(u) + h + 0.02, v - 0.028, v + 0.028)); };
+    const guardV = (v0, v1, u, y, n = 5, h = 1.05, st = 2.4) => { fence(u, v0, u, v1, y + h + 0.05); for (let k = 1; k <= n; k++) barV(v0, y + h * k / n, v1, y + h * k / n, u);
+      for (let v = v0; v <= v1 + 0.01; v += st) add(DARKST, box(u - 0.028, u + 0.028, y - 0.1, y + h + 0.02, v - 0.028, v + 0.028)); };
 
-    // ---- Huang court (Fh frame levels are world y - 2.15, so slab tops below take world levels via F)
-    const FL = -2, TE = 2.65, TS = 2.15, TN = u => 3.4 - 0.02 * (u - 40), NT = 6, TW = 22 / NT, RISE = (TE - FL) / NT;
-    slab(15, 76, 57.7, 69, 0, tops, u => TN(u)); slab(15, 34, 69, 71.4, 0, tops, u => TN(u));   // north podium (quad level)
-    slab(15, 76, 101, 112.3, TS); slab(15, 34, 97.9, 101, TS);                                     // colonnade walk along Huang
-    slab(76, 88, 57.7, 112.3, TE, greens);                                                         // the east lawn
-    for (let k = 0; k < NT; k++) {                                                                 // planted terraces
-      const ua = 54 + k * TW, y = FL + (k + 1) * RISE;
-      slab(ua, 76, 72.5, 101, y);
-      const pu0 = ua + 1.1, pu1 = ua + TW - 0.15;
-      walls.push(box(pu0, pu1, y, y + 0.45, 74.5, 99.5));
-      (k % 2 ? shrubs : greens).push(box(pu0 + 0.15, pu1 - 0.15, y + 0.45, y + 0.48, 74.65, 99.35));
+    // ---- Huang terrace level (OFFICE 52 HEC_12, Archinect amphitheater photo, Hargreaves 04, Commons Huang 3/2023)
+    const FL = -2, TE = 2.65, TS = 2.15, TN = u => 3.4 - 0.02 * (u - 40), EG = v => v <= 104 ? TE : TE + (v - 104) * 0.02535, RMP = v => TS + (v - 107) / 5.3 * (EG(112.3) - TS);
+    const U0 = 50, U1 = 78, NT = 9, TW = (U1 - U0) / NT, TR = (TE - FL) / NT, NF = 6, RS = (TE - FL) / 30, SG = (U1 - U0) / NF, TD = 0.33, LAND = SG - 5 * TD;
+    const CT = ['#e4d9bf', '#e4d9bf', '#e0d4b8', '#e8decb', '#dbcfb2'], WALKT = ['#cfc9bb', '#cfc9bb', '#c8c1b1', '#d6d0c2'], ST = ['#d9d4c7', '#d9d4c7', '#d2ccbe'];
+    // north wall, its top walk in buff pavers, colonnade walk, promenade
+    add(CAST, ub(15, 34, 57.7, 71.4, (u, v, hi) => hi ? TN(u) - 0.3 : BASE), ub(34, 78, 57.7, 62, (u, v, hi) => hi ? TN(u) - 0.3 : BASE));
+    add(CT[0], flat(15, 34, 57.7, 71.4, u => TN(u) + 0.03), flat(34, 78, 57.7, 62, u => TN(u) + 0.03)); units(34, 78, 62, 69, 1.6, 0.8, u => TN(u), CT, 0.03, 0.8);
+    guardU(34, 78, 68.7, u => TN(u)); // planted row behind it in stanford.js
+    add(CAST, ub(15, 46, 101, 107, (u, v, hi) => hi ? TS - 0.3 : BASE), ub(46, 74.5, 101, 102, (u, v, hi) => hi ? TS - 0.3 : BASE)); add(WALKT[0], flat(15, 46, 101, 107, () => TS + 0.03), flat(46, 74.5, 101, 102, () => TS + 0.03));
+    units(46, 74.5, 102, 107, 1.6, 0.8, () => TS, WALKT, 0.03, 0.8);
+    slab(15, 59, 107, 107.9, TS); slab(15, 34, 97.9, 101, TS); slab(59, 74.5, 107, 112.3, 0, CAST, WALKT[0], (u, v) => RMP(v));
+    slab(74.5, 76, 101, 107, 2.42, CAST, WALKT[0]); slab(74.5, 76, 107, 112.3, 0, CAST, WALKT[0], (u, v) => (RMP(v) + EG(v)) / 2);
+    units(84, 97, 57.7, 104, 2.4, 2.4, () => TE, WALKT, 0.03); units(78, 84, 57.7, 79.2, 2.4, 2.4, () => TE, WALKT, 0.03); units(78, 84, 97.3, 104, 2.4, 2.4, () => TE, WALKT, 0.03);
+    slab(76, 78, 101, 104, TE, CAST, WALKT[0]); slab(76, 97, 104, 112.3, 0, CAST, WALKT[0], (u, v) => EG(v));
+    // the lawn at the top of the tiers (Commons Huang 5, satellite), a concrete edge round it
+    add(CONC, box(78, 84, BASE, TE - 0.08, 79.2, 97.3), box(78, 84, TE - 0.08, TE + 0.14, 79.2, 79.5), box(78, 84, TE - 0.08, TE + 0.14, 97, 97.3)); add('#7da641', box(78, 84, TE - 0.08, TE + 0.04, 79.5, 97));
+    // Huang's east garden: decomposed granite either side of the concrete walk to the bridge
+    for (const [a, b, sk] of [[59.2, 80, '#cdb78f'], [80, 88, WALKT[0]], [88, 97, '#cdb78f']]) slab(a, b, 112.3, 139.5, 0, CAST, sk, (u, v) => EG(v));
+    // the court floor: buff interlocking pavers ("light-toned tiles", Huang self-guided tour)
+    units(30, 50, 69, 101, 0.8, 0.4, () => FL, CT, 0.016, 0.4);
+    // grassy tiers (a seat-height concrete riser and cap, mown turf), running north-south; planted beds with trees south of the cross curb
+    for (let k = 0; k < NT; k++) {
+      const ua = U0 + k * TW, ub2 = Math.min(U1, ua + TW), y = FL + (k + 1) * TR;
+      add(CONC, box(ua, U1, BASE, y - 0.1, 79.5, 101)); add(COPE, box(ua, ua + 0.62, y - 0.1, y + 0.02, 79.5, 101), box(ua + 0.62, ub2, y - 0.1, y + 0.02, 89.6, 90.2));
+      const m = (ua + 0.62 + ub2) / 2;
+      add('#7ba33f', flat(ua + 0.62, m, 79.5, 89.6, () => y - 0.01)); add('#86ad46', flat(m, ub2, 79.5, 89.6, () => y - 0.01));
+      add(MULCH, flat(ua + 0.62, ub2, 90.2, 101, () => y - 0.01));
     }
-    const NS = 26, SR = (TE - FL) / NS, ST = 22 / NS;                                               // the long stair up the north side
-    for (let k = 0; k < NS; k++) steps.push(box(54 + k * ST, 76, BASE, FL + (k + 1) * SR, 69, 72.5));
-    rail.push(new THREE.BoxGeometry(Math.hypot(22, TE - FL), 0.06, 0.06).rotateZ(Math.atan2(TE - FL, 22)).translate(65, (FL + TE) / 2 + 0.95, 72.4));
-    parapet(34, 76, 68.65, 69, 0, 1.0, u => TN(u)); parapet(34, 76, 101, 101.35, TS, 0.95);
-    putAll(F, walls, WALL); putAll(F, tops, PAVE); putAll(F, copes, COPE); putAll(F, greens, GRASS); putAll(F, shrubs, SHRUB);
-    putAll(F, steps, STONE); putAll(F, rail, '#4a4f55');
-    walls.length = tops.length = copes.length = greens.length = shrubs.length = steps.length = rail.length = 0;
-    // Huang's lower level: the rotunda's east facets and the court's south side are glazed down to the court floor
+    // the long stair: six flights of five risers with landings, between the tiers and the north beds
+    const stairY = k => FL + k * 5 * RS;
+    for (let k = 0; k < NF; k++) { const u0 = U0 + k * SG, y = stairY(k);
+      add(ST[k % 3 === 2 ? 1 : 0], box(u0, u0 + LAND, BASE, y + 0.02, 74.5, 79.5));
+      for (let r = 0; r < 5; r++) add(ST[0], box(u0 + LAND + r * TD, u0 + LAND + (r + 1) * TD, BASE, y + (r + 1) * RS + 0.02, 74.5, 79.5));
+      const a = u0 + LAND - 0.3, b = u0 + LAND + 5 * TD + 0.3, ya = y, yb = y + 5 * RS, tv = [74.72, 77, 79.28];
+      for (const v of tv) { barU(a, ya + 0.95, b, yb + 0.95, v, STEEL, 0.022); barU(a, ya + 0.55, b, yb + 0.55, v, STEEL, 0.016);
+        add(DARKST, box(a - 0.03, a + 0.03, ya, ya + 0.97, v - 0.03, v + 0.03), box(b - 0.03, b + 0.03, yb, yb + 0.97, v - 0.03, v + 0.03)); }
+      // the bed behind this flight, stepping up with it: pale concrete walls, low planting
+      const bedY = stairY(k + 1) + 0.25; add(CONC, box(u0, u0 + SG, BASE, bedY - 0.12, 69, 74.5)); add(COPE, box(u0, u0 + SG, bedY - 0.12, bedY + 0.02, 74.1, 74.5), box(u0, u0 + 0.28, bedY - 0.12, bedY + 0.02, 69, 74.1)); add('#62793f', flat(u0 + 0.28, u0 + SG, 69, 74.1, () => bedY - 0.02));
+    }
+    // north wall: cast panels with scored joints; three glazed bays (red-brown frames, white sunshades), piers, a louvred plant door
+    const yT = u => TN(u);
+    for (let u = 36; u < U1; u += 4.2) add('#a9a498', box(u - 0.012, u + 0.012, FL, yT(u) - 0.1, 69, 69.012));
+    barU(30, FL + 3.15, 78, FL + 3.15, 69.006, '#a9a498', 0.012);
+    for (const [a, b] of [[34.6, 38.2], [39.4, 43], [44.2, 47.8]]) {
+      add(GLASS, box(a, b, FL, FL + 2.75, 69, 69.03));
+      for (let u = a; u <= b + 0.01; u += (b - a) / 3) add(FRAME, box(u - 0.05, u + 0.05, FL, FL + 2.75, 69, 69.09));
+      add(FRAME, box(a, b, FL + 2.7, FL + 2.8, 69, 69.09), box(a, b, FL + 2.1, FL + 2.17, 69, 69.08));
+      add('#f3f1ea', box(a - 0.1, b + 0.1, FL + 2.84, FL + 2.92, 69, 69.55)); add(CAST, box(a - 1.2, a, FL, FL + 3.3, 69, 69.3));
+    }
+    add(CAST, box(47.8, 49, FL, FL + 3.3, 69, 69.3));
+    // Huang's lower storey: pale grey cast stone up to the balcony, tall red-brown framed glass on the rotunda (Commons Huang 1-3, HEC_14)
     const oct = [[21.4, 71.5], [35.2, 71.7], [43, 79.4], [43, 90], [34.8, 98.1], [21.9, 97.7], [13.5, 89.5], [13.7, 79]];
-    const GLZ = FX({ type: 'grid', w: 3.2, h: 3.0, sp: 3.8, sill: 0.4, fh: 4.15, glass: '#34404f', trim: '#5a4436' });
-    for (const i of [1, 2, 3]) face(Fh, oct[i], oct[(i + 1) % 8], FL - 2.15 - 0.1, 0, '#e6dfcf', GLZ);
-    face(Fh, [34, 100.98], [54, 100.98], FL - 2.15 - 0.1, 0, '#e6dfcf', GLZ);
+    for (const i of [1, 2, 3]) { const p = oct[i], q = oct[i + 1], t = [q[0] - p[0], q[1] - p[1]], L = Math.hypot(...t), M = local([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, 0], t), W = i === 2 ? 8.2 : L - 2.2;
+      const gl = [box(-W / 2, W / 2, FL, FL + 3.6, -0.14, -0.1)], fr = [box(-W / 2, W / 2, FL + 3.55, FL + 3.72, -0.2, -0.1), box(-W / 2, W / 2, FL + 2.75, FL + 2.84, -0.18, -0.1)], gr = [box(-L / 2 - 0.3, L / 2 + 0.3, FL - 0.2, 2.75, -0.1, 0)];
+      for (let x = -W / 2; x <= W / 2 + 0.01; x += W / Math.round(W / 1.5)) fr.push(box(x - 0.05, x + 0.05, FL, FL + 3.6, -0.2, -0.1));
+      add(CAST, ...at(gr, M)); add(GLASS, ...at(gl, M)); add(FRAME, ...at(fr, M)); }
+    // court side of Huang's base, under the arcade: the same grey with dark windows
+    for (let u = 35; u < 49; u += 4.8) { add(GLASS, box(u, u + 3.4, FL + 0.6, FL + 3.2, 100.95, 101)); add(FRAME, box(u - 0.05, u + 3.45, FL + 3.2, FL + 3.28, 100.9, 101), box(u + 1.67, u + 1.73, FL + 0.6, FL + 3.2, 100.9, 101)); }
+    // stone arcade along Huang's north side (Commons Huang 5, HEC_14): replaces the fabric-canopy piers; bar rails in the openings
+    arcade(F, [72, 107.8], [40, 107.8], { depth: 5.8, h: 6.2, span: 5.3, spring: 3.1, pw: 1.15, wall: '#e6dcc6', trim: COPE, roof: '#e8dfca', rise: 0.05, y: TS });
+    for (let k = 1; k <= 5; k++) barU(40, TS + 0.21 * k, 72, TS + 0.21 * k, 101.8); fence(40, 101.8, 72, 101.8, TS + 1.15);
+    guardU(40, 72, 102.2, () => TS + 6.25, 4); // the terrace on the arcade roof (Commons Huang 5)
+    for (let u = 40; u <= 72.01; u += 32 / 6) add(CAST, box(u - 0.7, u + 0.7, FL, TS + 0.05, 101, 102.4));
+    // umbrella tables on the court (HEC_12, HEC_14)
+    const ug = [], uc = []; for (const [u, v] of [[38.5, 74], [45, 73], [47.2, 80], [47, 92]]) umbrella(ug, uc, u, v, FL + 0.03, 1.45);
+    add('#8d9295', ...ug); add('#f4f2ea', ...uc);
+    flush();
 
-    // ---- road cut, loading dock and the footbridge
-    const BN = 3.55, BS = 4.5, U0 = 81.6, U1 = 86.2, V0 = 139.3, V1 = 167.2, deck = (u, v) => BN + (BS - BN) * Math.min(1, Math.max(0, (v - V0) / (V1 - V0)));
-    slab(59.5, 97, 128, 139.5, BN);                         // Huang's east garden walk
-    slab(60, 72, 155, 167, BS, shrubs);                     // planted bank between the road and the dock
-    slab(60, 97, 167, 178.5, BS);                           // the plaza south of the dock
-    parapet(59.5, U0, 139.5, 139.85, BN, 1.05); parapet(U1, 97, 139.5, 139.85, BN, 1.05);
-    parapet(60, 72, 154.65, 155, BS, 1.05); parapet(71.65, 72, 155, 167, BS, 1.05);
-    parapet(72, U0, 166.65, 167, BS, 1.05); parapet(U1, 97, 166.65, 167, BS, 1.05);
-    // deck: 0.8 m thick, sloping gently north to south, solid concrete sides with a steel top rail
-    conc.push(ub(U0, U1, V0, V1, (u, v, hi) => deck(u, v) + (hi ? 0.02 : -0.8)));
-    for (const [a, b] of [[U0, U0 + 0.3], [U1 - 0.3, U1]]) {
-      conc.push(ub(a, b, V0, V1, (u, v, hi) => deck(u, v) + (hi ? 1.05 : -0.8)));
-      rail.push(ub(a + 0.08, b - 0.08, V0, V1, (u, v, hi) => deck(u, v) + (hi ? 1.12 : 1.05)));
+    // ---- S Service Rd, the dock and the footbridge (Mapillary pixelpete, Dec 2024)
+    const BN = EG(139.5), BS = 4.5, B0 = 81.6, B1 = 86.2, V0 = 139.3, V1 = 167.2, deck = v => BN + (BS - BN) * Math.min(1, Math.max(0, (v - V0) / (V1 - V0)));
+    const trench = (u0, u1, v0, v1, top, fn) => add(TAN, ub(u0, u1, v0, v1, (u, v, hi) => hi ? (fn ? fn(v) : top) - 0.06 : -1.2));
+    trench(59.5, 110, 139.3, 139.5, 0, EG);
+    trench(60, 72, 155, 155.3, BS); trench(71.7, 72, 155, 167, BS); trench(72, 110, 167, 167.3, BS); trench(97, 110, 150, 150.3, 4); trench(97, 97.3, 150, 167, 4);
+    add(CAST, ub(60, 71.7, 155.3, 167, (u, v, hi) => hi ? BS - 0.06 : BASE)); add('#62793f', flat(60, 71.7, 155.3, 167, () => BS + 0.01));
+    units(60, 110, 167.3, 178.5, 2.4, 2.4, () => BS, WALKT, 0.03);
+    slab(97, 110, 126, 139.3, 0, CAST, '#cdb78f', (u, v) => EG(v)); add(CAST, ub(97.3, 110, 150.3, 167, (u, v, hi) => hi ? 3.94 : BASE)); add('#62793f', flat(97.3, 110, 150.3, 167, () => 4.01));
+    // wall tops: thin rail with a chain-link look over the road; form joints, wall lamps, service doors; the dock's concrete apron
+    guardU(59.5, B0, 139.4, () => BN, 4); guardU(B1, 110, 139.4, () => BN, 4); guardU(60, 72, 155.1, () => BS, 4); guardV(155, 167, 71.85, BS, 4); guardU(72, B0, 167.15, () => BS, 4); guardU(B1, 110, 167.15, () => BS, 4); guardU(97, 110, 150.15, () => 4, 4); guardV(150, 167, 97.15, 4, 4);
+    for (let u = 62; u < 110; u += 5.1) add('#9c8c72', box(u - 0.015, u + 0.015, -0.9, 3.4, 139.5, 139.515));
+    for (let u = 74; u < 110; u += 5.1) if (u < 81 || u > 87) add('#9c8c72', box(u - 0.015, u + 0.015, -0.9, 4.4, 166.985, 167));
+    for (const [a, b] of [[74.5, 76.3], [77.2, 79], [89, 90.8], [92, 93.8]]) { add('#a79777', box(a, b, -0.9, 1.5, 166.94, 167)); add('#847660', box(a - 0.06, b + 0.06, 1.5, 1.62, 166.92, 167)); }
+    for (const [u, v0] of [[66, 139.5], [75, 139.5], [93, 139.5], [103, 139.5]]) add('#f3efdf', box(u - 0.28, u + 0.28, 2.25, 2.4, v0, v0 + 0.12));
+    add('#2a2c30', box(75.2, 77.4, -0.9, 2.2, 161.8, 164.5)); add('#c9a542', box(75.8, 76.4, 0.9, 1.3, 161.76, 161.8));
+    for (const u of [73.8, 74.6, 78.2, 79]) add('#e3dfd2', cyl(u, 160.6, 0.07, 0.07, -0.9, 0.05, 6));
+    add('#b3aea2', box(72, 97, -1.2, -0.87, 153.5, 167));
+    // the road fills the cut wall to wall (Mapillary): asphalt over the painted ground and its curbs, yellow and red curb paint along the north wall
+    const RL = u => u < 72 ? 0.15 - (u - 60) * 0.0875 : u < 97 ? -0.9 : -0.9 + (u - 97) * 0.092, ASPH = '#56575b';
+    for (const [a, b, c] of [[60, 72, 155], [72, 97, 153.5], [97, 110, 150]]) add(ASPH, flat(a, b, 139.5, c, u => RL(u) + 0.04));
+    for (const [a, b, c] of [[60, 70, '#c9a53c'], [70, 92, '#c9a53c'], [92, 110, '#a8392c']]) add(c, ub(a, b, 139.5, 139.72, (u, v, hi) => RL(u) + (hi ? 0.2 : -0.1)));
+    // the bridge: steel plate-girder sides with stiffeners and a top rail, open grating deck, braced steel framing beneath, no pier
+    const GR = '#7f8c86', GRD = '#5f6b66', BEAM = '#2d3236';
+    for (const [a, b, o] of [[B0, B0 + 0.1, -1], [B1 - 0.1, B1, 1]]) {
+      add(GR, ub(a, b, V0, V1, (u, v, hi) => deck(v) + (hi ? 1.15 : -0.85)));
+      add(GRD, ub(a - 0.1, b + 0.1, V0, V1, (u, v, hi) => deck(v) + (hi ? -0.85 : -0.97)), ub(a - 0.04, b + 0.04, V0, V1, (u, v, hi) => deck(v) + (hi ? 1.22 : 1.15)));
+      for (let v = V0 + 0.15; v < V1; v += 2.87) { const y = deck(v); add(GRD, box(o < 0 ? a - 0.1 : b, o < 0 ? a : b + 0.1, y - 0.85, y + 1.15, v - 0.06, v + 0.06), box(o < 0 ? b : a - 0.1, o < 0 ? b + 0.1 : a, y - 0.2, y + 1.15, v - 0.06, v + 0.06)); }
     }
-    conc.push(box(U0 + 0.4, U1 - 0.4, -1, deck(0, 153) - 0.8, 152.5, 153.5));   // mid-span pier wall
-    putAll(F, walls, WALL); putAll(F, tops, PAVE); putAll(F, copes, COPE); putAll(F, shrubs, SHRUB);
-    putAll(F, conc, ['#bdb4a2', '#d3cab6', -1, 5]); putAll(F, rail, '#4a4f55');
+    add('#17191c', ub(B0 + 0.1, B1 - 0.1, V0, V1, (u, v, hi) => deck(v) + (hi ? -0.12 : -0.2)));
+    for (let u = B0 + 0.1; u < B1 - 0.14; u += 0.12) add('#6a6f73', flat(u + 0.015, u + 0.105, V0, V1, (p, q) => deck(q) + 0.02)); // fine open grating
+    for (let v = V0 + 0.15; v < V1; v += 2.87) add(GRD, flat(B0 + 0.1, B1 - 0.1, v - 0.03, v + 0.03, (p, q) => deck(q) + 0.11)); // splice plates
+    fence(B0, V0, B0, V1, BS + 1.2); fence(B1, V0, B1, V1, BS + 1.2);
+    for (let v = V0 + 0.15; v < V1; v += 2.87) { const y = deck(v); add(BEAM, box(B0 + 0.12, B1 - 0.12, y - 0.72, y - 0.22, v - 0.09, v + 0.09));
+      if (v + 2.87 < V1) { const dv = 2.87, w = B1 - B0, len = Math.hypot(w, dv), a = Math.atan2(dv, w); for (const s of [1, -1]) add(BEAM, new THREE.BoxGeometry(len, 0.12, 0.1).rotateY(s * a).translate((B0 + B1) / 2, y - 0.5, v + dv / 2)); } }
+    add(BEAM, ub(B0 + 0.5, B0 + 0.7, V0, V1, (u, v, hi) => deck(v) + (hi ? -0.22 : -0.75)), ub(B1 - 0.7, B1 - 0.5, V0, V1, (u, v, hi) => deck(v) + (hi ? -0.22 : -0.75)));
+    // trailing plants over the north wall (Mapillary): a jagged grey-green curtain, hung from the rail
+    const drapeA = [], drapeB = []; let seed = 3; const tri3 = (x0, x1, xm, y0, y1, z) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([x0, y0, z, x1, y0, z, xm, y1, z], 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0, 1, 0, 0, 1], 3)); return g; };
+    for (const [a, b] of [[60, B0 - 0.5], [B1 + 0.5, 109]]) { add('#66765a', ub(a, b, 139.5, 139.58, (u, v, hi) => BN + (hi ? 0.02 : -0.9)));
+      for (let u = a - 0.2; u < b - 0.3; u += 0.17) { seed = (seed * 137 + 11) % 997; const r = seed / 997, len = 0.35 + 1.5 * r * r + 1.1 * Math.sin(u * 0.53) ** 2 * Math.abs(Math.sin(u * 0.17)), w = 0.3 + 0.28 * r; (seed % 2 ? drapeA : drapeB).push(tri3(Math.max(a, u), Math.min(b, u + w), u + w * (0.3 + 0.4 * r), BN - 0.8, BN - 0.8 - len, 139.585 + 0.012 * (seed % 3))); } }
+    add('#6f7f5c', ...drapeA); add('#5a6b4c', ...drapeB);
+    flush();
   }
   function clarkStairs() {
     const b = byId.get('w158630340'); if (!b) return;
@@ -1491,13 +1762,233 @@ export function build(ctx) {
       gs.push(ring.rotateZ(lean).translate(base, 0, 0));
       dk.push(new THREE.CircleGeometry(r * 0.92, 10).translate((k % 2 ? 0.28 : -0.22), s, 0.02).rotateZ(lean).translate(base, 0.18, 0));
     }
+    // the hollow pod's raised rim: one tube round its outline (the photo's riveted edge)
+    const podW = t => 1.1 * (0.78 + 0.42 * Math.sin(Math.PI * Math.pow(t, 0.8)) - 0.3 * t), rimPts = [];
+    for (let i = 0; i < 28; i++) {
+      const a = i / 28 * Math.PI * 2, y = Math.sin(a), x = Math.cos(a) * podW((y + 1) / 2);
+      rimPts.push(new V3(x, y * 2.9 + 2.9, 0.1));
+    }
+    const rim = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPts, true), 28, 0.1, 4, true).rotateZ(lean).translate(base, 0.18, 0);
+    // low concrete posts and a timber top rail along the platform's north edge, overlooking the green
+    const rail = [], railTop = [box(-8, 8, 0.86, 0.96, -4.42, -4.18)];
+    for (let u = -8; u <= 8.01; u += 2.67) rail.push(box(u - 0.14, u + 0.14, -0.3, 0.86, -4.44, -4.16));
+    addSeg(...F.P(-8, -4.3), ...F.P(8, -4.3), 0.15);
+    putAll(F, rail, '#bdb6a6'); putAll(F, railTop, '#8d6c49'); put(F, rim, '#a4d2ba');
     // lift so the feet sink a little into the plinth top
     putAll(F, gs.map(g => g.translate(0, 0.18, 0)), TEAL); putAll(F, dk, '#5a8e79');
     post(F, -base + 0.3, 0, 0.9); post(F, base - 0.3, 0, 0.9);
   }
 
+  // ---------------------------------------------------------------- CoDa, Hewlett, Packard: shared bits
+  // A wall face whose top slopes from ya (at a) to yb (at b); v counts from the frame's ground.
+  function faceT(F, a, b, y0, ya, yb, col, fx = null) {
+    const A = F.P(...a), Bp = F.P(...b), L = Math.hypot(Bp[0] - A[0], Bp[1] - A[1]); if (L < 0.01) return;
+    const n = [(Bp[1] - A[1]) / L, 0, -(Bp[0] - A[0]) / L], c = col3(col), Y = y => F.g + y;
+    if (!fx) { tri(F.ch, [[[A[0], Y(y0), A[1]]], [[Bp[0], Y(y0), Bp[1]]], [[Bp[0], Y(yb), Bp[1]]], [[A[0], Y(y0), A[1]]], [[Bp[0], Y(yb), Bp[1]]], [[A[0], Y(ya), A[1]]]], n, c); count(2); return; }
+    const sp = fx.F[3], k = Math.max(0, Math.floor((L - 1) / sp)), o = (L - k * sp) / 2;
+    const e = k >= 1 ? fx : { ...fx, F: [0, 0, 0, sp], D: [fx.D[0] === 1 ? 0 : fx.D[0], fx.D[1]] };
+    tri(F.ch, [[[A[0], Y(y0), A[1]], [-o, y0]], [[Bp[0], Y(y0), Bp[1]], [L - o, y0]], [[Bp[0], Y(yb), Bp[1]], [L - o, yb]],
+      [[A[0], Y(y0), A[1]], [-o, y0]], [[Bp[0], Y(yb), Bp[1]], [L - o, yb]], [[A[0], Y(ya), A[1]], [-o, ya]]], n, c, [0, 0, Math.max(ya, yb), k * sp], e);
+    count(2);
+  }
+  // A lid over a frame polygon with height hf(u, v) at each corner.
+  function slopedLid(F, poly, hf, col) {
+    const ts = THREE.ShapeUtils.triangulateShape(poly.map(p => new THREE.Vector2(p[0], p[1])), []);
+    put(F, triGeo(ts.map(t => t.map(i => [poly[i][0], hf(...poly[i]), poly[i][1]])), 1), col);
+  }
+  // A beam between two frame points [u, y, v]; nrm is the face normal it lies flat against (perpendicular to it).
+  const beam = (a, b, w, th, nrm) => {
+    const d = new V3(b[0] - a[0], b[1] - a[1], b[2] - a[2]), L = d.length(); d.multiplyScalar(1 / L);
+    const z = new V3(...nrm).normalize(), y = new V3().crossVectors(z, d).normalize();
+    return new THREE.BoxGeometry(L, w, th).applyMatrix4(new THREE.Matrix4().makeBasis(d, y, z).setPosition((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2));
+  };
+  // Triangles for a convex polygon [[u, y, v], ...], wound so the normal agrees with `out`.
+  const fanOut = (pts, out) => {
+    const e1 = new V3(pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]), e2 = new V3(pts[2][0] - pts[0][0], pts[2][1] - pts[0][1], pts[2][2] - pts[0][2]);
+    const flip = new V3().crossVectors(e1, e2).dot(new V3(...out)) < 0, ts = [];
+    for (let i = 1; i < pts.length - 1; i++) ts.push(flip ? [pts[0], pts[i + 1], pts[i]] : [pts[0], pts[i], pts[i + 1]]);
+    return ts;
+  };
+  // Flat panel joints on a world ring: vertical strips at bay boundaries, horizontal courses.
+  function joints(ch, ring, g, y0, y1, sp, hs, col, out = 0.03) {
+    const o = ccw(ring), c = col3(col), oo = offsetRing(o, out, 1);
+    for (let y = y0 + hs; y < y1 - 0.3; y += hs) { ctx.walls(ch, oo, 1, g + y, g + y + 0.07, g, c); count(o.length * 2); }
+    for (let i = 0; i < o.length; i++) {
+      const a = o[i], b = o[(i + 1) % o.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]); if (L < 2) continue;
+      const t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], nn = [t[1], 0, -t[0]], k = Math.max(0, Math.floor((L - 1) / sp)), off = (L - k * sp) / 2;
+      for (let j = 0; j <= k; j++) {
+        const s = off + j * sp; if (s < 0.3 || s > L - 0.3) continue;
+        const p = d => [a[0] + t[0] * (s + d) + nn[0] * out, a[1] + t[1] * (s + d) + nn[2] * out], p0 = p(-0.035), p1 = p(0.035);
+        tri(ch, [[[p0[0], g + y0, p0[1]]], [[p1[0], g + y0, p1[1]]], [[p1[0], g + y1, p1[1]]], [[p0[0], g + y0, p0[1]]], [[p1[0], g + y1, p1[1]]], [[p0[0], g + y1, p0[1]]]], nn, c); count(2);
+      }
+    }
+  }
+  // A facade overlay on world edge a -> b of a ccw ring, `out` metres proud.
+  const overlay = (ch, g, a, b, y0, y1, col, fx, out = 0.07) => { const L = Math.hypot(b[0] - a[0], b[1] - a[1]), n = [(b[1] - a[1]) / L, -(b[0] - a[0]) / L];
+    face({ ...W0, ch, g }, [a[0] + n[0] * out, a[1] + n[1] * out], [b[0] + n[0] * out, b[1] + n[1] * out], y0, y1, col, fx, 0); };
+
+  // ---------------------------------------------------------------- Computing and Data Science (CoDa, LMN 2025)
+  // Photos: e-architect (Bruce Damonte set), Commons "Fathom, 2025 ... Computing and Data Science Building 01". Two
+  // wings joined by the glass Hive. West: a five-storey stadium-plan wing of dark glass behind dense tan terracotta
+  // fins, under a black metal crown band. East, on Lomita Mall: a buff bar with tall punched windows, a central glazed
+  // slot and a deep-eaved red tile hip; its ends and courtyard face are dark glass between buff piers. The red
+  // binary-code stair reads through the Hive's glass, over a brick court with white umbrellas.
+  // Frame: u north along the bar, v east. Footprint from OSM; heights from photos (the 2020 LiDAR predates it).
+  function coda() {
+    const b = byId.get('w1434557267'); if (!b) return;
+    begin('coda');
+    const F = frame(-140, -280, -75.4, b.g), g = b.g, BUFF = '#ddcca9', TILE = '#b4573a', INK = '#2a3038';
+    const R0 = 15.2, cv = -22.3, N = 14, HD = 21.4, st = [];
+    for (let i = 0; i <= N; i++) { const a = Math.PI / 2 + i / N * Math.PI; st.push([-2.7 + Math.cos(a) * R0, cv + Math.sin(a) * R0]); }
+    for (let i = 0; i <= N; i++) { const a = -Math.PI / 2 + i / N * Math.PI; st.push([25.3 + Math.cos(a) * R0, cv + Math.sin(a) * R0]); }
+    const ring = st.map(p => F.P(...p)), o = ccw(ring), crown = offsetRing(o, 1.05, 1), lip = offsetRing(o, 1.12, 1);
+    addBuilding([ring], HD, style({ wall: '#27303a', roof: '#7d8186', trim: '#1d232a', glass: '#2c4766', win: { type: 'curtain_wall', w: 1.5, h: 3.6, sp: 2.2, sill: 0 }, floorH: 4.25, ground: 'same', base: null, cornice: null }), { ground: g, roof: 'none' }); // sp < the 3.4 m arc edges, or they'd get no glass
+    ctx.cap(F.ch, [o], g + HD - 0.1, col3('#7d8186')); count(o.length);
+    ctx.walls(F.ch, crown, 1, g + HD - 0.4, g + HD + 2.6, g, col3('#3b434d')); count(o.length * 2);
+    const sof = []; for (let i = 0; i < o.length; i++) { const j = (i + 1) % o.length, y = g + HD - 0.38; sof.push(...quadT([o[i][0], y, o[i][1]], [o[j][0], y, o[j][1]], [lip[j][0], y, lip[j][1]], [lip[i][0], y, lip[i][1]])); }
+    put({ ...W0, ch: F.ch }, triGeo(sof, -1), '#2b3036');
+    // terracotta fins, close-spaced, from the top of the glazed ground floor to the crown
+    const fins = [];
+    for (let i = 0; i < st.length; i++) {
+      const a = st[i], c = st[(i + 1) % st.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.5) continue;
+      const t = [(c[0] - a[0]) / L, (c[1] - a[1]) / L], m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2], ctr = [clamp(m[0], -2.7, 25.3), cv];
+      let n = [t[1], -t[0]]; if ((m[0] - ctr[0]) * n[0] + (m[1] - ctr[1]) * n[1] < 0) n = [-n[0], -n[1]];
+      const k = Math.max(1, Math.round(L / 1.45)), ang = -Math.atan2(t[1], t[0]);
+      for (let j = 0; j < k; j++) {
+        const s = (j + 0.5) * L / k, p = [a[0] + t[0] * s + n[0] * 0.5, a[1] + t[1] * s + n[1] * 0.5];
+        if (p[0] > -0.8 && p[0] < 14.6 && p[1] > -8) continue; // the Hive joins here
+        fins.push(new THREE.BoxGeometry(0.3, HD - 4.9, 0.85).rotateY(ang).translate(p[0], 4.5 + (HD - 4.9) / 2, p[1]));
+      }
+    }
+    putAll(F, fins, ['#a07e5a', '#cdae88', 4.5, HD]);
+    putAll(F, st.map(p => box(p[0] - 0.09, p[0] + 0.09, 0, HD - 0.4, p[1] - 0.09, p[1] + 0.09)), '#1d232a'); // a mullion on every facet joint
+    // the bar: one deep-eaved hip over all of it, narrower glazed end blocks set under the eave
+    const HB = 19.6, SB = (x = {}) => style({ wall: BUFF, roof: TILE, trim: '#eee5d2', glass: '#2e3a4a', win: { type: 'punched', w: 1.25, h: 2.7, sp: 2.3, sill: 0.7 }, floorH: 3.9, ground: 'same', base: { h: 0.7, col: '#cdbb98' }, cornice: null, ...x });
+    const SG = SB({ win: { type: 'curtain_wall', w: 1.5, h: 3.4, sp: 3.0, sill: 0 }, glass: '#334457', trim: INK, base: null });
+    block(F, -26.4, 26.1, 3.2, 29.0, HB, SB(), 'none');
+    block(F, -36.2, -26.4, 6.8, 25.2, HB, SG, 'none');
+    block(F, 26.1, 36.4, 8.9, 25.6, HB, SG, 'none');
+    hip(F, -36.2, 36.4, 3.2, 29, HB - 0.1, 5.2, TILE, 1.6);
+    ctx.walls(F.ch, offsetRing(ccw(F.R(-36.2, 36.4, 3.2, 29)), 1.6, 1), 1, g + HB - 0.5, g + HB - 0.1, g, col3('#5b4637')); count(8);
+    const FG = FX({ type: 'curtain_wall', w: 1.5, h: 3.4, sp: 3.0, fh: 3.9, glass: '#334457', trim: INK });
+    face(F, [-26.4, 3.08], [-0.2, 3.08], 0.1, HB, BUFF, FG, 0);    // courtyard face, south of the Hive
+    face(F, [13.8, 3.08], [26.1, 3.08], 0.1, HB, BUFF, FG, 0);     // and north of it
+    face(F, [3.3, 29.09], [-3.3, 29.09], 0.1, HB, BUFF, FX({ type: 'curtain_wall', w: 1.5, h: 3.4, sp: 2.2, fh: 3.9, glass: '#364a5e', trim: '#3a4048' }), 0); // Lomita entrance slot
+    const pier = [], row = (a, c, n, sp = 3.0, w = 0.7, d = 0.8) => {
+      const L = Math.hypot(c[0] - a[0], c[1] - a[1]), t = [(c[0] - a[0]) / L, (c[1] - a[1]) / L], k = Math.max(0, Math.floor((L - 1) / sp)), off = (L - k * sp) / 2, ang = -Math.atan2(t[1], t[0]);
+      for (let j = 0; j <= k; j++) { const s = off + j * sp; pier.push(new THREE.BoxGeometry(w, HB, d).rotateY(ang).translate(a[0] + t[0] * s + n[0] * d / 2, HB / 2, a[1] + t[1] * s + n[1] * d / 2)); }
+    };
+    row([-36.2, 6.8], [-36.2, 25.2], [-1, 0]); row([-36.2, 6.8], [-26.4, 6.8], [0, -1]); row([-36.2, 25.2], [-26.4, 25.2], [0, 1]);
+    row([36.4, 8.9], [36.4, 25.6], [1, 0]); row([26.1, 8.9], [36.4, 8.9], [0, -1]); row([26.1, 25.6], [36.4, 25.6], [0, 1]);
+    row([-26.4, 3.08], [-0.2, 3.08], [0, -1]); row([13.8, 3.08], [26.1, 3.08], [0, -1]);
+    for (const u of [-26.4, 26.1]) for (const v of [3.2, 29]) pier.push(box(u - 0.2, u + 0.2, 0, HB, v - 0.2, v + 0.2)); // corner pilasters
+    putAll(F, pier, ['#cdbc9a', '#e3d4b4', 0, HB]);
+    // the Hive: glass both ways, the red stair crossing behind it floor by floor
+    const HH = 21.0, FH = FX({ type: 'curtain_wall', w: 1.5, h: 3.6, sp: 2.4, fh: 4.25, glass: '#3d5670', trim: INK });
+    face(F, [-0.2, 3.2], [-0.2, -7.1], -1, HH, INK, FH, 0);
+    face(F, [13.8, -7.1], [13.8, 3.2], -1, HH, INK, FH, 0);
+    put(F, box(-0.2, 13.8, HH - 0.3, HH, -7.1, 3.2), '#3a4048');
+    const red = [];
+    for (const [u, nu] of [[-0.27, -1], [13.87, 1]]) for (let f = 0; f < 4; f++) {
+      const y0 = 0.6 + f * 4.25, y1 = y0 + 4.25, nrm = [nu, 0, 0];
+      red.push(beam([u, y0, -5.8], [u, y1, 1.9], 0.55, 0.05, nrm), beam([u, y0, 1.9], [u, y1, -5.8], 0.55, 0.05, nrm), beam([u, y1, -6.3], [u, y1, 2.4], 0.3, 0.05, nrm));
+    }
+    putAll(F, red, '#c32a2e');
+    // brick court with white umbrellas, south of the Hive
+    // brick follows the ground on a 1 m grid: the real court is sunken, this ground is a ridge, and a level slab read as a plinth
+    const lay = (u, v) => [u, gy(F, u, v) + 0.1, v], off = (u, v) => u < -18 ? v < -13.8 : Math.hypot(u + 2.7, v - cv) < R0 + 0.4 && u < 0 && v < 0, br = [];
+    for (let u = -26; u < -0.3; u++) for (let v = -14; v < 3; v++) if (!off(u + 0.5, v + 0.5)) br.push(...quadT(lay(u, v), lay(u + 1, v), lay(u + 1, v + 1), lay(u, v + 1)));
+    put(F, triGeo(br, 1), '#a65a43');
+    const ug = [], uc = [];
+    for (const [u, v] of [[-5, -2], [-10, -1], [-15, 0], [-20, -2], [-9, -5.5], [-21, -8]]) umbrella(ug, uc, u, v, gy(F, u, v) + 0.1, 1.35);
+    putAll(F, ug, '#d8d2c6'); putAll(F, uc, '#f1ece2');
+    // cafe tables with red umbrellas on the north plaza
+    const ng = [], nc = [];
+    for (const [u, v] of [[43.5, -32], [44.5, -25], [45, -18], [44.5, -11], [43.5, -4]]) umbrella(ng, nc, u, v, gy(F, u, v), 1.35);
+    putAll(F, ng, '#d8d2c6'); putAll(F, nc, ['#a3332a', '#c9493d', 1.8, 3]);
+  }
+
+  // ---------------------------------------------------------------- Hewlett Teaching Center and Packard EE
+  // Photos: Commons "William R. Hewlett Teaching Center.jpg", "Stanford Hewlett Teaching Center.jpg", "Stanford University
+  // EE Building .jpg", "Stanford Packard Electrical Engineering.jpg". LiDAR for the massing. Frame: the SEQ grid.
+  // Hewlett: grey metal panels; the curved north-west wall leans outward over a glazed ground floor, with a curved
+  // entrance canopy, a stone-grid stair tower to the south-west and a low tan east wing. LiDAR: ~11 m rising to ~14.5.
+  // Packard: a pale panel-clad core (~15 m) with two sloped glass clerestories (~18 m) inside a low limestone and tile
+  // ring (~9.5 m); the east front on the plaza is a big glass atrium whose roof slopes up to the core.
+  function hewlettPackard() {
+    begin('hewlettPackard');
+    const hb = byId.get('w232841892'), pb = byId.get('w232841933');
+    const LOWGL = FX({ type: 'curtain_wall', w: 1.5, h: 3, sp: 2.2, fh: 4.2, glass: '#4a6274', trim: '#7d858b' });
+    if (hb) {
+      const F = frame(-360, -170, 14.6, hb.g), g = hb.g, MET = '#c4c9cc', JOINT = '#949ba3', main = clipU(F, hb.rings[0], 124.85), o = ccw(main);
+      addBuilding([main], 11, style({ wall: MET, roof: '#a7acaf', trim: '#8f969c', glass: '#4f6577', win: { type: 'none', w: 1, h: 1, sp: 3.2, sill: 1 }, floorH: 4.2, base: { h: 0.5, col: '#77797a' }, cornice: null }), { ground: g, roof: 'none' });
+      lowRoof(F.ch, main, g + 11, 7.5, 3.2, '#a3a9ad', 0.5, '#b7bdc1');
+      joints(F.ch, main, g, 4, 11, 3.2, 1.75, JOINT);
+      for (let i = 0; i < o.length; i++) { const a = o[i], c = o[(i + 1) % o.length]; if (Math.hypot(c[0] - a[0], c[1] - a[1]) > 4) overlay(F.ch, g, a, c, 0.1, 3.9, MET, LOWGL); }
+      const ew = [[124.8, -45.8], [143.6, -46], [143.8, -30.1], [137.2, -29.8], [137.3, -21.6], [124.8, -21.5]].map(p => F.P(...p));
+      addBuilding([ew], 7.2, style({ wall: '#c9c1b3', roof: '#a9a59e', trim: '#8f969c', glass: '#4f6577', win: { type: 'ribbon', w: 2.4, h: 1.5, sp: 3.4, sill: 1.0 }, floorH: 3.6, ground: 'glass', roofShape: 'flat', base: { h: 0.5, col: '#77797a' }, cornice: null }), { ground: g, roof: 'flat' });
+      joints(F.ch, ew, g, 3.6, 7.2, 3.4, 1.8, '#a49d90');
+      // the leaning hull of the north-west curve, with skewed slot windows and panel lines
+      const arc = [[90, -32.1], [91.7, -41.4], [96.2, -49.7], [102.8, -56.4], [111.1, -60.8]], C = [115, -42], Y0 = 4, Y1 = 11, LEAN = 2.0;
+      const nrm = p => { const d = Math.hypot(p[0] - C[0], p[1] - C[1]); return [(p[0] - C[0]) / d, (p[1] - C[1]) / d]; };
+      const skin = (p, t, e = 0.08) => { const n = nrm(p), k = e + LEAN * t; return [p[0] + n[0] * k, Y0 + (Y1 - Y0) * t, p[1] + n[1] * k]; };
+      const hull = [], line = [], slot = [], lid = [];
+      for (let i = 0; i < arc.length - 1; i++) {
+        const a = arc[i], c = arc[i + 1], m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2], nm = nrm(m), out = [nm[0], 0.2, nm[1]];
+        hull.push(...fanOut([skin(a, 0), skin(c, 0), skin(c, 1), skin(a, 1)], out));
+        for (const t of [0.22, 0.47, 0.72]) line.push(...fanOut([skin(a, t, 0.11), skin(c, t, 0.11), skin(c, t + 0.012, 0.11), skin(a, t + 0.012, 0.11)], out));
+        const w = 0.6 / Math.hypot(c[0] - a[0], c[1] - a[1]), lerp = s => [a[0] + (c[0] - a[0]) * s, a[1] + (c[1] - a[1]) * s], s0 = lerp(0.5 - w), s1 = lerp(0.5 + w);
+        slot.push(...fanOut([skin(s0, 0.2, 0.13), skin(s1, 0.2, 0.13), skin(s1, 0.86, 0.13), skin(s0, 0.86, 0.13)], out));
+        const top = (p, k) => { const n = nrm(p); return [p[0] + n[0] * k, 10.96, p[1] + n[1] * k]; };
+        lid.push(...fanOut([top(a, 0), top(c, 0), top(c, LEAN + 0.08), top(a, LEAN + 0.08)], [0, 1, 0]));
+      }
+      put(F, triGeo(hull), ['#a9b0b5', '#d6dadc', Y0, Y1]); put(F, triGeo(line), JOINT); put(F, triGeo(slot), '#55718a'); put(F, triGeo(lid), '#a3a9ad');
+      // the entrance canopy, with its dark lettering band
+      const can = [], let_ = [];
+      for (const [a, c] of [[[111.1, -60.8], [120.5, -62.5]], [[120.5, -62.5], [124.9, -62]]]) {
+        const L = Math.hypot(c[0] - a[0], c[1] - a[1]), t = [(c[0] - a[0]) / L, (c[1] - a[1]) / L], m = [(a[0] + c[0]) / 2, (a[1] + c[1]) / 2], ang = -Math.atan2(t[1], t[0]);
+        let n = [t[1], -t[0]]; if ((m[0] - C[0]) * n[0] + (m[1] - C[1]) * n[1] < 0) n = [-n[0], -n[1]];
+        can.push(new THREE.BoxGeometry(L + 0.3, 0.55, 2.6).rotateY(ang).translate(m[0] + n[0] * 1.3, 3.95, m[1] + n[1] * 1.3));
+        if (L > 8) [...'WILLIAM R. HEWLETT TEACHING CENTER'].forEach((ltr, i, all) => { if (ltr === ' ') return; const s = (i - (all.length - 1) / 2) * 0.26; let_.push(new THREE.BoxGeometry(0.12, 0.2, 0.03).rotateY(ang).translate(m[0] + t[0] * s + n[0] * 2.62, 3.95, m[1] + t[1] * s + n[1] * 2.62)); });
+      }
+      putAll(F, can, '#d5d9db'); putAll(F, let_, '#59626b');
+      // the stone-grid stair tower
+      block(F, 92, 96.3, -27.9, -24.1, 15, style({ wall: '#d8ccb5', roof: '#c9c0ae', trim: '#bfb29a', glass: '#4f6577', win: { type: 'none', w: 1, h: 1, sp: 3, sill: 1 }, floorH: 4, base: { h: 0.6, col: '#77797a' }, cornice: null, roofShape: 'flat' }), 'flat');
+      joints(F.ch, F.R(92, 96.3, -27.9, -24.1), g, 0, 15, 1.2, 1.2, '#b5a88f');
+    }
+    if (pb) {
+      const F = frame(-360, -170, 14.6, pb.g), g = pb.g, PAN = '#dfe2e0', low = clipU(F, pb.rings[0], 52.6);
+      addBuilding([low], 9.4, style({ wall: '#e2dbc9', roof: '#b4573a', trim: '#4b4f53', glass: '#53667a', win: { type: 'punched', w: 2.0, h: 1.8, sp: 3.1, sill: 1.0 }, floorH: 4.4, base: { h: 0.6, col: '#cbc2ae' }, cornice: null }), { ground: g, roof: 'none' });
+      lowRoof(F.ch, low, g + 9.4, 4.6, 1.7, '#b4573a', 0.3);
+      block(F, 8, 53.2, -64, -27, 15.2, style({ wall: PAN, roof: '#b9bdbd', trim: '#8c959b', glass: '#4b6074', win: { type: 'punched', w: 1.9, h: 2.1, sp: 3.4, sill: 1.0 }, floorH: 4.3, ground: 'glass', base: null, cornice: null, roofShape: 'flat' }), 'flat');
+      joints(F.ch, F.R(8, 53.2, -64, -27), g, 0, 15.2, 1.7, 1.45, '#b3b9bb');
+      // two sloped glass clerestories along the core's roof
+      const y0 = 15.2, y1 = 18.4, yl = 16.1, FM = FX({ type: 'curtain_wall', w: 1.5, h: 2.6, sp: 2.0, fh: 3.2, glass: '#5d7a92', trim: '#9aa3a8' });
+      for (const [vh, vl] of [[-60, -55], [-31, -36]]) {
+        if (vh < vl) face(F, [18, vh], [50, vh], y0, y1, PAN, FM, y0); else face(F, [50, vh], [18, vh], y0, y1, PAN, FM, y0);
+        put(F, triGeo(quadT([18, y1, vh], [50, y1, vh], [50, yl, vl], [18, yl, vl]), 1), ['#6f8ca3', '#9db4c4', y0, y1]);
+        for (const [u, nu] of [[18, -1], [50, 1]]) put(F, triGeo(fanOut([[u, y0, vh], [u, y1, vh], [u, yl, vl], [u, y0, vl]], [nu, 0, 0])), PAN);
+      }
+      // the east atrium: all glass, its roof sloping up to the core, on grey mullions and ribs
+      const A = [[53.2, -49.1], [68.2, -42.5], [64.4, -22.6], [52.6, -22.6], [52.6, -27], [53.2, -27]], hA = u => 16.8 - (u - 53.2) * 0.36;
+      const FA = FX({ type: 'curtain_wall', w: 1.5, h: 3.8, sp: 3.0, fh: 4.4, glass: '#5a7891', trim: '#aab3b8' });
+      for (let i = 0; i < 3; i++) faceT(F, A[i], A[i + 1], -1, hA(A[i][0]), hA(A[i + 1][0]), '#aab3b8', FA);
+      slopedLid(F, A, u => hA(u), ['#6d8ba3', '#9fb5c5', 11, 17]);
+      const ue = v => v < -42.5 ? 53.2 + (v + 49.1) / 6.6 * 15 : 68.2 - (v + 42.5) / 19.9 * 3.8, rib = [];
+      for (const v of [-45, -40, -35, -30, -25]) rib.push(beam([52.8, hA(52.8) + 0.1, v], [ue(v) - 0.2, hA(ue(v) - 0.2) + 0.1, v], 0.25, 0.25, [0.36, 1, 0]));
+      putAll(F, rib, '#9aa3a8');
+      // the entrance canopy on the core's east face, with its name band
+      put(F, box(53.2, 54.8, 3.4, 3.8, -60, -52), '#d0d4d6'); putAll(F, [...'DAVID PACKARD ELECTRICAL ENGINEERING'].flatMap((l, i, all) => { const v = -56 + (i - (all.length - 1) / 2) * 0.21; return l === ' ' ? [] : [box(54.8, 54.84, 3.5, 3.7, v - 0.05, v + 0.05)]; }), '#59626b');
+      // trabeated arcade stepping south into Via Pueblo / the quad
+      const parts = [];
+      for (let i = 0; i <= 14; i++) { const u = -5 + i * 4.6; parts.push(box(u - 0.4, u + 0.4, 0, 4.2, -21.6, -20.8)); post(F, u, -21.2, 0.45); }
+      parts.push(box(-5.5, 60, 4.2, 4.9, -22.2, -20.4));
+      putAll(F, parts, '#d3bf98');
+    }
+  }
+
   const builders = [greenLibrary, greenEast, oldUnion, clockTower, tresidder, bookstore, fountains, memAud, cubberley, engQuad, engNeighbours, bingHall, cantor, rodin, clark, encina, meyerGreen,
-    lathrop, littlefield, lawSchool, afdc, floMo, wilbur, stern, roble, lagunitaCourt, row, patios, seqWest, huangRotundaDetail, engQuadGround, clarkStairs, braun, coupaGreen, amulets];
+    lathrop, littlefield, lawSchool, afdc, floMo, wilbur, stern, roble, windhover, lagunitaCourt, row, patios, seqWest, huangRotundaDetail, engQuadGround, clarkStairs, braun, coupaGreen, amulets, coda, hewlettPackard];
   for (const f of builders) { try { f(); } catch (e) { console.error('campus landmark failed', f.name, e); } }
   globalThis.campusStats = { tris: Math.round(tris), ...stats }; // hand geometry only (addBuilding walls/roofs not counted)
   return { solids: [] };

@@ -150,19 +150,25 @@ for (const b of [...B].sort((p, q) => Math.abs(signedArea(q.rings[0])) - Math.ab
 // (-360,-170), 14.6 deg, u along Huang, v south). Each grid node takes the lowest level within 5.7 m (one drawn
 // 4 m lattice triangle), so the drawn ground never rises through the slabs, steps and walls laid over it.
 const SEQ_FRAME = (u, v) => [-360 + u * 0.96771 - v * 0.25207, -170 + u * 0.25207 + v * 0.96771];
+const SEQ_EG = v => v <= 104 ? 2.65 : 2.65 + (v - 104) * 0.02535; // the east promenade and Huang's east garden, rising gently south to the bridge
 const SEQ_SUNK = [
-  { r: [15, 88, 57, 112.5], L: (u, v) => { // Huang court
-    const FL = -2, TE = 2.65;
-    if (u >= 76) return TE;
+  { r: [15, 97, 57, 126], L: (u, v) => { // Huang court
+    const FL = -2, TE = 2.65, RS = (TE - FL) / 30, SG = 28 / 6, LAND = SG - 5 * 0.33;
+    if (u >= 78 || (u >= 76 && v > 101)) return SEQ_EG(v);
     if (v < 69 || (u < 34 && v < 71.4)) return 3.4 - 0.02 * (u - 40);
-    if (v > 101 || (u < 34 && v > 97.9) || u < 30) return 2.15;
-    if (u < 54) return FL;
-    if (v < 72.5) return FL + Math.min(26, Math.floor((u - 54) / (22 / 26)) + 1) * (TE - FL) / 26; // stair
-    return FL + (Math.min(5, Math.floor((u - 54) / (22 / 6))) + 1) * (TE - FL) / 6; // terraces
+    if (v > 101) return u < 59 || v <= 107 ? 2.15 : v <= 112.3 ? 2.15 + (v - 107) / 5.3 * (SEQ_EG(112.3) - 2.15) : SEQ_EG(v); // colonnade walk, ramp up into the garden
+    if ((u < 34 && v > 97.9) || u < 30) return 2.15;
+    if (u < 50) return FL;
+    const k = Math.min(5, Math.floor((u - 50) / SG));
+    if (v < 74.5) return FL + (k + 1) * 5 * RS + 0.25; // planted beds stepping up the north wall
+    if (v < 79.5) { const f = u - 50 - k * SG; return FL + k * 5 * RS + (f < LAND ? 0 : Math.min(5, Math.floor((f - LAND) / 0.33) + 1) * RS); } // six flights of five risers
+    return FL + (Math.min(8, Math.floor((u - 50) / (28 / 9))) + 1) * (TE - FL) / 9; // grassy tiers
   } },
-  { r: [60, 97, 126, 180], L: (u, v) => { // road cut and dock under the bridge
-    if (v < 139.5) return 3.55;
+  { r: [60, 110, 126, 180], L: (u, v) => { // road cut and dock under the bridge
+    if (v < 139.5) return SEQ_EG(v);
     if (u < 72 && v < 155) return 0.15 - (u - 60) * 0.0875;
+    if (u >= 97 && v < 150) return -0.9 + (u - 97) * 0.092; // the road climbing out past the dock
+    if (u >= 97 && v < 167) return 4; // planted bank east of the dock
     if (u >= 72 && v < 167) return -0.9;
     return 4.5;
   } },
@@ -177,10 +183,18 @@ for (const { r: [u0, u1, v0, v1], L } of SEQ_SUNK) {
       const p = u + a, q = v + b; if (a * a + b * b > R * R || p < u0 || p > u1 || q < v0 || q > v1) continue;
       m = Math.min(m, L(p, q));
     }
-    out.push([k, m - 0.02]);
+    out.push([k, m - 0.3]); // well under the paving's bed, or they z-fight from afar
   });
   for (const [k, h] of out) GI.F[k] = h;
 }
+const seqNoLamp = (x, z) => { const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771; return (u >= 15 && u < 78 && v >= 62 && v <= 112) || (u >= 55 && u <= 112 && v >= 138 && v <= 169); };
+const seqZone = (x, z) => { const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771; return SEQ_SUNK.some(({ r }) => u >= r[0] && u <= r[1] && v >= r[2] && v <= r[3]); };
+// What people and props stand on inside those zones: the laid level, not the lowered ground beneath the stone.
+const groundTop = (x, z) => {
+  const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771;
+  for (const { r, L } of SEQ_SUNK) if (u >= r[0] && u <= r[1] && v >= r[2] && v <= r[3]) return L(u, v);
+  return heightAt(x, z);
+};
 
 const tex = G => { const t = new THREE.DataTexture(G.F, G.nx, G.nz, THREE.RedFormat, THREE.FloatType); t.needsUpdate = true; return t; };
 const heightField = {
@@ -400,8 +414,20 @@ const COURT_A = 14.5 * Math.PI / 180, COURT_C = [499.2, 323.7];
 const courtXY = (u, v) => [COURT_C[0] + u * Math.cos(COURT_A) - v * Math.sin(COURT_A), COURT_C[1] + u * Math.sin(COURT_A) + v * Math.cos(COURT_A)];
 const COURT_PAD = [[-16.5, -15.5], [23, -15.5], [23, 15.5], [-16.5, 15.5]].map(p => courtXY(...p));
 const WILBUR_PLAZA = [[536.7, 345.7], [571.3, 315.4], [601.7, 329.6], [600.7, 350.5], [593.1, 352.4], [588.4, 377.0], [569.4, 377.0], [551.4, 373.2], [543.8, 375.1], [536.7, 361.8]];
+// Concrete landings at the Stern pergola entries (midpoint x, z, outward normal, along-edge shift; landmarks-campus.js stern() SHIFT).
+const STERN_ENTRIES = [[447.5, 264.8, 0.26, -0.97, 1.8], [435.5, 317.6, -0.24, 0.97, 0], [389.1, 249.8, 0.26, -0.97, 7], [377.9, 261.5, -0.26, 0.97, 5], [449, 282.3, -0.26, 0.97, -2], [460.3, 305.8, 0.96, 0.26, 7], [356.1, 278, -0.96, -0.26, 0], [409, 369.6, 0.96, 0.26, 0]]
+  .map(([x, z, ox, oz, su]) => { const c = [x - oz * su, z + ox * su]; return [[-2.6, -0.2], [2.6, -0.2], [2.6, 5.4], [-2.6, 5.4]].map(([t, d]) => [c[0] - oz * t + ox * d, c[1] + ox * t + oz * d]); });
+// CoDa (landmarks-campus.js coda()): the court south of the Hive and the plaza across the north end, not lawn. Frame: u north, v east.
+const CODA_XY = (u, v) => [-140 + u * 0.2521 + v * 0.9677, -280 - u * 0.9677 + v * 0.2521];
+const CODA_PADS = [[[-28, -14.5], [1, -14.5], [1, 4], [-28, 4]], [[35, -38], [52, -38], [52, 38], [35, 38]]].map(r => r.map(p => CODA_XY(...p)));
 const COUPA_PATIO = [[273.8, 124.6], [298.9, 131.3], [294.8, 146.8], [269.7, 140.0]]; // coupa agent: concrete patio round the Green Library kiosk
-const PAVED = [...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA, ...SEQ_SUNK.map(({ r: [u0, u1, v0, v1] }) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, COUPA_PATIO].map(r => ({ r, box: bbox(r) }));
+// roble agent. Windhover (landmarks-campus.js windhover(): u north, v east): no lawn or blades under the mulch, DG and pool.
+const WINDHOVER_XY = (u, v) => [-369.25 + u * 0.23 + v * 0.9732, 266 - u * 0.9732 + v * 0.23];
+const WINDHOVER_PADS = [[[-34, 7.2], [42, 7.2], [42, 32], [-34, 32]], [[-34, -12.2], [36, -12.2], [36, 7.2], [-34, 7.2]]].map(r => r.map(p => WINDHOVER_XY(...p)));
+// Roble's front walk and plaza (s along the facade, d out from the door; roble()).
+const ROBLE_XY = (s, d) => [-371.85 + 0.873 * s + 0.489 * d, 346.5 + 0.489 * s - 0.873 * d];
+const ROBLE_PADS = [[[-1.8, 0], [1.8, 0], [1.8, 18], [-1.8, 18]], [[-10, 17.4], [10, 17.4], [10, 27], [-10, 27]]].map(r => r.map(p => ROBLE_XY(...p)));
+const PAVED = [...WINDHOVER_PADS, ...ROBLE_PADS, ...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES].map(r => ({ r, box: bbox(r) }));
 function paintSternCourts(c) {
   if (inView(bbox(WILBUR_PLAZA))) { // Wilbur court: square paving joints, mulched tree pits
     c.save(); trace(c, [WILBUR_PLAZA]); c.clip(); c.strokeStyle = 'rgba(140,132,118,0.3)'; c.lineWidth = 0.06;
@@ -807,7 +833,7 @@ function buildingMat() {
           if (type < 1.5 || (type > 4.5 && type < 5.5)) {                 // punched (or gridded) windows
             vec2 p = vec2(cx, fy - sill - wh * 0.5);
             float i = box(p, vec2(ww * 0.5, wh * 0.5)), o = box(p, vec2(ww * 0.5 + 0.1, wh * 0.5 + 0.1));
-            if (type > 4.5) i *= 1.0 - box(p, vec2(0.04, wh)) * 1.0 - box(p, vec2(ww, 0.04));
+            if (type > 4.5) i *= (1.0 - box(p, vec2(0.04, wh))) * (1.0 - box(p, vec2(ww, 0.04)));
             glass = i * inSpan; frameM = (o - i) * inSpan; recess = i * step(wh * 0.5 - 0.22, p.y);
           } else if (type < 2.5) {                                        // round-arched windows
             float r = ww * 0.5, yb = fy - sill, yc = wh - r;
@@ -1716,7 +1742,7 @@ function forest(scene, protos, noCast, renderer) {
   stanfordDebugLayers.blobs = blobs;
   const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new V3(), p = new V3();
   const plant = (k, x, z, sxz, sy, rot, h = 1, crown = 1) => {
-    const y = heightAt(x, z) - 0.2;
+    const y = groundTop(x, z) - 0.2;
     const m = mtx.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(sxz, sy, sxz)).toArray();
     const vr = Math.min(crown * 0.85, h * 0.33), bm = sets[k].bush ? null : mtx.compose(p.set(x, y + h - vr, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(crown, vr, crown)).toArray(); // blob spans the canopy, not the trunk
     const S = sets[k], H = S.size[0] * sy * 0.5, it = { x, z, m, bm, cy: y + H, r: Math.hypot(H, S.size[1] * sxz) + 1 }; S.items.push(it);
@@ -1895,9 +1921,10 @@ const BIKE_COLS = ['#2b2b2b', '#e9e7e1', '#8c1515', '#2f5d8c', '#6f7a72', '#c8c3
 function streetProps(scene) {
   const PC = 150, cellsMap = new Map(), r = rng(77), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new V3(1, 1, 1), p = new V3();
   const put = (type, x, z, rot, y = null, col = null) => {
+    if (type === 'lamp' && seqNoLamp(x, z)) return; // photos: none in the Huang court, on the tiers or down in the road cut and dock
     const k = `${Math.floor(x / PC)},${Math.floor(z / PC)}`;
     if (!cellsMap.has(k)) cellsMap.set(k, { cx: (Math.floor(x / PC) + 0.5) * PC, cz: (Math.floor(z / PC) + 0.5) * PC, items: {} });
-    const it = cellsMap.get(k).items; (it[type] ??= []).push([m.compose(p.set(x, y ?? heightAt(x, z), z), q.setFromEuler(e.set(0, rot, 0)), one).toArray(), col]);
+    const it = cellsMap.get(k).items; (it[type] ??= []).push([m.compose(p.set(x, y ?? groundTop(x, z), z), q.setFromEuler(e.set(0, rot, 0)), one).toArray(), col]);
   };
   const inCore = (x, z) => Math.hypot(x - CORE[0], z - CORE[1]) < CORE_R[1];
   // lanterns along malls, and along walks only where they run between buildings (open lawns like the Oval
@@ -2093,7 +2120,7 @@ createApp({
       for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
         const ci = Math.min(n, Math.max(0, i - 1)), cj = Math.min(n, Math.max(0, j - 1)), x = x0 + ci * step, z = z0 + cj * step;
         const skirt = i === 0 || j === 0 || i === N - 1 || j === N - 1, k = (j * N + i) * 3;
-        P[k] = x; P[k + 1] = heightAt(x, z) - (skirt ? 4 : 0); P[k + 2] = z;
+        P[k] = x; P[k + 1] = (approx > TERRAIN_STEP && seqZone(x, z) ? Math.min(heightAt(x, z), -3) : heightAt(x, z)) - (skirt ? 4 : 0); P[k + 2] = z; // far LOD: tucked under the SEQ stone
         const e = 2, nx = heightAt(x - e, z) - heightAt(x + e, z), nz = heightAt(x, z - e) - heightAt(x, z + e), l = Math.hypot(nx, 2 * e, nz);
         Nn[k] = nx / l; Nn[k + 1] = 2 * e / l; Nn[k + 2] = nz / l;
       }
@@ -2213,6 +2240,20 @@ createApp({
       const [k, h, crown] = kind === 2 ? [3, 13, 4] : kind === 1 ? [2, 14, 3.2] : [hashOf(i + 0.7) < 0.5 ? 1 : 5, 8, 3.6], [ph, pc] = protos[k].size;
       trees.plant(k, x, z, k === 3 ? 1 : crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown); addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5, heightAt(x, z) + h * 0.45);
     });
+
+    // Huang's east garden: a grid of olives on decomposed granite; shrubs on alternate court terraces, the road-edge
+    // hedge and the bank beside the dock (Esri imagery)
+    { const [ph, pc] = protos[1].size, shrub = (u, v, s) => { const [x, z] = SEQ_FRAME(u, v); trees.plant(hashOf(u * 3 + v) < 0.6 ? 6 : 7, x, z, s * 1.2, s, hashOf(u + v * 7) * 6.28); };
+      for (const u of [63, 68.5, 74, 90, 94.5]) for (const v of [115, 120.5, 126, 131.5, 136]) { const [x, z] = SEQ_FRAME(u, v), h = 4.2 + hashOf(u * v) * 1.2, cr = 2.1;
+        trees.plant(1, x, z, cr / pc, h / ph, hashOf(u + v) * 6.28, h, cr); addSeg(x, z, x, z, 0.3, groundTop(x, z) + 2.4); }
+      for (const [u, v] of [[58, 94], [66, 96], [72, 92.5]]) { const [x, z] = SEQ_FRAME(u, v); trees.plant(1, x, z, 3 / pc, 7.5 / ph, u, 7.5, 3); addSeg(x, z, x, z, 0.3, groundTop(x, z) + 4); } // the grove south of the grass tiers
+      for (let u = 52; u < 77; u += 2.9) for (const v of [92, 95.5, 99]) shrub(u + (v % 2), v, 0.9);
+      for (let u = 55; u < 77; u += 7) { const [x, z] = SEQ_FRAME(u, 72); trees.plant(1, x, z, 1.9 / pc, 5.2 / ph, u, 5.2, 1.9); addSeg(x, z, x, z, 0.25, groundTop(x, z) + 3); } // young trees in the north beds
+      for (let u = 36; u < 77; u += 2.4) shrub(u, 68.1, 0.5); // clipped row behind the wall-top rail
+      for (let v = 158; v < 165; v += 3) for (let u = 62; u < 70; u += 3) shrub(u, v, 1.1);
+      for (let v = 153.5; v < 165; v += 3.2) for (let u = 100; u < 108.5; u += 3.2) shrub(u, v, 1.1);
+      for (let u = 61; u < 109; u += 2.8) if (u < 79 || u > 88) shrub(u, 137.4, 0.85);
+    }
 
     // grass everywhere the map says is open ground: green on irrigated lawns, gold on the hills
     const maskU = { uMaskTex: { value: gp.mTex }, uMaskRect: { value: new V3(GX0, GZ0, GS) }, uMaskL: { value: gp.lmTex }, uRectL: { value: gp.rectL } };
