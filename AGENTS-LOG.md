@@ -811,3 +811,24 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   no geometry or calls. Snaps: `.snaps/colors-{6,11,16}-{before,after}.png`, `colors-11-aerial{,-after}.png`.
 - Gaps: Owen/Drell House (O'Conner Ln) and the rest of the Row keep seeded colours (no photos checked); Highland Hall's
   violet stair tower / green stair screen not modelled; Columbae's two-storey columned porch is drawn as the generic porch.
+
+## shading 2026-11-03 13:45: lit-side ramp in toonShade
+- `kit.js` `TOON`, `toonShade` (shadeModel 1 only): sunlit walls now scale 0.8..1.0 with `smoothstep(0.1, 0.6, d)`, so two lit faces of a box differ.
+  Surfaces with `n.y` above 0.5..0.9 fade back to full lit, so ground and roofs keep their brightness. Applies to everything using `toonShade`: styleMat, the building shader, grass.
+- Numbers (spawn, machine busy, load ~5): ramp on 19.0-20.5 ms, off 25-52 ms in the same session, so the cost is lost in the noise; the ~9.6 ms taken before the edit was not reproduced. 188 calls, 1.94 Mtris, GL 0, no console errors.
+- Snaps: `.snaps/shade-before-{lit,shaded}.png`, `shade-after-{lit,shaded,spawn,h13,h18.5}.png`.
+- Gaps: the two shaded faces are still identical (needs the shade-side fill); bright dashed slivers along string courses/cornices on Hoover, seen on shaded faces, not investigated.
+
+## shading 2026-11-03 14:00: shaded-side ramp in toonShade
+- `kit.js` `toonShade` (shadeModel 1): walls turned from the sun now scale 1.0..0.78 with `smoothstep(0.05, 0.5, -d)`. Applied after `shadeCap`, which would flatten it; zero for d > -0.05, so cast shadow is untouched. Near-horizontal surfaces excluded (`wall`).
+- Hoover at 15:30, on-screen luminance difference between the two faces: shaded pair 0.0% -> 4.3%; lit pair 4.3%.
+- Numbers: GL 0, no console errors. Bench 11.6-21.8 ms, 161 calls, 1.86 Mtris, but the canvas was 1140x1718 (earlier runs 2048x1536) and other uncommitted work is in the tree, so not comparable to earlier numbers. No geometry or draw calls added by this change.
+- Snaps: `.snaps/shade3-{shaded,lit,spawn,shaded-h13,shaded-h18.5}.png`.
+- Gap: bright dashed slivers along Hoover's string courses/cornices still there.
+
+## shading 2026-11-03 14:15: Hoover ledge dashes
+- Cause: the shadow map covers +-150 m around the player (`sun.extent`), so from further away the tower gets no cast shadow and every up-facing surface is full-lit, even on shaded faces. The 10 cm string-course tops are also sub-pixel from a distance and broken at the bays, hence dashes. Same camera with the player beside the tower: no bright lines.
+- `landmarks-quad.js`: bay sills, string course and cornice tops use their wall's normal tilted up by 0.15 (the `nrm` scan at the end of `hooverTower`, applied in `flush`). Cornice top split into 4 mitred strips so each belongs to one face. +6 triangles, no draw calls, no shader change.
+- Numbers (spawn, machine busy, canvas 1140x1718): 17.0-20.4 ms, 161 calls, 2.44 Mtris, GL 0, no console errors. Not comparable to earlier runs: canvas size differs, and triangles rose from 1.86 M with other uncommitted work in the tree.
+- Snaps: `.snaps/dash-close-far-player.png` (before), `dash-close-near-player.png` (the diagnosis), `dash3-{far,close,close-h13,close-h18.5,close-lit,far-nearplayer,spawn}.png`.
+- Gaps: past 150 m, wider surfaces (plinth top, podium terraces, pinnacle cones) stay full-lit and nothing casts a shadow, campus-wide. Other buildings' thin ledges are untouched.

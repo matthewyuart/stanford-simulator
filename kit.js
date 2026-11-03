@@ -158,7 +158,12 @@ vec3 toonShade(vec3 col, vec3 n, float d, float sh, float s){
   float nl = smoothstep(-0.05, 0.12, d);
   vec3 full = col * mix(vec3(1.0), uFill, s), away = col * mix(vec3(1.0), uFill, s * 0.62);
   vec3 shade = shadeCap(mix(full, away, 1.0 - nl) + col * uBounce * max(-n.y, 0.0) * 0.35, lit);
-  return mix(shade, lit, nl * sh);
+  // Sunlit walls step down as they turn from the sun, so two lit faces of a box differ. Ground and roofs stay at full lit.
+  float wall = 1.0 - smoothstep(0.5, 0.9, abs(n.y));
+  float ramp = mix(1.0, mix(0.8, 1.0, smoothstep(0.1, 0.6, d)), wall);
+  // Same for walls turned away: darker as they face further from the sun. After shadeCap, which would flatten it, and it never touches cast shadow (d > -0.05).
+  shade *= mix(1.0, mix(1.0, 0.78, smoothstep(0.05, 0.5, -d)), wall);
+  return mix(shade, lit * ramp, nl * sh);
 }`;
 
 // Aerial perspective (look-research #2): exponential distance fog plus analytic height fog (iq), capped at

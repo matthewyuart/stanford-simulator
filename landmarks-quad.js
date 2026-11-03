@@ -658,6 +658,8 @@ export function build(ctx) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(o.p, 3));
     g.setAttribute('uv', new THREE.Float32BufferAttribute(o.uv, 2));
     g.applyMatrix4(m4); g.computeVertexNormals(); g.computeBoundingSphere();
+    if (o.nrm) { const na = g.attributes.normal, v = new V3();                   // faces shaded by a normal other than their own
+      for (const [i, x, y, z] of o.nrm) { v.set(x, y, z).transformDirection(m4); for (let j = 0; j < 3; j++) na.setXYZ(i + j, v.x, v.y, v.z); } }
     const mesh = new THREE.Mesh(g, MAT[key]); mesh.userData.quadLM = key; scene.add(mesh); meshes.push(mesh);
     delete BUF[key];
   };
@@ -794,7 +796,11 @@ export function build(ctx) {
       for (let i = 0; i < piers.length; i += 2) fbox('hoov', f, piers[i], piers[i + 1], 51.4, 51.7, 0, 0.1); // string course
     }
     const WT = W * (1 - TAPER);
-    tbox('hoov', -WT - 0.3, WT + 0.3, 55.9, S1, -WT - 0.3, WT + 0.3, '');                          // cornice (LiDAR ledge 56.4-56.8)
+    tbox('hoov', -WT - 0.3, WT + 0.3, 55.9, S1, -WT - 0.3, WT + 0.3, 't');                         // cornice (LiDAR ledge 56.4-56.8)
+    for (let k = 0; k < 4; k++) {                                                                  // its top: one mitred strip per face, under the plinth
+      const c = Math.cos(k * Math.PI / 2), s = Math.sin(k * Math.PI / 2), R = WT + 0.3, r = 7.9, P = (x, z) => [x * c + z * s, S1, -x * s + z * c];
+      quad4('hoov', P(-R, R), P(R, R), P(r, r), P(-r, r), [0, 1, 0]);
+    }
 
     // ---- belfry (observation deck), LiDAR plan: a plinth to 58.8 m (drawing EL 193); walls at ±7.25 m along the main
     // faces, chamfered corners on x + z = 10.75; fluted piers either side of each arch standing out to 7.95 m; cornice
@@ -841,8 +847,20 @@ export function build(ctx) {
     addGeo('hoov', new THREE.CylinderGeometry(0.05, 0.08, 0.9, 5).translate(0, 85.3, 0));                       // finial
     // into the Quad's frame, so the tower shares the Quad's meshes
     const M = new THREE.Matrix4().copy(toWorld).invert().multiply(T), v = new V3();
+    // Thin ledge tops on the shaft (bay sills, string course, cornice) take their wall's normal, tilted up a little to keep a
+    // faint edge: too narrow for the shadow map, and with the tower out of its range they would burn full-lit on the shaded
+    // faces, as bright dashed lines.
+    const hv = BUF.hoov.p, nrm = [];
+    for (let i = 0; i < hv.length; i += 9) {
+      const y = hv[i + 1];
+      if (y !== BAY0 && y !== SPRING && y !== S1 || hv[i + 4] !== y || hv[i + 7] !== y) continue;
+      const x = hv[i] + hv[i + 3] + hv[i + 6], z = hv[i + 2] + hv[i + 5] + hv[i + 8];
+      v.set(Math.abs(x) > Math.abs(z) ? Math.sign(x) : 0, 0.15, Math.abs(x) > Math.abs(z) ? 0 : Math.sign(z)).transformDirection(M);
+      nrm.push([i / 3, v.x, v.y, v.z]);
+    }
     for (const [k, o] of Object.entries(BUF)) {
       const dst = quadBUF[k] ??= { p: [], uv: [] };
+      if (k === 'hoov') { const i0 = dst.p.length / 3; dst.nrm = nrm.map(([i, ...n]) => [i + i0, ...n]); }
       for (let i = 0; i < o.p.length; i += 3) { v.set(o.p[i], o.p[i + 1], o.p[i + 2]).applyMatrix4(M); dst.p.push(v.x, v.y, v.z); }
       dst.uv.push(...o.uv);
     }
