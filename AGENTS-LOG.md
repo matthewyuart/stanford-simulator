@@ -926,3 +926,6 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
 - `fountains.js`, `landmarks-campus.js`: a fountain now sits on the highest ground under its whole plaza, and paving has a skirt on the downhill side. Green Library's plaza had terrain coming up through it.
 - Numbers: 105,879 covered cells, 240 left in the 0.63 m campus mask (features thinner than a texel; the near mask is finer). `load:noGrass` 175 ms at startup. Spawn before 12.1 ms, after 10.3-13.8 ms, 189 calls and 1.98 Mtris both ways. GL error 0.
 - Gaps: bushes were placed before this runs, so `soft()` doesn't know these surfaces. Instanced props aren't scanned. Shared indexed meshes are skipped.
+
+## sky 2026-11-04: Hoover Tower contrast at sunset
+sky.js `K(20.45)`: fog halved (0.0009/0.0008 to 0.0005/0.00045), lamps 0.35 to 0.1 (the Hoover flood was lifting both faces to the sky's value), darker fill and bounce, gradeMul #a88a80. Sky colours untouched. Tower vs sky luminance contrast from 170 m: lit face 1.06 to 1.29, shaded face 1.01 to 1.27, dome 1.21 to 1.54; from the Quad: lit 1.14 to 1.39, shaded 1.27 to 1.67. Uniform values only, no new draw calls or shaders. Keys up to and including 19.62 unchanged. Known gap: lit lower shaft is still close to the peach sky near the horizon.

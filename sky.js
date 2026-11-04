@@ -142,9 +142,9 @@ const KEYS = [
     fog: [0.000627, 0.000529, 1 / 30, 0.92, 0.15], shadow: 0.9207, cshadow: 0.183, grade: 0.62, gradeMul: '#c6b9ae', desat: 0.0357, leaf: 0.58, lamps: 0.04, gold: 0.9773, halo: 1.0528, bloom: 0, stars: 0, final: true }),
   K(20.45, { // sunset: orange all the way up, peach into a muted blue, not pink or purple
     skyTop: '#4a5090', skyMid: '#cf8a78', horizon: '#f8ae68', band: '#f07a48', bandAmt: 0.75, glow: '#f27a30',
-    sun: '#ffa070', shade: '#5c5aa4', shadeAmt: 0.62, fill: [0.38, 0.38, 0.62], bounce: [0.40, 0.22, 0.10],
+    sun: '#ffa070', shade: '#5c5aa4', shadeAmt: 0.62, fill: [0.30, 0.31, 0.56], bounce: [0.32, 0.18, 0.09],
     cloudLit: '#f4806c', cloudShade: '#9a6f7c', rim: '#fac0ab', cover: 0.62,
-    fog: [0.0009, 0.0008, 1 / 30, 0.92, 0.15], shadow: 0.3, cshadow: 0.05, grade: 0.6, gradeMul: '#c8aca4', desat: 0.16, halo: 1, bloom: 0, stars: 0, leaf: 0.42, lamps: 0.35, gold: 0.8 }),
+    fog: [0.0005, 0.00045, 1 / 30, 0.92, 0.15], shadow: 0.3, cshadow: 0.05, grade: 0.6, gradeMul: '#a88a80', desat: 0.16, halo: 1, bloom: 0, stars: 0, leaf: 0.42, lamps: 0.1, gold: 0.8 }),
   K(21.05, { // dusk: afterglow under a deepening blue
     skyTop: '#141f6a', skyMid: '#4c3f96', horizon: '#d67c6c', band: '#c8587a', bandAmt: 0.8, glow: '#6a2414',
     sun: '#c098b4', shade: '#424892', shadeAmt: 0.56, fill: [0.36, 0.36, 0.58], bounce: [0.20, 0.14, 0.10],
