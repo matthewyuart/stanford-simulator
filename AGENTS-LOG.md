@@ -912,3 +912,10 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   though only at 1140x1718 with noisy runs (10.5-11.3 vs 11.1-11.7 ms). Draw calls unchanged at 194. Whole frame at 2552x1600 read
   ~12, then ~14, then 15-16 ms through this session; the rise is not isolated and may include machine load, worth re-measuring.
 - Gaps: floods are hand-placed (church, Hoover, Quad) and light all faces; window glints don't reach landmark glass.
+
+## sky 2026-11-04: time-of-day tweaks from user screenshots
+- `sky.js`: 20.45 sunset now orange and peach under a muted blue, less saturated. New 19.62 key darkens the world only (sky values
+  as they were; `final: true` skips `BAKED`). New 22.15 key: blue sky over warm ground and an orange horizon. New `warm` key
+  deepens lamps (`uLampWarm`, in `lampLight` and the lamp heads in `stanford.js`).
+- User approved 18:31, 8:07, 6:37, 5:48 and 5:05: sampled palette values (sky top, horizon, sun, grade) match before and after.
+- Gaps: 21:00 to 22:00 and 22:30 onward weren't reviewed; they blend into the new keys.

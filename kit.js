@@ -61,7 +61,7 @@ export const U = {
   uFogGlow: { value: new THREE.Color(0, 0, 0) },   // sun-side glow added to the fog/horizon colour
   uGradeAmt: { value: 0 }, uGradeMul: { value: new THREE.Color(1, 1, 1) }, uGradeDesat: { value: 0 }, uGradeLeaf: { value: 1 }, // low-light exposure grade
   // lamps and floodlights (sky.js bakeNightLights): a map of warm pools, read only while uLampAmt > 0
-  uLampTex: { value: null }, uLampRect: { value: new THREE.Vector4() }, uLampY: { value: new THREE.Vector2(0, 1) }, uLampAmt: { value: 0 },
+  uLampTex: { value: null }, uLampRect: { value: new THREE.Vector4() }, uLampY: { value: new THREE.Vector2(0, 1) }, uLampAmt: { value: 0 }, uLampWarm: { value: 0 },
   uGold: { value: 0 }, // 0 .. 1 golden hour on buildings (toonShade, window glints)
   // aerial perspective (FOG): x distance density 1/m (0 = the legacy linear uFogNear..uFogFar fog), y height-fog density,
   // z height-fog falloff 1/m, w height-fog base y; uFogMisc: x max fog, y aerial desaturation
@@ -173,7 +173,7 @@ vec3 toonShade(vec3 col, vec3 n, float d, float sh, float s){
 // Aerial perspective (look-research #2): exponential distance fog plus analytic height fog (iq), capped at
 // uFogMisc.x so far silhouettes survive, with slight desaturation. uFogExp.x == 0 keeps the legacy linear fog.
 export const FOG = /* glsl */`
-uniform vec3 uHorizon, uSunDir, uFogGlow, uGradeMul; uniform float uFogNear, uFogFar, uFogPow, uGradeAmt, uGradeDesat, uGradeLeaf, uLampAmt;
+uniform vec3 uHorizon, uSunDir, uFogGlow, uGradeMul; uniform float uFogNear, uFogFar, uFogPow, uGradeAmt, uGradeDesat, uGradeLeaf, uLampAmt, uLampWarm;
 uniform sampler2D uLampTex; uniform vec4 uLampRect; uniform vec2 uLampY;
 uniform vec4 uFogExp; uniform vec2 uFogMisc;
 float fogF(vec3 wp){ vec3 rd = wp - cameraPosition; float d = length(rd);
@@ -197,7 +197,7 @@ vec3 lampLight(vec3 c, vec3 wp){ if (uLampAmt <= 0.0) return vec3(0.0);
   float up = wp.y - (uLampY.x + l.g * uLampY.y), reach = l.b * 96.0 + 0.5;
   float Y = dot(c, vec3(0.2126, 0.7152, 0.0722)), hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
   float leaf = max(smoothstep(0.0, 0.3, (c.g - max(c.r, c.b)) / max(Y, 1e-3)), smoothstep(0.66, 0.88, sat));
-  return c * vec3(1.0, 0.6, 0.27) * 2.6 * mix(1.0, 0.4, leaf) * l.r * uLampAmt * (1.0 - smoothstep(reach * 0.55, reach, up)); } // lawns and leaves take the light less than stone
+  return c * mix(vec3(2.6, 1.56, 0.7), vec3(3.4, 1.7, 0.58), uLampWarm) * mix(1.0, 0.4, leaf) * l.r * uLampAmt * (1.0 - smoothstep(reach * 0.55, reach, up)); } // lawns and leaves take the light less than stone
 vec3 applyFog(vec3 c, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f), fogColor(wp - cameraPosition), f); }
 vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f) + e, fogColor(wp - cameraPosition), f); }`;
 

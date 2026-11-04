@@ -80,7 +80,7 @@ function tweakPalette(P, t) {
 // fog: [distance density 1/m, height-fog density, height falloff 1/m, max, desaturation] (look-research §2.4: noon
 // gives ~15 % haze at 300 m, ~42 % at 1 km); shadow: sun-shadow strength; cshadow: cloud-shadow darkening;
 // grade/gradeMul/desat: the night exposure grade on lit surfaces (emissive windows and lanterns bypass it);
-// gold: the low sun's glow on buildings (warmer, brighter sunlit walls and roofs, windows catching the sun);
+// warm: lamps burn a deeper orange; gold: the low sun's glow on buildings (warmer, brighter sunlit walls and roofs, windows catching the sun);
 // leaf: how much further saturated colours (foliage, dry grass, tile) sink in low light, 1 = no further; lamps: street
 // and flood lights; cover: cloud cover; halo: sun halo strength; bloom: extra bloom; stars.
 const K = (h, o) => ({ h, ...o });
@@ -135,21 +135,31 @@ const KEYS = [
     sun: '#ffb878', shade: '#7270b2', shadeAmt: 0.68, fill: [0.36, 0.42, 0.64], bounce: [0.42, 0.26, 0.10],
     cloudLit: '#ffd8b8', cloudShade: '#a290c0', rim: '#ffe8c0', cover: 0.58,
     fog: [0.00048, 0.0004, 1 / 30, 0.92, 0.15], shadow: 1, cshadow: 0.2, grade: 0.2, gradeMul: '#e6d4c0', desat: 0.03, halo: 1, bloom: 0, stars: 0, leaf: 0.68, lamps: 0, gold: 1 }),
-  K(20.45, { // sunset: orange horizon, coral band, violet zenith
-    skyTop: '#34389a', skyMid: '#c2608e', horizon: '#ffb468', band: '#ff5c5c', bandAmt: 0.95, glow: '#ff6a20',
+  K(19.62, { // late golden hour, the same picture a stop darker: final values, so BAKED doesn't apply again
+    skyTop: '#425db7', skyMid: '#a7a3d1', horizon: '#ffe1a9', band: '#ffab78', bandAmt: 0.6266, glow: '#ff953e',
+    sun: '#ffb776', shade: '#706eb0', shadeAmt: 0.6528, fill: [0.3623, 0.4155, 0.6377], bounce: [0.4177, 0.2555, 0.1],
+    cloudLit: '#facdae', cloudShade: '#9f8ab8', rim: '#fae0ba', cover: 0.66,
+    fog: [0.000627, 0.000529, 1 / 30, 0.92, 0.15], shadow: 0.9207, cshadow: 0.183, grade: 0.62, gradeMul: '#c6b9ae', desat: 0.0357, leaf: 0.58, lamps: 0.04, gold: 0.9773, halo: 1.0528, bloom: 0, stars: 0, final: true }),
+  K(20.45, { // sunset: orange all the way up, peach into a muted blue, not pink or purple
+    skyTop: '#4a5090', skyMid: '#cf8a78', horizon: '#f8ae68', band: '#f07a48', bandAmt: 0.75, glow: '#f27a30',
     sun: '#ffa070', shade: '#5c5aa4', shadeAmt: 0.62, fill: [0.38, 0.38, 0.62], bounce: [0.40, 0.22, 0.10],
-    cloudLit: '#f4806c', cloudShade: '#a4708e', rim: '#fac0ab', cover: 0.62,
-    fog: [0.0009, 0.0008, 1 / 30, 0.92, 0.15], shadow: 0.3, cshadow: 0.05, grade: 0.6, gradeMul: '#c8aca4', desat: 0.08, halo: 1, bloom: 0, stars: 0, leaf: 0.42, lamps: 0.35, gold: 0.8 }),
+    cloudLit: '#f4806c', cloudShade: '#9a6f7c', rim: '#fac0ab', cover: 0.62,
+    fog: [0.0009, 0.0008, 1 / 30, 0.92, 0.15], shadow: 0.3, cshadow: 0.05, grade: 0.6, gradeMul: '#c8aca4', desat: 0.16, halo: 1, bloom: 0, stars: 0, leaf: 0.42, lamps: 0.35, gold: 0.8 }),
   K(21.05, { // dusk: afterglow under a deepening blue
     skyTop: '#141f6a', skyMid: '#4c3f96', horizon: '#d67c6c', band: '#c8587a', bandAmt: 0.8, glow: '#6a2414',
     sun: '#c098b4', shade: '#424892', shadeAmt: 0.56, fill: [0.36, 0.36, 0.58], bounce: [0.20, 0.14, 0.10],
     cloudLit: '#ec8ea6', cloudShade: '#8088c8', rim: '#f4a08c', cover: 0.55,
     fog: [0.0012, 0.001, 1 / 30, 0.92, 0.28], shadow: 0, cshadow: 0, grade: 1, gradeMul: '#7c7690', desat: 0.25, halo: 0.5, bloom: 0.02, stars: 0.2, leaf: 0.42, lamps: 0.9 }),
-  K(21.7, BLUE_DEEP),
+  K(21.7, { ...BLUE_DEEP, warm: 0.4 }),
+  K(22.15, { // blue hour after dark: complementary colours, a blue sky over warm ground and orange lamps
+    skyTop: '#0a1440', skyMid: '#1c2971', horizon: '#7c5048', band: '#b4623c', bandAmt: 0.55, glow: '#110719',
+    sun: '#d8c4b8', shade: '#3b4a94', shadeAmt: 0.55, fill: [0.42, 0.38, 0.46], bounce: [0.16, 0.1, 0.06],
+    cloudLit: '#3e4d88', cloudShade: '#141c49', rim: '#b07a6a', cover: 0.32,
+    fog: [0.00185, 0.0012, 1 / 29, 0.95, 0.37], shadow: 0.175, cshadow: 0, grade: 1, gradeMul: '#746058', desat: 0.3, leaf: 0.42, lamps: 1, warm: 1, halo: 0.1, bloom: 0.09, stars: 0.85 }),
   K(22.6, NIGHT),
   K(24, NIGHT),
 ];
-for (const k of KEYS) { k.leaf ??= 1; k.lamps ??= 0; k.gold ??= 0; }
+for (const k of KEYS) { k.leaf ??= 1; k.lamps ??= 0; k.gold ??= 0; k.warm ??= 0; }
 // The approved daytime look (set with the sky sliders), baked in; it fades out as the keys' own night grade takes over.
 const BAKED = { skyBright: 0.99, skySat: 1.01, skyHue: 2, horizon: 1.24, band: 1.19, glow: 1.02, halo: 1.07, sunWarm: 0.38, sunBright: 1.07, shade: 0.96, clouds: 0.1, cloudBright: 0.95, haze: 1.26, stars: 1.04 };
 const COLOR_KEYS = ['skyTop', 'skyMid', 'horizon', 'band', 'glow', 'sun', 'shade', 'cloudLit', 'cloudShade', 'rim', 'gradeMul'];
@@ -158,7 +168,7 @@ const LIN = KEYS.map(k => {
   for (const c of COLOR_KEYS) o[c] = new THREE.Color(k[c]);
   for (const c of ['fill', 'bounce']) o[c] = new THREE.Color().setRGB(...k[c]); // already linear multipliers
   o.fog = k.fog.slice();
-  const w = 1 - k.grade, t = {};
+  const w = k.final ? 0 : 1 - k.grade, t = {}; delete o.final;
   for (const r of TWEAK_ROWS) t[r[0]] = r[5] + (BAKED[r[0]] - r[5]) * w;
   tweakPalette(o, t);
   return o;
@@ -464,7 +474,7 @@ export function timeOfDay({ U, sky, base, hour = 17.5, azimuth = 0, relight = nu
     U.uShadowOn.value = P.shadow;
     U.uNight.value = night;
     U.uGradeAmt.value = P.grade; U.uGradeMul.value.copy(P.gradeMul); U.uGradeDesat.value = P.desat; U.uGradeLeaf.value = P.leaf;
-    U.uLampAmt.value = P.lamps; U.uGold.value = P.gold;
+    U.uLampAmt.value = P.lamps; U.uGold.value = P.gold; U.uLampWarm.value = P.warm;
     if (sky) {
       const s = sky.uniforms;
       s.uMoonDir.value.copy(moon); s.uKeyDir.value.copy(key);

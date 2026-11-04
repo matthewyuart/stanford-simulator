@@ -1881,7 +1881,7 @@ function propMat() {
       uniform vec3 uLightDir, uShadeColor, uSunTint; uniform float uShade, uNight; varying vec3 vWorld, vN, vCol; varying float vEmit;
       ${LIGHT}
       void main(){ // lanterns (aEmit) glow warm at night, bright enough for a touch of bloom
-        vec3 e = vEmit * smoothstep(0.05, 0.5, uNight) * vec3(2.4, 1.55, 0.7) * (0.85 + 0.15 * normalize(vN).y);
+        vec3 e = vEmit * smoothstep(0.05, 0.5, uNight) * mix(vec3(2.4, 1.55, 0.7), vec3(2.6, 1.3, 0.42), uLampWarm) * (0.85 + 0.15 * normalize(vN).y);
         gl_FragColor = vec4(applyFogE(light(vCol, normalize(vN), 0.0), e, vWorld), 1.0); }`,
   });
 }
