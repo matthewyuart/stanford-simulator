@@ -36,7 +36,7 @@ export function fountainParts(THREE, P, drop = 0.2) {
     add([long(disc(B.r, water, sides, a0))], C.water);
   }
   // ---- plaza paving and curved seat walls
-  if (P.plaza.r > 0) add([disc(P.plaza.r, 0.05, 40)], C.plaza);
+  if (P.plaza.r > 0) add([disc(P.plaza.r, 0.05, 40), cyl(P.plaza.r, P.plaza.r, -drop, 0.05, 40, true)], C.plaza); // with a skirt for the downhill side
   const S = P.seats;
   if (S.n > 0 && S.r > 0) {
     const gs = [];

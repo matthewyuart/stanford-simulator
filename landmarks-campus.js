@@ -389,14 +389,14 @@ export function build(ctx) {
   }
 
   // Every fountain on the map (Green Library forecourt, Old Union, the Claw, Memorial Auditorium, and the OSM sites
-  // once switched on), from fountain-presets.js through fountains.js; tuned in fountainlab.html. Each basin sits on
-  // the highest ground under it (so the slope never covers the water) with walls down to the lowest (never floats).
+  // once switched on), from fountain-presets.js through fountains.js; tuned in fountainlab.html. Each basin and plaza sits
+  // on the highest ground under it (so the slope never covers the water or paving) with walls down to the lowest (never floats).
   function fountains() {
     begin('fountains');
-    const ring = (x, z, r) => [heightAt(x, z), ...Array.from({ length: 18 }, (_, i) => { const a = i < 12 ? i * Math.PI / 6 : i * Math.PI / 3, k = i < 12 ? r : r / 2; return heightAt(x + Math.cos(a) * k, z + Math.sin(a) * k); })]; // rim + half radius
+    const ring = (x, z, r) => [heightAt(x, z), ...Array.from({ length: 18 }, (_, i) => { const a = i < 12 ? i * Math.PI / 6 : (i + 0.5) * Math.PI / 3, k = i < 12 ? r : r * 0.6; return heightAt(x + Math.cos(a) * k, z + Math.sin(a) * k); })]; // rim + half radius
     for (const P of Object.values(FOUNTAINS.fountains)) {
       if (!P.on) continue;
-      const hs = ring(P.x, P.z, (P.basin.r + P.basin.lip) * Math.max(1, P.basin.stretch ?? 1)), hi = Math.max(...hs), lo = Math.min(...hs);
+      const hs = ring(P.x, P.z, Math.max((P.basin.r + P.basin.lip) * Math.max(1, P.basin.stretch ?? 1), P.plaza.r)), hi = Math.max(...hs), lo = Math.min(...hs);
       const f = fountainParts(THREE, P, hi - lo + 0.2), F = frame(P.x, P.z, P.rot, hi);
       for (const [gs, col] of f.parts) putAll(F, gs, col);
       for (const [u, v, r] of f.posts) post(F, u, v, r);

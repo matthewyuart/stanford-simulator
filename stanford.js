@@ -726,6 +726,34 @@ function paintGroundInto(c, R) {
   }
   CULL = null;
 }
+// Blades root on the terrain, so they poke up through anything low built over it (fountains, flower beds, steps,
+// plinths, porches). Low up-facing triangles of the built geometry are collected here, in 64 m cells, and painted out.
+const GRASS_CLEAR = 1.15; // m above the ground: blades reach about this high
+let NO_GRASS = [];
+function collectNoGrass(srcs) {
+  const cells = new Map(), C = 64;
+  for (const { P } of srcs) for (let i = 0; i + 8 < P.length; i += 9) {
+    const ax = P[i], ay = P[i + 1], az = P[i + 2], bx = P[i + 3], by = P[i + 4], bz = P[i + 5], cx = P[i + 6], cy = P[i + 7], cz = P[i + 8];
+    const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, L = Math.hypot(nx, ny, nz);
+    if (L < 1e-6 || Math.abs(ny) < 0.6 * L) continue; // walls don't cover anything
+    const da = ay - drawnHeightAt(ax, az), db = by - drawnHeightAt(bx, bz), dc = cy - drawnHeightAt(cx, cz);
+    if (Math.max(da, db, dc) < -0.02 || Math.min(da, db, dc) > GRASS_CLEAR) continue; // buried, or clear of the blades
+    const mx = (ax + bx + cx) / 3, mz = (az + bz + cz) / 3, k = Math.floor(mx / C) * 100003 + Math.floor(mz / C);
+    let e = cells.get(k); if (!e) cells.set(k, e = { path: new Path2D(), box: [Infinity, Infinity, -Infinity, -Infinity] });
+    e.path.moveTo(ax, az); // one winding throughout, or overlapping triangles would cancel out in the fill
+    if (ny > 0) { e.path.lineTo(bx, bz); e.path.lineTo(cx, cz); } else { e.path.lineTo(cx, cz); e.path.lineTo(bx, bz); }
+    e.path.closePath();
+    const b = e.box; b[0] = Math.min(b[0], ax, bx, cx); b[1] = Math.min(b[1], az, bz, cz); b[2] = Math.max(b[2], ax, bx, cx); b[3] = Math.max(b[3], az, bz, cz);
+  }
+  for (const e of cells.values()) e.box = [e.box[0] - 1, e.box[1] - 1, e.box[2] + 1, e.box[3] + 1];
+  NO_GRASS = [...cells.values()];
+}
+function stampNoGrass(p) {
+  p.save(); p.fillStyle = p.strokeStyle = '#000'; p.lineWidth = 0.5; p.lineJoin = 'round'; // the margin: blades lean
+  for (const { path, box } of NO_GRASS) if (inView(box)) { p.fill(path); p.stroke(path); }
+  p.restore();
+}
 // Grass mask: R = blades allowed, G = lush (irrigated green) vs dry (golden). Painted as two greyscale layers.
 function paintMaskInto(p, l, R) {
   CULL = R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + R.s + 40];
@@ -743,6 +771,7 @@ function paintMaskInto(p, l, R) {
   p.globalCompositeOperation = 'source-over';
   strokeRoads(p, () => true, () => '#000', r => r.curb ? 0.75 : r.cls === 1 || r.cls === 2 ? 0.6 : 0.15); // curbed: lawn starts behind the curb
   p.lineWidth = 0.75; for (const { r, box, curb } of LOTS) if (curb && inView(box)) { trace(p, [r]); p.stroke(); }
+  stampNoGrass(p);
   l.fillStyle = '#000'; l.fillRect(R.x0, R.z0, R.s, R.s);
   l.strokeStyle = '#fff'; for (const { b, box } of BLD) if (inView(box) && nearCore(b) && b.k !== 3) { l.lineWidth = apron(b); trace(l, [b.rings[0]]); l.stroke(); }
   for (const k of ['grass', 'garden']) fillAreas(l, AREAS[k], '#fff');
@@ -808,7 +837,9 @@ function groundPaint() {
     frameCanvas(lp, LM, R); frameCanvas(ll, LM, R); paintMaskInto(lp, ll, R); mergeMask(lp, ll, LM); lmTex.needsUpdate = true;
     rectL.set(R.x0, R.z0, LS);
   };
-  return { gTex, mTex, lgTex, lmTex, rectL, mgTex, mmTex, rectM, update, soft, lushAt };
+  // the campus mask is painted before the landmarks exist; the windows repaint later, so only this one needs redoing
+  const noGrass = srcs => { collectNoGrass(srcs); stampNoGrass(mp); packMask(mp, ml, MN, mBuf); mTex.needsUpdate = true; };
+  return { gTex, mTex, lgTex, lmTex, rectL, mgTex, mmTex, rectM, update, soft, lushAt, noGrass };
 }
 
 // ---------------------------------------------------------------- materials
@@ -2355,6 +2386,7 @@ createApp({
       for (let pass = 0; pass < 3; pass++) { const m = separateCoplanar(srcs); if (!m.size) break; for (const s of m) moved.add(s); }
       for (const s of moved) { s.geo.attributes.position.needsUpdate = true; s.geo.computeBoundingSphere(); s.geo.boundingBox = null; }
       performance.measure('load:separateCoplanar', { start: t0, end: performance.now(), detail: { prep: t1 - t0 } });
+      const t2 = performance.now(); gp.noGrass(srcs); performance.measure('load:noGrass', { start: t2, end: performance.now() });
     }
     const walk = walkOverlay([...lmRoots, ...scene.children.slice(odFrom)]);
     // feet and wheels pass their current height (y): they stand on landmark surfaces within a step of it

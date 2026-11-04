@@ -919,3 +919,10 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
   deepens lamps (`uLampWarm`, in `lampLight` and the lamp heads in `stanford.js`).
 - User approved 18:31, 8:07, 6:37, 5:48 and 5:05: sampled palette values (sky top, horizon, sun, grade) match before and after.
 - Gaps: 21:00 to 22:00 and 22:30 onward weren't reviewed; they blend into the new keys.
+
+## grass 2026-11-04: no blades through anything low that's built on the ground
+- Blades root on the terrain, so they poked through fountain water, the Oval's flower bed, plazas, plinths and porches: a scan found 96 clusters (~1,900 m² in building chunks, plus the Quad and the Oval).
+- `stanford.js`: `collectNoGrass()` takes every up-facing triangle within `GRASS_CLEAR` (1.15 m) of the ground from the built geometry; `stampNoGrass()` paints them out of the grass mask with a 25 cm margin. New landmarks are covered automatically, with no `PAVED` entry needed.
+- `fountains.js`, `landmarks-campus.js`: a fountain now sits on the highest ground under its whole plaza, and paving has a skirt on the downhill side. Green Library's plaza had terrain coming up through it.
+- Numbers: 105,879 covered cells, 240 left in the 0.63 m campus mask (features thinner than a texel; the near mask is finer). `load:noGrass` 175 ms at startup. Spawn before 12.1 ms, after 10.3-13.8 ms, 189 calls and 1.98 Mtris both ways. GL error 0.
+- Gaps: bushes were placed before this runs, so `soft()` doesn't know these surfaces. Instanced props aren't scanned. Shared indexed meshes are skipped.
