@@ -890,6 +890,12 @@ Tuned in grasslab/treelab against a Genshin meadow reference (low camera, tree a
 - **Gaps:** glass is opaque, so no interior or real water reflection (the pool's reflections are painted strips and do not change with view). No "ROBLE HALL" lettering. Monoliths are plain boxes. Grove ring, labyrinth detail, pavers and the block's rammed north end come from the plan only, with no ground photo; hedge and rose placement approximates one photo; side and rear walls of Roble and its south terraces have no ground photo. LiDAR tree crowns near the west walk are generic and block some views. `data/styles` not changed, so no re-pack.
 - Snaps: `.snaps/roble-final-{r-front,r-far,w-pool,w-mono,w-east,w-west,w-air}.png`, `roble-before-{front,air,windair}.png`.
 
+## equad 2026-11-03 (rotunda): Huang rotunda facade rebuilt from photos
+- **What:** `huangRotundaDetail()` now hangs a real facade on the octagon; `engQuad` keeps only a dark core at 91% scale. Real openings with reveals, ashlar as separate quads 12 cm in front of a joint-coloured backing, grey cast stone below y 1.95, grey frieze, mitred cornice. Facets: N and E tall red-brown bays with red balcony (E: court doors, then a grey band with the name), W tall bay, NE and NW 3x2 punched windows, SE three slits, loggias on N/NE/E/W/NW.
+- **Numbers:** `huangDetail` is about 5.4k tris (replacing about 0.5k). No new draw calls or materials. See the final report for the bench.
+- **Gaps:** glass is flat (no reflections), name is dark bars rather than letters, S and SW facets are plain ashlar (no good photo), SE lower door and all interior glazing are inferred, block sizes are approximate.
+- **Note:** `node --check` on a `.js` file missed an unbalanced brace here; check a `.mjs` copy. A landmark module that fails to parse is only a `console.warn`, so `onlyErrors` hides it.
+
 ## sky 2026-11-03: real dusk and night, painted clouds, golden-hour buildings
 - `clouds.js`: clouds are two flat shapes in the sky dome, shadow and bright, laid out by azimuth and perspective height so they
   stay long and horizontal in every direction (plane coordinates overhead). The bright shape is where stepping toward the light

@@ -297,8 +297,16 @@ const INDOOR = (() => {
   for (const b of B) { const [x0, z0, x1, z1] = bbox(b.rings[0]); for (let i = Math.floor(x0 / 20); i <= Math.floor(x1 / 20); i++) for (let j = Math.floor(z0 / 20); j <= Math.floor(z1 / 20); j++) { const k = K(i, j); g.has(k) ? g.get(k).push(b) : g.set(k, [b]); } }
   return (x, z) => (g.get(K(Math.floor(x / 20), Math.floor(z / 20))) ?? []).some(b => inRing(b.rings[0], x, z) && !b.rings.slice(1).some(h => inRing(h, x, z)));
 })();
-const OSM_TREES = (FURN?.trees ?? []).map(([x, z, kind]) => [x / 10, z / 10, kind]).filter(([x, z]) => !INDOOR(x, z));
-const SCAN_TREES = (LIDAR_TREES ?? []).filter(([x, z]) => !INDOOR(x, z));
+// The 2025 Graduate School of Education complex (landmarks-campus.js gse*): the Raikes building and a 13,500 sf
+// concrete courtyard stand where the 2020 scan and the map still have a lawn. Frame: u toward Meyer Green, v toward
+// Barnum/Raikes, world origin. The old trees, racks and furniture on the site are gone; GSE_BEDS are the mulch beds.
+const GSE_XY = (u, v) => [u * 0.96771 - v * 0.25207, u * 0.25207 + v * 0.96771];
+const GSE_COURT = [[157, 105], [157, 127], [150, 127], [150, 143], [165.6, 143], [165.6, 172.5], [216.5, 172.5], [216.5, 131], [221, 131], [221, 105], [204.8, 105], [204.8, 89.9], [181, 89.9], [181, 105]].map(p => GSE_XY(...p));
+const inGse = (x, z) => inRing(GSE_COURT, x, z);
+const GSE_BEDS = [[205.5, 218.5, 106.5, 115.5], [205.5, 218.5, 124.5, 127.8], [170.5, 180, 106.5, 115.5], [170.5, 180, 124.5, 127.8], [161.5, 168, 107, 115.5], [161.5, 168, 124.5, 130.5],
+  [183, 187.8, 106, 112.5], [189.5, 195.5, 106, 112.5], [197.2, 202, 106, 112.5], [183, 188, 116, 128.5], [197, 202, 116, 128.5]];
+const OSM_TREES = (FURN?.trees ?? []).map(([x, z, kind]) => [x / 10, z / 10, kind]).filter(([x, z]) => !INDOOR(x, z) && !inGse(x, z));
+const SCAN_TREES = (LIDAR_TREES ?? []).filter(([x, z]) => !INDOOR(x, z) && !inGse(x, z));
 const PINNED = new Map(), OSM_ONLY = [];
 {
   const g = new Map(), K = (x, z) => Math.floor(x / 5) * 100003 + Math.floor(z / 5);
@@ -371,6 +379,7 @@ const WAY_GRID = (() => { // every mapped way, by 10 m cell: [ax, az, bx, bz, ha
 const BLD_BOX = B.map(b => ({ b, box: bbox(b.rings[0]) }));
 const inBuilding = (x, z) => BLD_BOX.some(({ b, box }) => x > box[0] && x < box[2] && z > box[1] && z < box[3] && inRing(b.rings[0], x, z) && !b.rings.slice(1).some(h => inRing(h, x, z)));
 const rackRowClear = (x, z, tx, tz, nx, nz) => {
+  if (inGse(x, z)) return false;
   if (TREE_GRID.near(x, z, 3.5) || TREE_GRID.near(x + tx * 5, z + tz * 5, 3) || TREE_GRID.near(x - tx * 5, z - tz * 5, 3)) return false; // never under a trunk
   for (let u = -6; u <= 6; u += 1.5) for (const v of [-1.5, 0, 1.5]) {
     const px = x + tx * u + nx * v, pz = z + tz * u + nz * v;
@@ -428,7 +437,20 @@ const WINDHOVER_PADS = [[[-34, 7.2], [42, 7.2], [42, 32], [-34, 32]], [[-34, -12
 // Roble's front walk and plaza (s along the facade, d out from the door; roble()).
 const ROBLE_XY = (s, d) => [-371.85 + 0.873 * s + 0.489 * d, 346.5 + 0.489 * s - 0.873 * d];
 const ROBLE_PADS = [[[-1.8, 0], [1.8, 0], [1.8, 18], [-1.8, 18]], [[-10, 17.4], [10, 17.4], [10, 27], [-10, 27]]].map(r => r.map(p => ROBLE_XY(...p)));
-const PAVED = [...WINDHOVER_PADS, ...ROBLE_PADS, ...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES].map(r => ({ r, box: bbox(r) }));
+const PAVED = [...WINDHOVER_PADS, ...ROBLE_PADS, ...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT].map(r => ({ r, box: bbox(r) }));
+function paintGseCourt(c, fine) { // pale broom-finished concrete with saw-cut joints (fine tiles only: they blur to wide bands on the coarse one), mulched planting beds with a thin curb
+  if (!inView(bbox(GSE_COURT))) return;
+  c.save(); trace(c, [GSE_COURT]); c.clip(); c.fillStyle = '#e4e8e8'; trace(c, [GSE_COURT]); c.fill();
+  c.transform(0.96771, 0.25207, -0.25207, 0.96771, 0, 0); // draw in (u, v)
+  if (fine) {
+    c.strokeStyle = 'rgba(120,114,104,0.32)'; c.lineWidth = 0.05; c.beginPath();
+    for (let u = 148; u <= 222; u += 2.4) { c.moveTo(u, 88); c.lineTo(u, 174); }
+    for (let v = 88; v <= 174; v += 2.4) { c.moveTo(148, v); c.lineTo(222, v); }
+    c.stroke();
+  }
+  for (const [u0, u1, v0, v1] of GSE_BEDS) { c.fillStyle = '#b9b2a3'; c.fillRect(u0 - 0.14, v0 - 0.14, u1 - u0 + 0.28, v1 - v0 + 0.28); c.fillStyle = '#65503a'; c.fillRect(u0, v0, u1 - u0, v1 - v0); }
+  c.restore();
+}
 function paintSternCourts(c) {
   if (inView(bbox(WILBUR_PLAZA))) { // Wilbur court: square paving joints, mulched tree pits
     c.save(); trace(c, [WILBUR_PLAZA]); c.clip(); c.strokeStyle = 'rgba(140,132,118,0.3)'; c.lineWidth = 0.06;
@@ -678,6 +700,7 @@ function paintGroundInto(c, R) {
   strokeRoads(c, k => k === 1, () => SURF[1], r => r.curb ? -2 * GUTTER_W : 0);
   if (R !== GLOBAL) roadMarkings(c);
   paintSternCourts(c);
+  paintGseCourt(c, R !== GLOBAL);
   if (inView(bbox(SEQ_PLAZA))) { // SEQ paving joints and tree planters
     c.save(); trace(c, [SEQ_PLAZA]); c.clip(); c.strokeStyle = 'rgba(150,142,128,0.35)'; c.lineWidth = 0.06;
     const [ax, az] = SEQ_PLAZA[0], [bx, bz] = SEQ_PLAZA[1], L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L;
@@ -1924,6 +1947,7 @@ function streetProps(scene) {
   const nightLights = [];
   const PC = 150, cellsMap = new Map(), r = rng(77), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new V3(1, 1, 1), p = new V3();
   const put = (type, x, z, rot, y = null, col = null) => {
+    if (inGse(x, z)) return; // the GSE courtyard has its own furniture (landmarks-campus.js gseCourt)
     if (type === 'lamp' && seqNoLamp(x, z)) return; // photos: none in the Huang court, on the tiers or down in the road cut and dock
     if (type === 'lamp') nightLights.push([x, y ?? groundTop(x, z), z, 17, 8, 0.6]);
     const k = `${Math.floor(x / PC)},${Math.floor(z / PC)}`;
@@ -1977,6 +2001,7 @@ function streetProps(scene) {
     const SOLID = { picnic: 0.9, sculpture: 0.95, shelter: 0, infoboard: 0.5, bluephone: 0.25, postbox: 0.3 }, TALL = { picnic: 0.8, sculpture: 3, infoboard: 2.2, bluephone: 2.8, postbox: 1.3 };
     for (const [ti, xd, zd, mr, size] of FURN.items) {
       const type = FURN.types[ti], x = xd / 10, z = zd / 10, rot = mr / 1000;
+      if (inGse(x, z)) continue;
       if (type === 'hoops') { // one hoop per two bikes, 0.75 m apart along the rack line
         const n = Math.max(1, Math.round(size / 2)), tx = Math.cos(rot), tz = -Math.sin(rot);
         // a mapped rack whose line (plus parked bikes, 1 m either side) reaches a carriageway or mall is nudged onto the kerbside
@@ -2249,6 +2274,15 @@ createApp({
       const [k, h, crown] = kind === 2 ? [3, 13, 4] : kind === 1 ? [2, 14, 3.2] : [hashOf(i + 0.7) < 0.5 ? 1 : 5, 8, 3.6], [ph, pc] = protos[k].size;
       trees.plant(k, x, z, k === 3 ? 1 : crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown); addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5, heightAt(x, z) + h * 0.45);
     });
+
+    // GSE courtyard (McCarthy 2025 photos, ed.stanford.edu site plan): columnar young ginkgos at the Forum and on the
+    // Raikes terrace, young live oaks in the beds along the walk, low silver shrubs in every bed.
+    { const [ph, pc] = protos[1].size, young = (u, v, h, cr, k = 1) => { const [x, z] = GSE_XY(u, v); trees.plant(k, x, z, cr / pc, h / ph, hashOf(u * 3 + v) * 6.28, h, cr); addSeg(x, z, x, z, 0.15, heightAt(x, z) + 2.4); };
+      for (const [u, v] of [[184.6, 107.7], [186.3, 110.9], [192.5, 109.4], [198.6, 107.7], [200.4, 110.9]]) young(u, v, 7.8, 1.5, 5);
+      for (const u of [186, 192.5, 199]) for (const v of [136, 141.5]) young(u, v, 8.2, 1.5, 5);
+      for (const [u, v] of [[185.5, 119], [185.5, 125.5], [199.5, 119], [199.5, 125.5], [208.5, 111], [215, 111], [208.5, 126.2], [215, 126.2], [173, 111], [178, 111], [173, 126.2], [178, 126.2], [164.7, 111], [164.7, 127.5]]) young(u, v, 6.4 + hashOf(u + v) * 1.2, 2.5, u > 190 ? 1 : 5);
+      for (const [u0, u1, v0, v1] of GSE_BEDS) for (let u = u0 + 1; u < u1 - 0.5; u += 2.1) for (const v of [v0 + 0.8, v1 - 0.8]) { const [x, z] = GSE_XY(u, v), s = 0.42 + hashOf(u * v) * 0.2; trees.plant(hashOf(u + v * 3) < 0.5 ? 6 : 7, x, z, s * 1.2, s, hashOf(u - v) * 6.28); }
+    }
 
     // Huang's east garden: a grid of olives on decomposed granite; shrubs on alternate court terraces, the road-edge
     // hedge and the bank beside the dock (Esri imagery)
