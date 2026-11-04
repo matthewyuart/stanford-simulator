@@ -2,6 +2,8 @@
 
 Several agents work on the Stanford map (`stanford.html`) at the same time. The main session integrates.
 
+Fixing a list of wrong spots or landmarks? Follow the workflow in `.claude/skills/spot-fixes/SKILL.md` (`/spot-fixes`).
+
 ## Goals
 1. **Real Stanford:** buildings and places should look like the ones people walk through every day: massing,
    arcades, rooflines, materials, colours, openings, trees and ground. Cross-reference real photos (Wikimedia
