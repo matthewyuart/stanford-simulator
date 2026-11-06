@@ -1063,9 +1063,11 @@ export function createApp(cfg) {
     U.uShadowMatrix.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
     const hidden = [sky, mirror, ...world.noCast].filter(Boolean), was = hidden.map(o => o.visible); // put back as they were (a hidden web stays hidden)
     for (const o of hidden) o.visible = false;
+    world.shadowPass?.(true);
     scene.overrideMaterial = depthMat;
     renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
     scene.overrideMaterial = null;
+    world.shadowPass?.(false);
     hidden.forEach((o, i) => { o.visible = was[i]; });
   };
 
@@ -1466,8 +1468,8 @@ export function createApp(cfg) {
     // looking up pulls the camera in toward the character (Skyrim-style), aiming tightens
     let want = R.dist * zoom * (aiming ? 0.62 : 1) * (sprint ? 1.12 : 1) * (1 + rideK * (0.2 + 0.12 * rideV)) * (pitch < 0 ? 1 + pitch * 0.55 : 1);
     ray.set(origin, back); ray.far = want + 0.3;
-    const hit = ray.intersectObjects(world.solids, true)[0];
-    if (hit) want = Math.max(0.6, hit.distance - 0.35);
+    const hitD = world.cameraRay ? world.cameraRay(ray) : ray.intersectObjects(world.solids, true)[0]?.distance ?? Infinity;
+    if (hitD < Infinity) want = Math.max(0.6, hitD - 0.35);
     camDist = want < camDist ? damp(camDist, want, 30, dt) : damp(camDist, want, 4, dt); // snap in, ease out
     camera.position.copy(origin).addScaledVector(back, camDist);
     camera.position.y = Math.max(heightAt(camera.position.x, camera.position.z) + 0.4, camera.position.y);

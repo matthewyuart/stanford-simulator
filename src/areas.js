@@ -14,6 +14,8 @@ const PLACES = [
   { n: 'Hoover Tower', s: '285 feet, 1941', b: ['Hoover Tower'], w: 14, i: 1 },
   { n: 'White Plaza', s: 'The campus crossroads', p: [40, 205, 120, 222, 92, 262, 88, 335, 30, 325, 45, 262], i: 1 },
   { n: 'The Claw', s: 'White Memorial Fountain', c: [73, 272, 13] },
+  { n: 'Dinkelspiel Stage', c: [6.6, 340.9, 10] },
+  { n: 'The Sieve of Eratosthenes', s: 'Mark di Suvero, 1999', c: [399.2, 227.2, 7] },
   { n: 'Circle of Death', s: 'Mind the cyclists', c: [107, 146, 14], i: 1 },
   { n: 'Clock Tower', s: 'Built 1983', c: [118.5, 158.4, 12], i: 1 }, // centre from clockTower() in landmarks-campus.js
   { n: 'The Oval', s: 'Where Palm Drive arrives', a: 'The Oval', w: 14, i: 1 },
@@ -22,6 +24,13 @@ const PLACES = [
   { n: 'Meyer Green', s: 'Where Meyer Library stood', a: 'Meyer Green', w: 4, i: 1 },
   { n: 'Tresidder Union', s: 'Student union', b: ['Tresidder Memorial Union'], w: 12, i: 1 },
   { n: 'Tresidder Union', s: 'Student union', p: [-135, 280, 12, 280, 15, 410, -135, 410], i: 1 }, // the courts and terraces round it
+  { n: 'Dinkelspiel Auditorium', b: ['Dinkelspiel Memorial Music Auditorium'], w: 30, i: 1 }, // takes its plaza back from Tresidder's polygon
+  { n: 'Lathrop Library', b: ['Lathrop Library'], w: 26 }, // the wide pad takes in the west plaza and steps
+  { n: 'Littlefield Center', b: ['Littlefield Center'], w: 12 },
+  { n: 'Traitel Building', b: ['David & Joan Traitel Building'], w: 14 },
+  { n: 'Amulets', c: [225, 250, 14] },
+  { n: 'Green Earth Sciences', b: ['Green Earth Sciences Building'], w: 10 },
+  { n: 'Kresge Plaza', c: [-327.6, 39, 24] }, // the sunken court in front of Green Earth Sciences
   { n: 'Computing & Data Science', s: 'CoDa', c: [-150, -268, 52], i: 1 }, // building plus its sunken court
   { n: 'Old Union', s: 'Student center', b: ['Old Union'], w: 10, i: 1 },
   { n: 'Memorial Auditorium', b: ['Memorial Hall'], w: 14, i: 1 },
@@ -65,6 +74,9 @@ const PLACES = [
   { n: 'Angell Field', a: 'Angell Field', w: 6, i: 1 },
   { n: 'Sunken Diamond', s: 'Stanford baseball', a: 'Sunken Diamond Stadium', w: 6, i: 1 },
   { n: 'Taube Tennis Center', a: 'Taube Tennis Center', w: 6, i: 1 },
+  // Real name: Arrillaga Outdoor Education and Recreation Center (AOERC). Students call it Farrillaga: it's far from the rest of campus.
+  { n: 'Farrillaga', s: 'So far away, but it has a pool', b: ['Arrillaga Outdoor Education and Recreation Center'], w: 8, i: 1 },
+  { n: 'Farrillaga', s: 'So far away, but it has a pool', p: [-670, 31, -570, 57, -588, 128, -689, 103], i: 1 }, // the pool yard and the south front
   // the land
   { n: 'Lake Lagunita', s: 'Seasonal lake', a: 'Lake Lagunita', w: 10, i: 1 },
   { n: 'The Dish', s: 'Radio telescope, 1961', c: [-774, 2074, 130], i: 1 },

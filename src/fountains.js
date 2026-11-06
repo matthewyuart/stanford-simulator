@@ -16,6 +16,86 @@ const JET = {
   bubbler: [[2, 0], [1.05, 0.06], [0.85, 0.4], [0.6, 0.75], [0.3, 0.94], [0.04, 1]],
 };
 
+// ---- Painted water, vertex coloured so it stays in the shared chunks (part flag `true`; landmarks-campus.js put). From
+// Commons "Terman Fountain, March 2019": bubblers are ragged white foam columns with streaks and a few flying drops, in a
+// bright uneven splash on dark slate water with fine light ripples, darker along the walls. Nothing stacks on the water:
+// the sheet is one plane with the foam painted into it, and the glints are tilted, or separateCoplanar buries them.
+const hash2 = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
+const vnoise = (x, y) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, a = f * f * (3 - 2 * f), b = g * g * (3 - 2 * g); return (hash2(i, j) * (1 - a) + hash2(i + 1, j) * a) * (1 - b) + (hash2(i, j + 1) * (1 - a) + hash2(i + 1, j + 1) * a) * b; };
+const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const rgb = (THREE, hex) => { const c = new THREE.Color(hex); return [c.r, c.g, c.b]; };
+const mix3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+const vcGeo = (THREE, pos, nor, col) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); return g; };
+
+function waterSheet(THREE, S, hu, hv, y, spots, foamR) { // the pool as one vertex-coloured sheet, finer round each bubbler
+  const deep = rgb(THREE, S.deep), mid = rgb(THREE, S.mid), hi = rgb(THREE, S.hi), foam = rgb(THREE, S.foam);
+  const lines = (h, coarse, near) => { const a = []; for (let t = -h; t < h - 0.05; t += near(t) ? 0.3 : coarse) a.push(t); a.push(h); return a; };
+  const us = lines(hu, 0.9, u => spots.some(s => Math.abs(u - s[0]) < 2.1)), vs = lines(hv, 0.75, v => spots.some(s => Math.abs(v - s[1]) < 2.1));
+  const colour = (u, v) => {
+    let c = mix3(deep, mid, sstep(0.28, 0.72, vnoise(u * 0.42 + 3, v * 0.8 + 7) * 0.65 + vnoise(u * 1.3, v * 2.1) * 0.35));
+    c = mix3(c, hi, 0.5 * sstep(0.62, 0.82, vnoise(u * 0.55 + 11, v * 2.6))); // long strokes of sky along the pool
+    let ring = 0, f = 0;
+    for (const s of spots) {
+      const du = u - s[0], dv = v - s[1], d = Math.hypot(du, dv), a = Math.atan2(dv, du);
+      const n = vnoise(a * 1.7 + s[0], 4.2) * 0.8 + vnoise(u * 2.3, v * 2.3) * 0.4;
+      ring = Math.max(ring, Math.exp(-d / 2.6) * (0.5 + 0.5 * Math.cos(d * 4.6 + n * 3)));
+      f = Math.max(f, 1 - sstep(foamR * (0.55 + n * 0.6), foamR * (1.05 + n * 1.25), d));
+    }
+    c = mix3(c, hi, ring * 0.75);
+    const wall = Math.min(hu - Math.abs(u), hv - Math.abs(v)); // the walls' dark band
+    c = mix3(c, deep, (1 - sstep(0, 0.9, wall)) * 0.75);
+    return mix3(c, foam, f);
+  };
+  const pos = [], nor = [], col = [], cs = vs.map(v => us.map(u => colour(u, v)));
+  const push = (i, j) => { pos.push(us[i], y, vs[j]); nor.push(0, 1, 0); col.push(...cs[j][i]); };
+  for (let j = 0; j < vs.length - 1; j++) for (let i = 0; i < us.length - 1; i++) { push(i, j); push(i, j + 1); push(i + 1, j + 1); push(i, j); push(i + 1, j + 1); push(i + 1, j); }
+  return vcGeo(THREE, pos, nor, col);
+}
+function waterGlints(THREE, S, hu, hv, y, spots) { // thin pale strokes tilted 5 degrees out of the water's plane, crowding toward the bubblers
+  const pos = [], nor = [], col = [], hi = rgb(THREE, S.glint), T = Math.tan(5 * Math.PI / 180);
+  for (let k = 0; k < S.glints; k++) {
+    const s = spots[k % spots.length], near = k % 3 !== 2, a = hash2(k, 1) * Math.PI * 2, d = 1 + hash2(k, 2) * 3.4;
+    const u = near ? s[0] + Math.cos(a) * d * 1.3 : (hash2(k, 3) * 2 - 1) * (hu - 0.5), v = near ? s[1] + Math.sin(a) * d : (hash2(k, 4) * 2 - 1) * (hv - 0.5);
+    if (Math.abs(u) > hu - 0.35 || Math.abs(v) > hv - 0.2) continue;
+    const L = 0.07 + hash2(k, 5) * 0.17, w = 0.02 + hash2(k, 6) * 0.025, c = mix3(hi, [1, 1, 1], hash2(k, 7) * 0.5), t = (hash2(k, 8) - 0.5) * 1.1, cu = Math.cos(t), su = Math.sin(t);
+    const lo = y + 0.012, up = lo + 2 * w * T, at = (a, b, yy) => [u + a * cu - b * su, yy, v + a * su + b * cu], q = [at(-L, 0, lo + w * T), at(0, -w, up), at(L, 0, lo + w * T), at(0, w, lo)];
+    for (const i of [0, 3, 2, 0, 2, 1]) { pos.push(...q[i]); nor.push(0, 1, 0); col.push(...c); }
+  }
+  return vcGeo(THREE, pos, nor, col);
+}
+function bubblerGeo(THREE, C, u, v, y, h, w, seed) { // a foam column: a ragged body, two shorter lobes against it, flying drops
+  const lo = rgb(THREE, C.jet[0]), hi = rgb(THREE, C.jet[1]), pos = [], nor = [], col = [];
+  const blob = (bu, bv, H, R, sides, rings, sd) => {
+    const PR = t => t < 0.12 ? 1.32 - t * 2.6 : t < 0.55 ? 1.01 - (t - 0.12) * 0.28 : 0.89 * Math.sqrt(Math.max(0, 1 - ((t - 0.55) / 0.47) ** 2)) * 0.8 + 0.2; // blunt at the top, never a point
+    const vert = (i, r) => { // i: around, r: ring; the last ring is a ragged crest, not a point
+      const t = r / rings, a = i / sides * Math.PI * 2 + sd + t * 0.7, n = vnoise(i * 1.9 + sd * 9, r * 1.4 + sd), rad = R * PR(t) * (0.8 + 0.42 * n), yy = H * t + (r >= rings - 1 ? H * 0.1 * (vnoise(i * 2.7 + sd, 5) - 0.6) : 0);
+      const streak = vnoise(i * 2.3 + sd * 5, t * 0.8 + sd), tone = Math.min(1, 0.6 + t * 1.1); // streaks run up the column
+      return { p: [bu + Math.cos(a) * rad, y + yy, bv + Math.sin(a) * rad], n: (() => { const ny = 1.1 + t * t * 1.6, l = Math.hypot(1, ny); return [Math.cos(a) / l, ny / l, Math.sin(a) / l]; })(), c: mix3(mix3(lo, hi, tone), lo, sstep(0.48, 0.66, streak) * 0.7) }; // normals lean up: foam stays lit all the way down, with no two-tone line across it
+    };
+    const cell = (a, b, c) => { for (const q of [a, b, c]) { pos.push(...q.p); nor.push(...q.n); col.push(...q.c); } };
+    for (let r = 0; r < rings; r++) for (let i = 0; i < sides; i++) {
+      const A = vert(i, r), B = vert(i + 1, r), D = vert(i + 1, r + 1), E = vert(i, r + 1);
+      cell(A, E, D); cell(A, D, B);
+    }
+    const top = { p: [bu, y + H * 1.03, bv], n: [0, 1, 0], c: hi };
+    for (let i = 0; i < sides; i++) cell(vert(i, rings), top, vert(i + 1, rings));
+  };
+  blob(u, v, h, w, 12, 7, seed);
+  const a1 = seed * 2.1, a2 = a1 + 2.4;
+  blob(u + Math.cos(a1) * w * 0.62, v + Math.sin(a1) * w * 0.62, h * 0.66, w * 0.55, 6, 3, seed + 1.3);
+  blob(u + Math.cos(a2) * w * 0.66, v + Math.sin(a2) * w * 0.66, h * 0.46, w * 0.5, 6, 3, seed + 2.7);
+  for (let k = 0; k < 4; k++) { // the crest breaks into a few small peaks, each a short tuft started inside the column
+    const a = seed * 1.3 + k * 1.75, o = w * (0.28 + hash2(k, seed + 4) * 0.22), y0 = h * (0.52 + hash2(k, seed + 5) * 0.2), H = h * (0.28 + hash2(k, seed + 6) * 0.2), base = y;
+    y = base + y0; blob(u + Math.cos(a) * o, v + Math.sin(a) * o, H, w * 0.34, 5, 3, seed + 4.1 + k); y = base;
+  }
+  for (let k = 0; k < 18; k++) { // drops: tetrahedra, lit from above whatever their facing
+    const a = hash2(k, seed) * Math.PI * 2, r = w * (0.9 + hash2(k, seed + 1) * 1.1), yy = h * (0.08 + hash2(k, seed + 2) * 0.72), s = 0.014 + hash2(k, seed + 3) * 0.022, x = u + Math.cos(a) * r, z = v + Math.sin(a) * r, Y = y + yy;
+    const q = [[x, Y + s, z], [x + s, Y - s, z + s], [x - s, Y - s, z + s], [x, Y - s, z - s]];
+    for (const i of [0, 1, 3, 0, 2, 1, 0, 3, 2, 1, 2, 3]) { pos.push(...q[i]); nor.push(0, 1, 0); col.push(...hi); }
+  }
+  return vcGeo(THREE, pos, nor, col);
+}
+
 // drop: how far the basin walls run below y = 0, down to the lowest ground under the rim on a slope
 export function fountainParts(THREE, P, drop = 0.2) {
   const V3 = THREE.Vector3, parts = [], C = P.col;
@@ -40,7 +120,7 @@ export function fountainParts(THREE, P, drop = 0.2) {
     const turn = (g, s) => g.rotateY(a0).scale(s, 1, 1), long = g => g.scale(st0, 1, 1); // stretch: a long trough along u
     add([turn(cyl(B.r, B.r, -drop, B.h, sides, true), st0), B.lip > 0 && ringGeo(B.r, outer, B.h, sides, a0, st0, stOut)], C.stone);
     if (B.lip > 0) add([turn(cyl(outer, outer, -drop, B.h, sides, true), stOut)], C.wall ?? C.stone); // wall: optional outer face (a wet, darker rim)
-    add([long(disc(B.r, water, sides, a0))], C.water);
+    if (!B.ripple) add([long(disc(B.r, water, sides, a0))], C.water); // ripple: a painted sheet, below once the bubblers are placed
   }
   // ---- plaza paving and curved seat walls
   if (P.plaza.r > 0) add([disc(P.plaza.r, 0.05, 40), cyl(P.plaza.r, P.plaza.r, -drop, 0.05, 40, true)], C.plaza); // with a skirt for the downhill side
@@ -67,7 +147,7 @@ export function fountainParts(THREE, P, drop = 0.2) {
   add(tg, C.stone); add(tw, C.tierWater);
   if (P.spout.h > 0) { add([cyl(P.spout.r, P.spout.r * 0.8, top, top + P.spout.h, 8)], C.stone); top += P.spout.h; }
   // ---- water: a centre jet with a spray crown, a ring (or line) of small jets around it
-  const J = P.jet, R = P.ring, jets = [];
+  const J = P.jet, R = P.ring, jets = [], spots = [];
   let jetTop = 0;
   if (J.h > 0) {
     jets.push(cyl(J.w, J.w * 0.4, top, top + J.h, 6, true));
@@ -78,6 +158,7 @@ export function fountainParts(THREE, P, drop = 0.2) {
     for (let k = 0; k < R.n; k++) {
       const [u, v] = R.line ? [(R.n > 1 ? k / (R.n - 1) - 0.5 : 0) * R.r * 2, 0] : [Math.cos(k / R.n * Math.PI * 2) * R.r, Math.sin(k / R.n * Math.PI * 2) * R.r];
       const h = R.h * (R.hs?.[k % R.hs.length] ?? 1); // hs: a height multiplier per jet, repeating
+      if (R.kind === 'bubbler') { parts.push([[bubblerGeo(THREE, C, u, v, water, h, R.w, 1.7 + k * 3.1)], C.jet[1], true]); spots.push([u, v]); jetTop = Math.max(jetTop, water + h); continue; }
       jets.push(JET[R.kind]
         ? new THREE.LatheGeometry(JET[R.kind].map(([r, y]) => new THREE.Vector2(r * R.w, y * h)), 6).translate(u, water, v)
         : cyl(R.w, R.w * 0.4, water, water + h, 5, true).translate(u, 0, v));
@@ -98,6 +179,11 @@ export function fountainParts(THREE, P, drop = 0.2) {
     }
   }
   if (jets.length) add(jets, [C.jet[0], C.jet[1], water, Math.max(water + 0.5, jetTop)]);
+  if (B.r > 0 && B.ripple) { // a square basin's half sizes (a flat side faces +u)
+    const hv = B.r * Math.cos(a0), hu = hv * st0;
+    parts.push([[waterSheet(THREE, B.ripple, hu, hv, water, spots, R.w * 2.3)], C.water, true]);
+    parts.push([[waterGlints(THREE, B.ripple, hu, hv, water, spots)], C.water, true]);
+  }
   // ---- the Claw: spiralling bronze blades curling out of a gnarled rock base
   const K = P.claw;
   if (K && K.n > 0) {

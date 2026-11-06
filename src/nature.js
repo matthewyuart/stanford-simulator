@@ -24,6 +24,10 @@ vec3 clumpCell(vec2 p){
   return vec3(best / 0.85, nhash(id + 5.3), nhash(id + 71.1));
 }
 float grassPatch(vec2 p){ return vnoise(p * 0.21) * 0.6 + vnoise(p * 0.73 + 17.0) * 0.4; } // where clumps grow (~3-5 m tufts)
+// The Oval's lawn is mown short in stripes along its length (Commons, Stanford Oval May 2011). x = inside, y = stripe hue.
+vec2 ovalMow(vec2 p, float lush){ vec2 d = p - vec2(71.3, -295.9); float u = abs(dot(d, vec2(-0.261, 0.965))), v = dot(d, vec2(0.965, 0.261));
+  float w = smoothstep(116.0, 112.0, u) * smoothstep(66.0, 62.0, abs(v)) * smoothstep(0.7, 0.95, lush);
+  return vec2(w, smoothstep(-0.14, 0.14, sin(v * 1.5708))); }
 `;
 export function field(expr) {
   const js = new Function('x', 'z', `const {sin,cos,exp,sqrt,min,max,abs,pow,floor}=Math;
@@ -122,7 +126,7 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
     vertexShader: /* glsl */`
     uniform float uTime, uRadius, uBladeH, uBladeW, uLean, uInner, uClump, uPush, uFlowers, uLawn, uGust, uTufted, uHeightVar, uSplay, uCurve, uTopDown, uEdge; uniform vec3 uCenter, uHole, uFocus, uLightDir; uniform vec2 uWind;
     attribute vec2 aOffset; attribute vec4 aRand; attribute float aCross;
-    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix, vFace, vU, vTipN, vSteep;
+    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix, vFace, vU, vTipN, vSteep, vMow;
     ${GLSL_LIB}${NOISE}${height.glsl('terrainH')}${mask.glsl('grassMask')}${lush ? lush.glsl('grassLush') : 'float grassLush(vec2 p){ return 1.0; }\n'}
     void main(){
       float span = 2.0 * uRadius;
@@ -134,6 +138,7 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
         float e = grassMask(wxz + vec2(uEdge, 0.0)) + grassMask(wxz - vec2(uEdge, 0.0)) + grassMask(wxz + vec2(0.0, uEdge)) + grassMask(wxz - vec2(0.0, uEdge));
         h *= smoothstep(0.25, 1.0, e * 0.25); }
       float patchN = grassPatch(wxz); vHue = vnoise(wxz * 0.05 + 3.0);
+      vec2 mow = ovalMow(wxz, grassLush(wxz)); vHue = mix(vHue, 0.32 + 0.36 * mow.y, mow.x); h *= 1.0 - 0.55 * mow.x; vMow = 1.0 - mow.x * (0.24 - 0.06 * mow.y);
       if (uClump > 0. && uTufted > 0.5) { // Voronoi clump cells 1.5-4 m: some full, some bare, feathered edges
         vec3 c = clumpCell(wxz);
         float mown = smoothstep(0.5, 0.9, grassLush(wxz)); // watered lawns are mown even: no bare cells
@@ -146,7 +151,7 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
       }
       h *= mix(1.0, uLawn, grassLush(wxz)); // mown lawns are short, meadows long
       h *= smoothstep(0.5, 1.8, distance(vec3(wxz.x, uFocus.y, wxz.y), cameraPosition) + max(cameraPosition.y - uFocus.y, 0.0)); // no giant blades in the lens
-      vRootMix = 0.5 + 0.35 * smoothstep(0.25, 0.6, patchN); // as the map paints the ground under it (stanford.js turf)
+      vRootMix = mix(0.5 + 0.35 * smoothstep(0.25, 0.6, patchN), 0.5 + 0.1 * mow.y, mow.x); // as the map paints the ground under it (stanford.js turf)
       vec2 wd = normalize(uWind); float ws = length(uWind);
       float g = sin(dot(wxz, wd) * 0.16 - uTime * uGust + sin(dot(wxz, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5;
       g = g * g * g;
@@ -196,7 +201,7 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
     fragmentShader: /* glsl */`${FOG}${SHADOW}
     uniform vec3 uBase, uTip, uSheen, uDryBase, uDryTip, uDrySheen, uShadeColor, uSunTint, uLightDir; uniform float uShade, uRootMatch, uSheenAmt, uAO, uTipL, uHueVar, uFacing, uBacklight, uCards, uTipNoise, uBladeVar, uGlow, uRootLift; uniform sampler2D uTuft;
     ${TOON}
-    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix, vFace, vU, vTipN, vSteep;
+    varying vec3 vWorld; varying float vH, vGust, vRand, vLush, vHue, vFlower, vRootMix, vFace, vU, vTipN, vSteep, vMow;
     void main(){
       float bv = vRand; // per-blade random: the painted blade's own (green channel) on tuft cards
       if (uCards > 0.5) { // painted tuft: blades thin out in the mips, so the cut-off eases with distance to keep coverage
@@ -204,7 +209,7 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
         vec4 tt = texture2D(uTuft, vec2(vU, vH)); if (tt.r < cut) discard;
         bv = fract(tt.g / max(tt.r, 0.01) + vRand); }
       vec3 col;
-      vec3 hueT = mix(vec3(1.0), mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), vHue), uHueVar); // patch-scale hue drift: warmer / cooler greens
+      vec3 hueT = mix(vec3(1.0), mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), vHue), uHueVar) * vMow; // patch-scale hue drift: warmer / cooler greens; the Oval's mown turf is deeper
       if (uRootMatch > 0.5) { // root = the ground's own colour at this spot; tip lighter (uTipL), a touch yellower
         vec3 root = mix(mix(uDryBase, uBase, vLush), mix(uDryTip, uTip, vLush), vRootMix) * hueT;
         vec3 tip = root * vec3(1.0 + uTipL, 1.0 + uTipL, 1.0) + vec3(0.03, 0.025, -0.01);

@@ -755,9 +755,11 @@ export function build(ctx) {
     tbox('hoov', -BB, BB, TH - 0.5, BH, -BB, BB);                                                 // base block of the shaft
     // entrance: side block, frontispiece with the portal (drawing: archivolt r 3.6 m, opening 4.0 m wide, impost 5.45 m,
     // a column under each end of the archivolt), raised pavilion with a hipped roof
-    tbox('hoov', -6.9, 6.9, -1, EH - 0.3, -20.8, -12.5);           // copings below close the tops
+    // The side block and pavilion run back into the base block (z -9.7). Stopping them at -12.5 and -10.1 left a tunnel under the
+    // open-bottomed pavilion across the terrace: you saw in under its wall and out through its far side, one-sided from inside.
+    tbox('hoov', -6.9, 6.9, -1, EH - 0.3, -20.8, -9.6, 'bs');      // copings below close the tops
     tbox('hoov', -4.9, 4.9, -1, EH - 0.3, -23.2, -20.8, 'bn');
-    tbox('hoov', -7.0, 7.0, EH - 0.3, EH, -20.9, -12.5, '');
+    tbox('hoov', -7.0, 7.0, EH - 0.3, EH, -20.9, -9.6, 's');
     tbox('hoov', -5.0, 5.0, EH - 0.3, EH, -23.3, -20.8, '');
     {
       const f = side([4.9, -23.2], [-4.9, -23.2]), c = 4.9;
@@ -767,7 +769,7 @@ export function build(ctx) {
       for (const s of [-1, 1]) fbox('light', f, c + s * 2.36 - 0.33, c + s * 2.36 + 0.33, -1, 5.45, 0, 0.3);
       for (const s of [-1, 1]) fbox('light', f, Math.min(c + s * 1.95, c + s * 3.75), Math.max(c + s * 1.95, c + s * 3.75), 5.3, 5.6, 0, 0.32); // impost blocks
     }
-    tbox('hoov', -4.3, 4.3, EH - 0.3, 13.6, -19.5, -10.1);
+    tbox('hoov', -4.3, 4.3, EH - 0.3, 13.6, -19.5, -9.6, 'bs');
     addGeo('tile', new THREE.ConeGeometry(Math.SQRT2, 1, 4, 1, false).rotateY(Math.PI / 4).scale(4.75, 1.7, 5.15).translate(0, 13.6 + 0.85, -14.8), null, 30);
 
     // ---- shaft: battered from ±8.4 m (LiDAR at 20-55 m) to ±8.15 m at the cornice (drawing: 54.1 ft -> 52.9 ft wide)

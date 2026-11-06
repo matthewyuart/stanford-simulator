@@ -45,6 +45,10 @@ Give each agent a short role prefix for its snapshots. If an agent dies on a net
   only. Finishes, railings and details guessed from them have been wrong (a steel grating footbridge was first modelled
   as concrete with a pier).
 - **Report honestly:** which photos were actually viewed and what each changed, what is inferred with no photo, gaps.
+- **A failed image read is not a view:** an image read can return `[media removed: request limit]` instead of the picture.
+  That image was not seen, so don't describe it, list it as viewed or build from it. Retry later, or say so. This applies
+  to the main session's review too: an agent once invented details from photos it never saw, and reviews were written
+  from snapshots that hadn't loaded.
 - Reproduce the user's view first and save a before snapshot, then compare against the photos and iterate.
 - Style and budgets from `AGENTS.md`: low-poly, flat colour plus gradients, ≤ 20k tris per building, no new draw calls
   or materials if possible.
@@ -64,6 +68,8 @@ Give each agent a short role prefix for its snapshots. If an agent dies on a net
   assume any server is up. Stop your server when done.
 - **Tabs:** close them when done. Stale game tabs keep using the GPU: leftovers took spawn from about 18 ms to 30 ms and
   made every other agent's bench meaningless.
+  `preview_start` with a server name loads the game into the `seed` tab, so start your own server with `tools/serve.py`
+  and use `tabs_create` plus `navigate` instead.
 - **Viewport:** a hidden pane reports 0x0 and a false GL error 1286. On a loaded page, `resize_window` to 1276x900 first
   (it fails on a blank tab), then reload, and reset to the desktop preset at the end.
 - **Benching:** frame times are noise while other agents run. Compare fresh loads, alternated, several runs each, and

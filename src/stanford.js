@@ -9,6 +9,7 @@ import { createApp, styleMat, rng, at, segGeo, U, FOG, SHADOW, CAMFADE, TOON, ma
 import { grassLayer, birds, NOISE } from './nature.js';
 import { makeTree } from './trees.js';
 import { bakeNightLights } from './sky.js';
+import { splitChunks, mergeLoTiles, outerTerrain, blobSectors } from './far-lod.js';
 import FOLIAGE from './foliage-presets.js'; // tree + grass tuning (treelab.html, grasslab.html)
 
 const V3 = THREE.Vector3, V2 = THREE.Vector2;
@@ -16,6 +17,9 @@ const V3 = THREE.Vector3, V2 = THREE.Vector2;
 // structures the raw files gave (`?rawdata` loads the raw files). PACK.ROOFS / PACK.STYLES are the roof bake and
 // research styles. window.__tritonLoad (stanford.html) is the loading bar.
 import { loadWorld } from './loader.js';
+import { stadGround, stadInside, STAD_PAVED, STAD_PAINT, stadShrubs } from './stadium.js';
+import { OVAL_C, OVAL_GARDEN, paintOvalGarden, ovalFlowers } from './oval-garden.js';
+import { KMC_PAVED, KMC_LUSH, KMC_PALMS, KMC_LAMPS, KMC_BOX, kmcZone, kmcCutRoads, paintKnightCenter } from './knight-center.js';
 const PACK = await loadWorld({ onProgress: f => window.__tritonLoad?.progress(f) });
 const { data, dtmMeta, dtmBuf, outMeta, outBuf, LIDAR, LIDAR_TREES } = PACK;
 const [LAT0, LON0] = data.origin, KX = 111320 * Math.cos(LAT0 * Math.PI / 180), KZ = 110574;
@@ -138,8 +142,13 @@ function gradePad(G, r, g, ramp) {
 for (const b of [...B].sort((p, q) => Math.abs(signedArea(q.rings[0])) - Math.abs(signedArea(p.rings[0])))) {
   const r = b.rings[0], L = LIDAR?.[b.id];
   b.g = L ? L.ground - GI.origin_ground : r.reduce((a, [x, z]) => a + heightAt(x, z), 0) / r.length;
-  gradePad(GI, r, b.g, RAMP);
+  if (b.id !== 'r18564360' && b.id !== 'w1357063452') gradePad(GI, r, b.g, RAMP); // not the stadium (its sunken bowl is real ground) or the press box bridge (on legs)
 }
+// FloMo's OSM ring gets one pad at 14.5, but LiDAR has its three north wings on ground ~11.15 (raw DTM 11.1-11.2 along Paloma's north side); landmarks-campus.js floMo() FLO_N.
+{ const c = Math.cos(14.6 * Math.PI / 180), s = Math.sin(14.6 * Math.PI / 180), P = ([u, v]) => [-139 + u * c - v * s, 593 + u * s + v * c];
+  for (const q of [[[-39.2, -12.5], [-80.5, -24.3], [-76.8, -37.4], [-36.6, -25.9]], [[-24.6, -27.5], [10.4, -50.8], [18.1, -39.3], [-16.9, -16]], [[18.5, -31.6], [52.0, -53.8], [59.3, -42.7], [23.2, -18.8]]]) gradePad(GI, q.map(P), 11.15, RAMP);
+  gradePad(GI, [[-5.5, -6], [5.5, -6], [5.5, -2], [-5.5, -2]].map(([u, v]) => [-132.2 + u * 0.9453 + v * 0.326, 554.4 - u * 0.326 + v * 0.9453]), 11.15, RAMP); } // the entrance block's stoop
+cells(GI, 650, -930, 950, -640, (x, z, k) => { GI.F[k] = stadGround(x, z, GI.F[k]); }); // the ground stays under the stadium's laid decks (stadium.js)
 // Stanford Bookstore (landmarks-campus.js bookstore()): the terrace is the building's own level; four steps drop 0.72 m to the
 // paver apron facing White Plaza, so the apron is graded below the pad's ramp. Frame: u east along the south-of-west front, v south.
 const BOOK_XY = (u, v) => [104.9 + u * 0.96682 - v * 0.25545, 263.3 + u * 0.25545 + v * 0.96682];
@@ -158,6 +167,24 @@ const TERMAN_LAWN = [[-52, -30], [34, -30], [38, 26], [-52, 30]].map(p => TERMAN
 const TANNER_RING = Array.from({ length: 36 }, (_, i) => [305.6 + 17 * Math.cos(i * Math.PI / 18), -104.6 + 17 * Math.sin(i * Math.PI / 18)]);
 const inTanner = (x, z) => Math.hypot(x - 305.6, z + 104.6) < 17.6;
 gradePad(GI, TERMAN_DG, 2.02, 2.5);
+// rec agent. AOERC ("Farrillaga", arrillaga-gyms.js; u east along the south front, v south): the sunken pool deck at 5.6 (LiDAR), retaining
+// walls north and south with the ground kept up right behind them, a level paved front at 10.2. ACSR likewise: its south plaza at -5.75.
+const uvRect = (XY, u0, u1, v0, v1) => [XY(u0, v0), XY(u1, v0), XY(u1, v1), XY(u0, v1)];
+const AOERC_XY = (u, v) => [-645.85 + u * 0.96858 - v * 0.24869, 72.3 + u * 0.24869 + v * 0.96858];
+const ACSR_XY = (u, v) => [566 + u * 0.96656 - v * 0.25647, -285.3 + u * 0.25647 + v * 0.96656];
+const AOERC_DECK = uvRect(AOERC_XY, 31, 64, -31.2, 30.6), AOERC_YARD = uvRect(AOERC_XY, 31, 66, -34.5, 34.5);
+const AOERC_PLAZA = [[-36, 31], [33, 31], [33, 36.5], [5, 36.5], [3.2, 58], [-3.2, 58], [-5, 36.5], [-36, 36.5]].map(p => AOERC_XY(...p));
+const AOERC_DIRT = uvRect(AOERC_XY, 22, 70, 33.2, 48); // bare mulch under the oaks south of the pool (Esri)
+const AOERC_LAWNS = [uvRect(AOERC_XY, 64, 84, -26, 19), uvRect(AOERC_XY, -44, 0, 36.5, 60), uvRect(AOERC_XY, 0, 22, 36.5, 56)]; // irrigated: east bank (photos), south front (facility photo)
+const ACSR_PLAZA = uvRect(ACSR_XY, -38, 36, 30, 43.5);
+const GYM_PALMS = [[-18.4, 38], [-6.3, 38.5], [6.1, 38.5], [19, 39]].map(p => AOERC_XY(...p)).concat([[-23, 35.5], [-7, 35], [7, 35], [21, 35.5]].map(p => ACSR_XY(...p)));
+const AOERC_LAMPS = [[-9.5, 37], [12, 37]].map(p => AOERC_XY(...p)); // either side of the walk (facility photo)
+const GYM_TREES = [[-27, 45], [-15, 45.5], [13, 45.5], [25, 45], [-30, 55], [-26, 68], [27, 58], [24, 72]].map(p => ACSR_XY(...p)).concat([[30, 42], [44, 45], [60, 42]].map(p => AOERC_XY(...p))); // slim deciduous trees round the ACSR lawn (photosphere, leafless in March; species and exact spots unknown); young trees in the mulch south of the pool (Esri: a line of crowns there; exact spots by eye)
+gradePad(GI, uvRect(AOERC_XY, -34, 33, 31.15, 36.5), 10.2, 3);
+gradePad(GI, AOERC_DECK, 5.6, 6);
+gradePad(GI, uvRect(AOERC_XY, 31, 68, -34.5, -31.6), 8.4, 0.8);
+gradePad(GI, uvRect(AOERC_XY, 31, 68, 31, 40), 9.66, 3);
+gradePad(GI, ACSR_PLAZA, -5.75, 2);
 gradePad(GI, TANNER_RING.map(([x, z]) => [305.6 + (x - 305.6) * 15 / 17, -104.6 + (z + 104.6) * 15 / 17]), -2.45, 2.2); // falls away under the wall and stairs at the rim
 // Tresidder Union's grounds (landmarks-campus.js tresidder draws what stands on them; plan from Esri imagery and OSM). W is the
 // west courtyard (outdoor dining, The Arbor), E the raised concrete terrace and walk along the east front, both level with the
@@ -168,7 +195,7 @@ const TRES = {
   N: [[-34, 290], [-17, 288], [-14, 292], [-9, 298], [-4, 303], [-6.5, 317], [-10, 335], [-12, 349], [-23, 349], [-23.5, 337], [-27, 336.5], [-27, 329.5], [-25, 329.5], [-25, 312], [-27, 299], [-34, 297]],
   S: [[-38, 383.5], [-19, 384], [-14, 390], [-12, 400], [-19, 405], [-38, 404]],
   DG: [[-41, 351], [-34.5, 351], [-34.5, 382], [-41, 382]],
-  BED: [[[-30, 356], [-23, 349], [-19, 349], [-19, 384], [-34.5, 383.5], [-34.5, 362]], [[-60.5, 388.7], [-38, 388], [-38, 404], [-48, 408], [-60, 408]]],
+  BED: [[[-30, 356], [-30, 384], [-34.5, 383.5], [-34.5, 362]], [[-60.5, 388.7], [-38, 388], [-38, 404], [-48, 408], [-60, 408]]],
   CIRCLE: [-30, 342, 6.3], ARC: [-84, 357, 7],
 };
 { const g = B.find(b => b.id === 'w26252222')?.g; if (g != null) { gradePad(GI, TRES.W, g, 3); gradePad(GI, TRES.E, g, 1.5); } }
@@ -179,6 +206,22 @@ const TRES = {
 // 4 m lattice triangle), so the drawn ground never rises through the slabs, steps and walls laid over it.
 const SEQ_FRAME = (u, v) => [-360 + u * 0.96771 - v * 0.25207, -170 + u * 0.25207 + v * 0.96771];
 const SEQ_EG = v => v <= 104 ? 2.65 : 2.65 + (v - 104) * 0.02535; // the east promenade and Huang's east garden, rising gently south to the bridge
+// Two more sunken courts in the same frame (sunken-courts.js draws them): Shriram's, and Kresge Plaza in front of Green Earth Sciences.
+// Floors from the LiDAR (both 5.4 m below the plaza). pit: u0, u1, v0, v1 of the drop. ring: Kresge's wall and tiers round it.
+const SEQ_PITS = {
+  shriram: { r: [-100, -55.5, 24, 58], flat: 3.4, P: 3.45, FL: -2, pit: [-84.4, -65.5, 29, 47.9], stair: [-70.4, -67.9], VT: 49.6, VM: 41.6, VL: 39.6, VF: 37.5, YM: 3.45 - 4.29 },
+  kresge: { r: [58, 108, 178.5, 212], flat: 4.4, P: v => 4.5 + Math.min(1, Math.max(0, (v - 178.5) / 1.5)) * 0.2 + Math.max(0, v - 204.2) * 0.04, FL: -0.75, pit: [74.8, 92.9, 184, 203.6], ring: [70.9, 95.9, 180.1, 204.1],
+    flights: { u0: 75, u1: 92.8, l0: 83.1, l1: 84.7, v0: 204.1, v1: 207.6, top: 4.77 } }, // two flights down from the plaza along the building's front to a landing at floor level, the stair's upper ends and rails from the photos, the foot and the gap into the pit inferred
+};
+const SHRIRAM_L = (u, v) => { const { P, FL, pit: [a, b, c, d], stair: [s0, s1], VT, VM, VL, VF, YM } = SEQ_PITS.shriram, st = u >= s0 && u <= s1;
+  if (st && v >= VM && v <= VT) return YM + (v - VM) / (VT - VM) * (P - YM);
+  if (st && v >= VL && v < VM) return YM;
+  if (st && v >= VF && v < VL) return FL + (v - VF) / (VL - VF) * (YM - FL);
+  return u >= a && u <= b && v >= c && v <= d ? FL : P; };
+const KRESGE_L = (u, v) => { const { P, FL, pit: [a, b, c, d], ring: [e, f, g, h] } = SEQ_PITS.kresge;
+  const { u0, u1, l0, l1, v0, v1, top } = SEQ_PITS.kresge.flights;
+  if (u >= u0 && u <= u1 && v >= v0 - 0.5 && v <= v1) { if (u >= l0 && u <= l1) return FL; if (v >= v0) return u < l0 ? FL + (l0 - u) / (l0 - u0) * (top - FL) : FL + (u - l1) / (u1 - l1) * (top - FL); }
+  return u >= a && u <= b && v >= c && v <= d ? FL : u >= e && u <= f && v >= g && v <= h ? P(v) - 0.65 : P(v); };
 const SEQ_SUNK = [
   { r: [15, 97, 57, 126], L: (u, v) => { // Huang court
     const FL = -2, TE = 2.65, RS = (TE - FL) / 30, SG = 28 / 6, LAND = SG - 5 * 0.33;
@@ -200,8 +243,10 @@ const SEQ_SUNK = [
     if (u >= 72 && v < 167) return -0.9;
     return 4.5;
   } },
+  { r: SEQ_PITS.shriram.r, flat: SEQ_PITS.shriram.flat, L: SHRIRAM_L },
+  { r: SEQ_PITS.kresge.r, flat: SEQ_PITS.kresge.flat, L: KRESGE_L },
 ];
-for (const { r: [u0, u1, v0, v1], L } of SEQ_SUNK) {
+for (const { r: [u0, u1, v0, v1], L, flat } of SEQ_SUNK) {
   const cs = [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p)), [x0, z0, x1, z1] = bbox(cs), R = 5.7, out = [];
   cells(GI, x0, z0, x1, z1, (x, z, k) => {
     const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771;
@@ -211,11 +256,17 @@ for (const { r: [u0, u1, v0, v1], L } of SEQ_SUNK) {
       const p = u + a, q = v + b; if (a * a + b * b > R * R || p < u0 || p > u1 || q < v0 || q > v1) continue;
       m = Math.min(m, L(p, q));
     }
-    out.push([k, m - 0.3]); // well under the paving's bed, or they z-fight from afar
+    out.push([k, m - (flat != null && m >= flat ? 0.16 : 0.3)]); // well under the paving's bed, or they z-fight from afar; plaza nodes clear of a drop stay level, so the paving's outer edge meets the ground outside
   });
   for (const [k, h] of out) GI.F[k] = h;
 }
-const seqNoLamp = (x, z) => { const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771; return (u >= 15 && u < 78 && v >= 62 && v <= 112) || (u >= 55 && u <= 112 && v >= 138 && v <= 169); };
+const seqNoLamp = (x, z) => { const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771; return (u >= 15 && u < 78 && v >= 62 && v <= 112) || (u >= 55 && u <= 112 && v >= 138 && v <= 169) || seqPit(x, z); };
+const seqPit = (x, z) => { const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771; return (u >= -86 && u <= -64 && v >= 24 && v <= 50) || (u >= 70.5 && u <= 96.3 && v >= 179.7 && v <= 208); }; // Shriram's and Kresge's drops with their rims: no props, no lamps
+const seqPitZone = (x, z) => { const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771; return [SEQ_PITS.shriram.r, SEQ_PITS.kresge.r].some(r => u >= r[0] && u <= r[1] && v >= r[2] && v <= r[3]); }; // their plazas too: no scanned or mapped trees (planted by hand below, from Esri and the photos)
+// Shriram's plaza beyond the laid zone (Bora, Hargreaves: cream pavers out to the round lawn and the palm rows) and its oval garden mound.
+const SHRIRAM_APRON = [[-100, 58], [-60.5, 58], [-60.5, 46], [-44, 46], [-44, 74], [-100, 74]].map(p => SEQ_FRAME(...p));
+const GES_PASS = [[78.2, 212], [87.8, 212], [87.8, 247.4], [78.2, 247.4]].map(p => SEQ_FRAME(...p)); // the walk through Green Earth's gateway (green-earth.js)
+const SHRIRAM_OVAL = Array.from({ length: 28 }, (_, i) => SEQ_FRAME(-52 + 8.3 * Math.cos(i / 28 * Math.PI * 2), 38.2 + 7.8 * Math.sin(i / 28 * Math.PI * 2)));
 const seqZone = (x, z) => { const dx = x + 360, dz = z + 170, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771; return SEQ_SUNK.some(({ r }) => u >= r[0] && u <= r[1] && v >= r[2] && v <= r[3]); };
 // CoDa's sunken south court (landmarks-campus.js coda() draws all of it; LMN's Level 1 and basement plans, Damonte photos,
 // Esri imagery for the walls). Frame: u north, v east, y up from the building's ground. Brick floor FL, one long stair
@@ -275,6 +326,12 @@ if (CODA) { // each node takes the lowest level within one drawn lattice triangl
   });
   for (const [k, h] of out) GI.F[k] = h;
 }
+// Lathrop's sunken walk along the west front (lathrop(); LiDAR: level with the building, 1.3 m below the plaza). The building pad's
+// ramp and the stair's LiDAR bump stood up through it. Frame: u east, v south, origin (254, -200).
+{ const b = B.find(b => b.id === 'w232805685'); if (b) cells(GI, 200, -250, 262, -150, (x, z, k) => {
+  const dx = x - 254, dz = z + 200, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771;
+  if (u > -33.5 && u < -14 && v > -13 && v < 29) GI.F[k] = b.g - 0.3;
+}); }
 // What people and props stand on inside those zones: the laid level, not the lowered ground beneath the stone.
 const groundTop = (x, z) => {
   if (CODA?.zone(x, z)) { const [u, v] = CODA_UV(x, z); return CODA.g + CODA.L(u, v); }
@@ -310,7 +367,7 @@ const SURF = ['#cdc6b8', '#55555a', '#c8a678', '#6a6966', '#c9c2b4']; // concret
 // Road/path borders, after Fortnite's: a dusty shoulder strip under the road, then a soft ramp in the grass mask
 // (grey band) that a shared noise threshold breaks into ragged grass/dirt patches, the same for the painted turf
 // (groundMat) and the blades (maskField), so the grass thins out into the shoulder instead of stopping at a line.
-const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)', EDGE_LINE = 'rgba(110,92,64,0.45)';
+const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)', EDGE_LINE = 'rgba(92,96,58,0.2)'; // walks' edge: a faint damp-soil green (brown here read as a dark smudge along every path on the lawn)
 const TURF_EDGE = /* glsl */`float turfEdge(vec2 p, float m){ // m: mask presence (0..1, soft ramp beside roads)
   float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
   return smoothstep(0.32, 0.68, m + (n - 0.5) * 0.5); }`; // (0.5: a wavy turf line, not grass islands out in the dirt)
@@ -345,13 +402,15 @@ let CULL = null; // the rect being painted, with a margin; null = paint everythi
 const inView = box => !CULL || (box[0] < CULL[2] && box[2] > CULL[0] && box[1] < CULL[3] && box[3] > CULL[1]);
 const boxed = list => list.map(a => { const rings = a.r.map(pts); return { rings, box: bbox(rings[0]) }; });
 const AREAS = Object.fromEntries(Object.entries(data.areas).map(([k, list]) => [k, boxed(list)]));
-for (const r of [TERMAN_LAWN, TANNER_RING]) AREAS.grass.push({ rings: [r], box: bbox(r) });
+const LAG_FRONT = [[-650, 146], [-440, 201], [-447, 232], [-650, 190]]; // Lagunita Court's watered front along Santa Teresa St (R&DE _DSC0446), not the dry grass beyond the road
+for (const r of [TERMAN_LAWN, TANNER_RING, LAG_FRONT, ...AOERC_LAWNS]) AREAS.grass.push({ rings: [r], box: bbox(r) });
 // Lake Lagunita is a seasonal lake: from late spring to the winter rains it is a dry golden basin of
 // grass and cracked clay, which is how most visitors see it. It is drawn dry (no mirror pass needed).
 const LAKE_BED = AREAS.water.filter((a, i) => data.areas.water[i].n === 'Lake Lagunita');
 AREAS.water = AREAS.water.filter(a => !LAKE_BED.includes(a));
 const ROADS = data.roads.map(r => { const p = pts(r.slice(2)); return { w: r[0], cls: r[1], p, box: bbox(p) }; });
 for (const [i, back, fwd, bl, br, pl, pr] of data.lanes ?? []) ROADS[i].lanes = { back, fwd, bl, br, pl, pr }; // car-road cross-sections (tools/roadwidth.py)
+kmcCutRoads(ROADS, bbox); // the Knight Center's walks are painted from its plan (knight-center.js)
 const fillAreas = (c, list, col) => { c.fillStyle = col; for (const a of list) if (inView(a.box)) { trace(c, a.rings); c.fill('evenodd'); } };
 const strokeRoads = (c, pick, colFn, extra = 0) => { // pick(cls, road); extra: metres, or a function of the road
   for (const r of ROADS) {
@@ -390,6 +449,8 @@ const INDOOR = (() => {
 const GSE_XY = (u, v) => [u * 0.96771 - v * 0.25207, u * 0.25207 + v * 0.96771];
 const GSE_COURT = [[157, 105], [157, 127], [150, 127], [150, 143], [165.6, 143], [165.6, 172.5], [216.5, 172.5], [216.5, 131], [221, 131], [221, 105], [204.8, 105], [204.8, 89.9], [181, 89.9], [181, 105]].map(p => GSE_XY(...p));
 const inGse = (x, z) => inRing(GSE_COURT, x, z);
+// Lathrop's decks (lathrop()): LiDAR trees here would stand up through the slab. The ginkgos in the open sunken walk stay.
+const inLathropDeck = (x, z) => { const dx = x - 254, dz = z + 200, u = dx * 0.96771 + dz * 0.25207, v = -dx * 0.25207 + dz * 0.96771; return (u > -27.2 && u < -14 && v > -8 && v < 27) || (u > 10 && u < 31.5 && v > -8 && v < 24) || (u > 24 && u < 29.5 && v > -51 && v <= -8) || (u > -36.5 && u < -30.5 && v > -5 && v < 21); };
 const GSE_BEDS = [[205.5, 218.5, 106.5, 115.5], [205.5, 218.5, 124.5, 127.8], [170.5, 180, 106.5, 115.5], [170.5, 180, 124.5, 127.8], [161.5, 168, 107, 115.5], [161.5, 168, 124.5, 130.5],
   [183, 187.8, 106, 112.5], [189.5, 195.5, 106, 112.5], [197.2, 202, 106, 112.5], [183, 188, 116, 128.5], [197, 202, 116, 128.5]];
 // png agent. Papua New Guinea Sculpture Garden (OSM way 26249820; pngGarden() in landmarks-campus.js) and the grove it shares
@@ -402,8 +463,9 @@ const PNG_PLAZA = [[-312, 283], [-303, 277], [-292, 277], [-285, 283], [-284, 29
 const PNG_PATHS = [[[-272, 250], [-279, 262], [-287, 272], [-292, 279]], [[-302, 304], [-303, 315], [-297, 328], [-295, 345]], [[-311, 299], [-322, 303], [-340, 297]], [[-303, 315], [-315, 320], [-327, 327]]];
 // Windhover's building, deck, walls and pool: no scanned crown belongs inside (its frame, see WINDHOVER_XY).
 const WH_CLEAR = [[-34, -8.8], [33, -8.8], [33, 7.2], [-34, 7.2]].map(([u, v]) => [-369.25 + u * 0.23 + v * 0.9732, 266 - u * 0.9732 + v * 0.23]);
-const OSM_TREES = (FURN?.trees ?? []).map(([x, z, kind]) => [x / 10, z / 10, kind]).filter(([x, z]) => !INDOOR(x, z) && !inGse(x, z) && !CODA?.zone(x, z) &&!inTanner(x, z) && !inRing(TERMAN_DG, x, z) && !inRing(WH_CLEAR, x, z));
-const SCAN_TREES = (LIDAR_TREES ?? []).filter(([x, z]) => !INDOOR(x, z) && !inGse(x, z) && !CODA?.zone(x, z) &&!inTanner(x, z) && !inRing(TERMAN_DG, x, z) && !inRing(WH_CLEAR, x, z));
+const OSM_TREES = (FURN?.trees ?? []).map(([x, z, kind]) => [x / 10, z / 10, kind]).filter(([x, z]) => !inRing(AOERC_YARD, x, z) && !inLathropDeck(x, z) && !INDOOR(x, z) && !inGse(x, z) && !CODA?.zone(x, z) && !seqPitZone(x, z) &&!inTanner(x, z) && !inRing(TERMAN_DG, x, z) && !inRing(WH_CLEAR, x, z));
+// (651.5, 174.5): trunk 0.8 m from Branner's dining wing and 2.6 m from its stem, with a 9.4 m crown through both walls. Esri has this canopy spreading away from the wall, and the scan's neighbour at 637.5, 171.5 stands for it. Spot fix: a general crown-in-building rule would take 938-1,922 of 26,053 trees.
+const SCAN_TREES = (LIDAR_TREES ?? []).filter(([x, z]) => !(Math.abs(x - 651.5) < 1 && Math.abs(z - 174.5) < 1) && !inRing(AOERC_YARD, x, z) && !INDOOR(x, z) && !inLathropDeck(x, z) &&!stadInside(x, z) &&!inGse(x, z) && !CODA?.zone(x, z) && !seqPitZone(x, z) &&!inTanner(x, z) && !inRing(TERMAN_DG, x, z) && !inRing(WH_CLEAR, x, z));
 const PINNED = new Map(), OSM_ONLY = [];
 {
   const g = new Map(), K = (x, z) => Math.floor(x / 5) * 100003 + Math.floor(z / 5);
@@ -425,7 +487,7 @@ const AFDC_PALMS = [[-29.3, -4.2], [-29.7, 3.6], [-26.5, 10], [-27.1, 17.1]].map
 const TREES = (() => {
   const all = SCAN_TREES, K = (i, j) => i * 100003 + j, put = (g, x, z, v) => { const k = K(Math.floor(x / 10), Math.floor(z / 10)); g.has(k) ? g.get(k).push(v) : g.set(k, [v]); };
   const around = (g, x, z, r, fn) => { const n = Math.ceil(r / 10), ci = Math.floor(x / 10), cj = Math.floor(z / 10); for (let i = ci - n; i <= ci + n; i++) for (let j = cj - n; j <= cj + n; j++) for (const v of g.get(K(i, j)) ?? []) if (fn(v)) return true; return false; };
-  const palms = new Map(); for (const [x, z] of [...pts(data.palms), ...PLANTERS, ...AFDC_PALMS]) put(palms, x, z, [x, z]);
+  const palms = new Map(); for (const [x, z] of [...pts(data.palms), ...PLANTERS, ...AFDC_PALMS, ...KMC_PALMS, ...GYM_PALMS]) put(palms, x, z, [x, z]);
   const every = new Map(); for (const t of all) put(every, t[0], t[1], t);
   const lattice = (i, j) => { let h = Math.imul(i, 374761393) + Math.imul(j, 668265263) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }, sm = t => t * t * (3 - 2 * t);
   const noise = (x, z) => { const u = x / 48, v = z / 48, i = Math.floor(u), j = Math.floor(v), fx = sm(u - i), fz = sm(v - j);
@@ -443,7 +505,8 @@ const TREES = (() => {
   return out;
 })();
 const LITTER_DISCS = TREES.filter(t => t[3] > 2.5).map(([x, z, , cr]) => [x, z, cr * 0.72]);
-const litter = () => LITTER_DISCS;
+let DRY_LITTER = LITTER_DISCS; // narrowed by groundPaint: trees on watered lawn stand in the grass (their shadow is the tint), only trees on dry ground get litter
+const litter = () => DRY_LITTER;
 const apron = b => Math.hypot(b.rings[0][0][0] - CORE[0], b.rings[0][0][1] - CORE[1]) < 520 ? 70 : 24; // lawn band width (m)
 const nearCore = b => Math.hypot(b.rings[0][0][0] - CORE[0], b.rings[0][0][1] - CORE[1]) < CORE_R[1];
 
@@ -489,8 +552,12 @@ const rackRowClear = (x, z, tx, tz, nx, nz) => {
   return true;
 };
 const RACK_PADS = [];
+// Braun: Commons StanfordBraunMusicCenter.jpg, from the south plaza facing the portal, has the bike row to the right of the passage on
+// paving, and OSM maps its hoops along the walk leaving that corner (84-90, 417-421). Esri shows paving there and no rack on the north side,
+// so the wall-midpoint pad is off. The concrete apron joins the passage to the rack; its exact outline is inferred.
+const BRAUN_APRON = [[70, 416], [70.1, 414.5], [81.5, 412.9], [84.3, 413.1], [93.7, 420.7], [92.2, 424.2], [78, 416.2], [71, 418]];
 for (const b of B) {
-  if (b.k !== 0 || !nearCore(b) || b.id === 'w333374283' || b.id === 'w232805686') continue; // Arrillaga's and the Bookstore's racks are placed from photos, below
+  if (b.k !== 0 || !nearCore(b) || b.id === 'w333374283' || b.id === 'w232805686' || b.id === 'r12460152') continue; // Arrillaga's, the Bookstore's and Braun's racks are placed from photos, below
   const ring = ccw(b.rings[0]), area = Math.abs(signedArea(ring)); if (area < 600) continue;
   const rows = Math.min(4, Math.max(1, Math.round(area / 1500)));
   const edges = ring.map((p, i) => [i, Math.hypot(ring[(i + 1) % ring.length][0] - p[0], ring[(i + 1) % ring.length][1] - p[1])]).filter(e => e[1] >= 14).sort((a, b) => b[1] - a[1]).slice(0, 4);
@@ -509,6 +576,7 @@ for (const b of B) {
 }
 for (const [u, v] of [[-37, 18], [-34, 20], [-31, 18.5], [-31, -15.5]]) { const [x, z] = AFDC_XY(u, v); RACK_PADS.push({ x, z, tx: -0.25207, tz: 0.96771, nx: 0.96771, nz: 0.25207 }); } // rows run north-south
 for (const v of [41.6, 44.2]) { const [x, z] = BOOK_XY(-7, v); RACK_PADS.push({ x, z, tx: 0.96682, tz: 0.25545, nx: 0.25545, nz: -0.96682 }); } // Bookstore: past the south hedge, not at the foot of the steps (Commons May 2022 panorama; exact rows inferred)
+RACK_PADS.push({ x: 87.6, z: 418.6, tx: 0.778, tz: 0.628, nx: 0.628, nz: -0.778 }); // Braun: the mapped hoop line, 1 m further off the walk so parked bikes stay off it
 // Hewlett/Packard: traced from Esri imagery (13.33 px/m, HPX) and Street View (Apr 2011 pano in the plaza, 2017 photosphere at
 // the user's spot). Grey concrete pavers between the two buildings, through a bollard gap in the planter wall; bare dirt under
 // the oak grove north of Hewlett, with the bike racks on concrete pads. The lawn west of the gap is real and stays.
@@ -522,6 +590,11 @@ const HP_DIRT = [[370, 400], [470, 372], [610, 405], [740, 345], [835, 400], [10
     if (!TREE_GRID.near(x, z, 2) && !RACK_PADS.some(p => Math.hypot(p.x - x, p.z - z) < 7)) RACK_PADS.push({ x, z, tx, tz, nx, nz });
   }
 }
+for (let i = RACK_PADS.length - 1; i >= 0; i--) { // no racks in the Traitel court or on its entry walk (Rawn photos); frame as in TRAITEL_R
+  const dx = RACK_PADS[i].x - 170, dz = RACK_PADS[i].z + 6.4, u = dx * 0.96638 + dz * 0.25713, v = -dx * 0.25713 + dz * 0.96638;
+  if (u > -12 && u < 78 && v > -58 && v < -28) RACK_PADS.splice(i, 1);
+}
+for (let i = RACK_PADS.length - 1; i >= 0; i--) if (kmcZone(RACK_PADS[i].x, RACK_PADS[i].z)) RACK_PADS.splice(i, 1); // none in the Knight Center's courts (photos)
 const PAD_RINGS = RACK_PADS.map(({ x, z, tx, tz, nx, nz }) => [[-6, -1.5], [6, -1.5], [6, 1.5], [-6, 1.5]].map(([u, v]) => [x + tx * u + nx * v, z + tz * u + nz * v]));
 const padRings = () => PAD_RINGS;
 const BLD = B.map(b => ({ b, box: bbox(b.rings[0]) }));
@@ -540,6 +613,10 @@ const COURT_A = 14.5 * Math.PI / 180, COURT_C = [499.2, 323.7];
 const courtXY = (u, v) => [COURT_C[0] + u * Math.cos(COURT_A) - v * Math.sin(COURT_A), COURT_C[1] + u * Math.sin(COURT_A) + v * Math.cos(COURT_A)];
 const COURT_PAD = [[-16.5, -15.5], [23, -15.5], [23, 15.5], [-16.5, 15.5]].map(p => courtXY(...p));
 const WILBUR_PLAZA = [[536.7, 345.7], [571.3, 315.4], [601.7, 329.6], [600.7, 350.5], [593.1, 352.4], [588.4, 377.0], [569.4, 377.0], [551.4, 373.2], [543.8, 375.1], [536.7, 361.8]];
+// The other three entry courts between Wilbur's house pairs, and FloMo's dining court (the hole in its OSM ring; pavers, R&DE photo).
+const WILBUR_COURTS = [[636.5, 327, 17, 11], [693, 396, 12, 16], [610, 429, 17, 11], [616.6, 398.4, 33, 6]].map(([x, z, a, b]) => { const c = Math.cos(14.6 * Math.PI / 180), s = Math.sin(14.6 * Math.PI / 180); return [[-a, -b], [a, -b], [a, b], [-a, b]].map(([u, v]) => [x + u * c - v * s, z + u * s + v * c]); });
+const FLOMO_ENTRY = [[-3.6, -22], [3.6, -22], [3.6, -2.2], [-3.6, -2.2]].map(([u, v]) => [-132.2 + u * 0.9453 + v * 0.326, 554.4 - u * 0.326 + v * 0.9453]); // paver walk to the entrance block (ResEd 2019)
+const FLOMO_COURT = [[-152.2, 571.3], [-151.1, 573.9], [-146.8, 572.1], [-147.0, 571.2], [-126.0, 563.9], [-121.5, 574.3], [-121.9, 581.1], [-123.6, 581.1], [-124.8, 599.1], [-155.9, 595.5], [-153.9, 571.7]];
 // Concrete landings at the Stern pergola entries (midpoint x, z, outward normal, along-edge shift; landmarks-campus.js stern() SHIFT).
 const STERN_ENTRIES = [[447.5, 264.8, 0.26, -0.97, 1.8], [435.5, 317.6, -0.24, 0.97, 0], [389.1, 249.8, 0.26, -0.97, 7], [377.9, 261.5, -0.26, 0.97, 5], [449, 282.3, -0.26, 0.97, -2], [460.3, 305.8, 0.96, 0.26, 7], [356.1, 278, -0.96, -0.26, 0], [409, 369.6, 0.96, 0.26, 0]]
   .map(([x, z, ox, oz, su]) => { const c = [x - oz * su, z + ox * su]; return [[-2.6, -0.2], [2.6, -0.2], [2.6, 5.4], [-2.6, 5.4]].map(([t, d]) => [c[0] - oz * t + ox * d, c[1] + ox * t + oz * d]); });
@@ -555,7 +632,7 @@ const RODIN_TERRACE_C = [-53.6, -555.6], RODIN_TERRACE = Array.from({ length: 28
 const RODIN_APRON = [[-63.4, -559.6], [-46.8, -563.9], [-45.8, -560.1], [-62.4, -555.8]];
 const SEQ_SLAB = [[-69, -666], [-58, -664], [-53.8, -663.5], [-49.2, -656.4], [-46, -656], [-50.7, -640.2], [-60, -639.2], [-73, -648]];
 const CANTOR_FORECOURT = [[13, -14], [33, -14], [33, 14], [13, 14]].map(p => CANTOR_XY(...p));
-const CANTOR_ART = (x, z) => x > -115 && x < -8 && z > -670 && z < -500; // Rodin garden, OY/YO and Sequence are modelled in landmarks-campus.js
+const CANTOR_ART = (x, z) => (x > -115 && x < -8 && z > -670 && z < -500) || Math.hypot(x - 399.2, z - 227.2) < 3; // Rodin garden, OY/YO and Sequence are modelled in landmarks-campus.js; the Sieve of Eratosthenes in santa-teresa.js
 const RODIN_STONE_BENCH = (x, z) => Math.hypot(x - RODIN_TERRACE_C[0], z - RODIN_TERRACE_C[1]) < 7; // its benches are the stone ovals in rodin()
 // Arrillaga Dining: the concrete and paver plaza from Arguello Way's east edge to the west front, the south patio with
 // the walk down to the sidewalk (aerial, Street View, SW corner photo), the service yard east (aerial only).
@@ -569,6 +646,10 @@ const WINDHOVER_PADS = [[[-34, 7.2], [42, 7.2], [42, 32], [-34, 32]], [[-34, -12
 // Roble's front walk and plaza (s along the facade, d out from the door; roble()).
 const ROBLE_XY = (s, d) => [-371.85 + 0.873 * s + 0.489 * d, 346.5 + 0.489 * s - 0.873 * d];
 const ROBLE_PADS = [[[-1.8, 0], [1.8, 0], [1.8, 18], [-1.8, 18]], [[-10, 17.4], [10, 17.4], [10, 27], [-10, 27]]].map(r => r.map(p => ROBLE_XY(...p)));
+// Lathrop's west plaza and east walks (lathrop()); Littlefield's aprons and the Lasuen Mall passage (littlefield()). Both frames 14.6 deg.
+const FRAME_XY = (cx, cz) => ([u, v]) => [cx + u * 0.96771 - v * 0.25207, cz + u * 0.25207 + v * 0.96771];
+const LATHROP_PADS = [[-49, -31, -14, 31], [-31, -14, -14, 32], [10, 41, -12, 26]].map(([a, c, d, e]) => [[a, d], [c, d], [c, e], [a, e]].map(FRAME_XY(254, -200)));
+const LITTLE_PADS = [[-6.5, 6.5, -23, -15.3], [-3.3, 3.3, -15.3, -2.2], [-3, 3, -2.2, 3], [21.9, 25.9, 26.4, 61.6]].map(([a, c, d, e]) => [[a, d], [c, d], [c, e], [a, e]].map(FRAME_XY(235, -324)));
 // Bookstore: grey-taupe interlocking pavers from Lasuen Mall's edge to the steps and round the front (Commons May 2022, Sept 2023 photos); the concrete link walk to the post office.
 const BOOK_APRON = [[-13.2, -12], [4.4, -12], [4.4, 41.5], [24, 41.5], [24, 52], [-13.2, 52]].map(p => BOOK_XY(...p));
 const BOOK_LINK = [[24, 39], [36, 39], [36, 58], [24, 58]].map(p => BOOK_XY(...p));
@@ -584,7 +665,35 @@ function paintPngGarden(c, fine) { // before the roads, so the bike path and Lom
     for (let i = 0; i < 2600; i++) { const x = -356 + r() * 90, z = 228 + r() * 120, pl = inRing(PNG_PLAZA, x, z); if (pl && r() < 0.8) continue; c.fillStyle = cols[Math.floor(r() * 5)]; c.beginPath(); c.ellipse(x, z, 0.1 + r() * 0.28, 0.06 + r() * 0.16, r() * 3, 0, 6.3); c.fill(); } }
   c.restore();
 }
-const PAVED = [PNG_GARDEN, HP_PLAZA, HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts), ...PAD_RINGS, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r) }));
+// Traitel Building (traitel in landmarks-campus.js): entry walk, its mulch beds, the court. Frame origin at the building's SW corner.
+const TRAITEL_C = Math.cos(14.9 * Math.PI / 180), TRAITEL_S = Math.sin(14.9 * Math.PI / 180);
+const TRAITEL_R = (u0, u1, v0, v1) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(([u, v]) => [170 + u * TRAITEL_C - v * TRAITEL_S, -6.4 + u * TRAITEL_S + v * TRAITEL_C]);
+const TRAITEL_WALK = TRAITEL_R(-10, 25, -35, -30.2), TRAITEL_COURT = TRAITEL_R(38.8, 76, -56, -28.6), TRAITEL_BEDS = [TRAITEL_R(0, 25, -30.2, -28.6), TRAITEL_R(-7, 20.4, -38.5, -35)];
+function paintTraitel(c, fine) { // pale concrete in large slabs, a mulch bed on each side of the walk with a white gravel edge
+  if (!inView(bbox(TRAITEL_COURT)) && !inView(bbox(TRAITEL_WALK))) return;
+  c.fillStyle = '#6a4b35'; for (const r of TRAITEL_BEDS) { trace(c, [r]); c.fill(); }
+  c.fillStyle = '#d8d2c4'; trace(c, [TRAITEL_WALK]); c.fill(); trace(c, [TRAITEL_COURT]); c.fill();
+  c.save(); c.transform(TRAITEL_C, TRAITEL_S, -TRAITEL_S, TRAITEL_C, 170, -6.4);
+  c.fillStyle = '#e6e2d8'; c.fillRect(-7, -35.45, 27.4, 0.45);
+  if (fine) { c.strokeStyle = 'rgba(120,112,98,0.32)'; c.lineWidth = 0.05; c.beginPath();
+    for (let u = -10; u <= 25; u += 1.8) { c.moveTo(u, -35); c.lineTo(u, -30.2); } for (let v = -35; v <= -30.2; v += 1.2) { c.moveTo(-10, v); c.lineTo(25, v); }
+    for (let u = 38.8; u <= 76; u += 2.4) { c.moveTo(u, -56); c.lineTo(u, -28.6); } for (let v = -56; v <= -28.6; v += 1.2) { c.moveTo(38.8, v); c.lineTo(76, v); }
+    c.stroke(); }
+  c.restore();
+}
+const DINK_PLAZA = [[-30, 332], [-20, 314], [-5, 318], [12, 318], [14, 331], [17.5, 340], [14, 352], [3, 353], [3, 388], [-30, 388]];
+const DINK_BED = [[14, 331], [12, 318], [30, 322], [32, 349], [14, 352], [17.5, 340]]; // the mulched planting east of the stage (Street View 2011; outline from the aerial, approximate) // asphalt in front of Dinkelspiel's steps and round its outdoor stage, north to the lawn (Street View 2011, Esri aerial)
+const DINK_BLOCK = (x, z) => x > -6 && x < 14 && z > 322 && z < 333; // OSM's "benches" here are the plaza's poster blocks (Street View 2011, Esri): dinkStage() in santa-teresa.js
+function paintDinkPlaza(c) { // dark asphalt with brick strips: fanning off the stage and into Dinkelspiel's steps (photos show the pattern, the strip positions are approximate)
+  if (!inView(bbox(DINK_PLAZA))) return;
+  c.fillStyle = '#6b5a45'; trace(c, [DINK_BED]); c.fill();
+  c.save(); trace(c, [DINK_PLAZA]); c.clip(); c.fillStyle = '#6d6c69'; trace(c, [DINK_PLAZA]); c.fill();
+  c.strokeStyle = '#7f6355'; c.lineWidth = 1.7; c.lineCap = 'butt'; c.beginPath(); // the mortar under the pavers in santa-teresa.js dinkelspiel(): keep the lines the same
+  for (const a of [-168, -140, -112, -84]) { const t = a * Math.PI / 180; c.moveTo(6.6 + Math.cos(t) * 11, 340.9 + Math.sin(t) * 11); c.lineTo(6.6 + Math.cos(t) * 32, 340.9 + Math.sin(t) * 32); }
+  for (const d of [-30, -15, 0, 15, 30]) { c.moveTo(-3.2, 370.5 + d * 0.33); c.lineTo(-34, 370.5 + d); } // five, fanning from the foot of the steps (Street View 2011; the Stanford Jazz Workshop photo has them reach the bottom step)
+  c.stroke(); c.restore();
+}
+const PAVED = [DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r) }));
 function paintBookstoreApron(c, fine) { // after the roads: interlocking pavers in a staggered bond, darker patches of wear, mulch beds and tree pits
   if (!inView(bbox(BOOK_APRON)) && !inView(bbox(BOOK_LINK))) return;
   c.fillStyle = '#c9c2b4'; trace(c, [BOOK_LINK]); c.fill();
@@ -603,7 +712,7 @@ function paintBookstoreApron(c, fine) { // after the roads: interlocking pavers 
 function paintTresidder(c, fine) { // after the roads: the map's walks don't show through. Warm exposed-aggregate concrete with saw-cut joints, DG and mulch.
   if (!inView([-120, 286, -2, 410])) return;
   const CONC = '#aeb2b4', MULCH = '#77624a', DG = '#cdb085', fill = (r, col) => { c.fillStyle = col; trace(c, [r]); c.fill(); };
-  for (const r of TRES.BED) fill(r, MULCH);
+  TRES.BED.forEach((r, i) => fill(r, i ? MULCH : '#6d6c69')); // the first runs Dinkelspiel's asphalt on from the plaza's west edge to Tresidder's hedge and DG (it was a mulch band over the plaza's west end)
   for (const r of [TRES.W, TRES.E, TRES.N, TRES.S]) {
     fill(r, CONC);
     if (!fine) continue;
@@ -614,8 +723,7 @@ function paintTresidder(c, fine) { // after the roads: the map's walks don't sho
   fill(TRES.DG, DG);
   const [cx, cz, cr] = TRES.CIRCLE, [ax, az, ar] = TRES.ARC;
   discs(c, [[cx, cz, cr]], DG); discs(c, [[ax, az, ar]], '#9c8565');
-  const pits = TREES.filter(t => [TRES.E, TRES.N, TRES.S, TRES.W].some(r => inRing(r, t[0], t[1]))).map(t => [t[0], t[1], 1.25]);
-  discs(c, pits.map(([x, z, r]) => [x, z, r + 0.14]), '#a79e8c'); discs(c, pits, MULCH);
+  // no tree pits painted: a dark disc on the paving read as a hole whenever the near-camera fade hid its trunk
 }
 const RODIN_GRAVEL = '#cfcbc0'; // decomposed granite: groundMat keys its gravel grain on exactly this paint colour
 function paintCantorGround(c, fine) {
@@ -634,6 +742,13 @@ function paintCantorGround(c, fine) {
   if (inView(bbox(SEQ_SLAB))) { c.fillStyle = '#c9c8c4'; trace(c, [SEQ_SLAB]); c.fill(); joints(SEQ_SLAB, -242, -200, -634, -600, 4.2); }
   if (inView(bbox(TERMAN_DG))) { c.fillStyle = '#dcc196'; trace(c, [TERMAN_DG]); c.fill(); } // warm decomposed granite (photos)
   if (inView(bbox(CANTOR_FORECOURT))) { c.fillStyle = '#d6d0c6'; trace(c, [CANTOR_FORECOURT]); c.fill(); joints(CANTOR_FORECOURT, -186, -158, -608, -570, 3.6); }
+}
+function paintArrillagaGyms(c, fine) { // AOERC: concrete pool deck, stamped tan pavers on the front (facility photo), bare mulch south of the pool. ACSR: pink concrete with a brick edge (photosphere).
+  const joints = (x0, x1, y0, y1, sp, col, w) => { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); for (let u = x0; u <= x1; u += sp) { c.moveTo(u, y0); c.lineTo(u, y1); } for (let v = y0; v <= y1; v += sp) { c.moveTo(x0, v); c.lineTo(x1, v); } c.stroke(); };
+  if (inView(bbox(AOERC_DIRT))) { c.save(); trace(c, [AOERC_DIRT]); c.clip(); c.fillStyle = '#95836a'; trace(c, [AOERC_DIRT]); c.fill(); c.transform(0.96858, 0.24869, -0.24869, 0.96858, -645.85, 72.3); for (let k = 0; k < 60; k++) { c.fillStyle = k % 2 ? 'rgba(92,76,52,0.16)' : 'rgba(176,160,128,0.14)'; c.beginPath(); c.ellipse(22 + hashOf(k + 0.21) * 48, 33 + hashOf(k + 0.63) * 15, 1 + hashOf(k + 0.87) * 3.5, 0.6 + hashOf(k + 0.37) * 1.8, hashOf(k) * 3, 0, 7); c.fill(); } c.restore(); }
+  if (inView(bbox(AOERC_DECK))) { c.save(); trace(c, [AOERC_DECK]); c.clip(); c.fillStyle = '#d4c9b6'; trace(c, [AOERC_DECK]); c.fill(); c.transform(0.96858, 0.24869, -0.24869, 0.96858, -645.85, 72.3); if (fine) joints(31, 64, -32, 31, 3, 'rgba(110,100,84,0.3)', 0.05); c.restore(); }
+  if (inView(bbox(AOERC_PLAZA))) { c.save(); trace(c, [AOERC_PLAZA]); c.clip(); c.fillStyle = '#c0aa8e'; trace(c, [AOERC_PLAZA]); c.fill(); c.transform(0.96858, 0.24869, -0.24869, 0.96858, -645.85, 72.3); if (fine) joints(-36, 33, 31, 58, 0.9, 'rgba(92,74,56,0.3)', 0.05); c.restore(); }
+  if (inView(bbox(ACSR_PLAZA))) { c.save(); trace(c, [ACSR_PLAZA]); c.clip(); c.fillStyle = '#ddc6ae'; trace(c, [ACSR_PLAZA]); c.fill(); c.transform(0.96656, 0.25647, -0.25647, 0.96656, 566, -285.3); c.fillStyle = '#9b6f58'; c.fillRect(-38, 42.7, 74, 0.8); if (fine) joints(-38, 36, 30, 42.6, 2.4, 'rgba(120,96,78,0.28)', 0.05); c.restore(); }
 }
 function paintAfdcPlaza(c, fine) { // Arrillaga Dining: pale concrete slabs on the walks, taupe unit pavers under the bike racks, mulch beds
   if (!inView(bbox(AFDC_PLAZA)) && !inView(bbox(AFDC_PATIO))) return;
@@ -668,6 +783,27 @@ function paintGseCourt(c, fine) { // pale broom-finished concrete with saw-cut j
   for (const [u0, u1, v0, v1] of GSE_BEDS) { c.fillStyle = '#b9b2a3'; c.fillRect(u0 - 0.14, v0 - 0.14, u1 - u0 + 0.28, v1 - v0 + 0.28); c.fillStyle = '#65503a'; c.fillRect(u0, v0, u1 - u0, v1 - v0); }
   c.restore();
 }
+// FloMo paving. The sun tint warms the ground a lot, so these paints are greyer than the photos. Joints on fine tiles only.
+function paintFloMoPaving(c, fine) {
+  if (inView(bbox(FLOMO_ENTRY))) { // ResEd Paloma 2019: grey-rose interlocking pavers between pale concrete bands
+    c.save(); trace(c, [FLOMO_ENTRY]); c.clip(); c.fillStyle = '#9c9490'; trace(c, [FLOMO_ENTRY]); c.fill();
+    c.transform(0.9453, -0.326, 0.326, 0.9453, -132.2, 554.4); // draw in the entrance block's (u, v)
+    for (let k = 0; k < 24; k++) { const u = -3 + hashOf(k + 0.21) * 6, v = -22 + hashOf(k + 0.63) * 20, r = 0.6 + hashOf(k + 0.87) * 1.3; c.fillStyle = k % 2 ? 'rgba(84,72,70,0.08)' : 'rgba(186,176,168,0.09)'; c.beginPath(); c.ellipse(u, v, r * 1.5, r, 0, 0, 7); c.fill(); }
+    if (fine) { const W = 0.52, H = 0.3; c.strokeStyle = 'rgba(60,50,48,0.3)'; c.lineWidth = 0.04; c.beginPath();
+      for (let j = 0, v = -22; v < -2; j++, v += H) { c.moveTo(-3.6, v); c.lineTo(3.6, v); for (let u = -3.6 + (j % 2) * W / 2; u < 3.6; u += W) { c.moveTo(u, v); c.lineTo(u, v + H); } }
+      c.stroke(); }
+    c.fillStyle = '#b5b0a6'; c.fillRect(-3.6, -22, 0.55, 20); c.fillRect(3.05, -22, 0.55, 20); c.restore();
+  }
+  if (inView(bbox(FLOMO_COURT))) { // R&DE court photo: random flagstones, 0.5-1.3 m, mixed grey, taupe and buff
+    c.save(); trace(c, [FLOMO_COURT]); c.clip(); c.fillStyle = '#a09a92'; trace(c, [FLOMO_COURT]); c.fill();
+    c.translate(-139, 582); c.rotate(14.6 * Math.PI / 180);
+    if (fine) { const tones = ['#a09a92', '#97938e', '#a9a194', '#8f8c88', '#aea699', '#9d968b']; let id = 0; c.strokeStyle = 'rgba(58,52,46,0.55)'; c.lineWidth = 0.07;
+      for (let v = -34; v < 34;) { const H = [0.5, 0.75, 1][Math.floor(hashOf(++id + 0.11) * 3)];
+        for (let u = -34 + hashOf(id + 0.31); u < 34;) { const W = 0.5 + hashOf(++id + 0.47) * 0.8; c.fillStyle = tones[Math.floor(hashOf(id + 0.73) * tones.length)]; c.fillRect(u, v, W, H); c.strokeRect(u, v, W, H); u += W; }
+        v += H; } }
+    c.restore();
+  }
+}
 function paintSternCourts(c) {
   if (inView(bbox(WILBUR_PLAZA))) { // Wilbur court: square paving joints, mulched tree pits
     c.save(); trace(c, [WILBUR_PLAZA]); c.clip(); c.strokeStyle = 'rgba(140,132,118,0.3)'; c.lineWidth = 0.06;
@@ -676,6 +812,14 @@ function paintSternCourts(c) {
     c.stroke(); c.restore();
     const pits = TREES.filter(t => inRing(WILBUR_PLAZA, t[0], t[1])).map(t => [t[0], t[1], 1.3]);
     discs(c, pits.map(([x, z, r]) => [x, z, r + 0.15]), '#b9b1a1'); discs(c, pits, '#6b5a45');
+  }
+  // Wilbur's entry courts (R&DE house photos, ResEd 2022): pale concrete quartered by brick-red bands; FloMo's court: buff pavers
+  for (const r of [WILBUR_PLAZA, ...WILBUR_COURTS]) if (inView(bbox(r))) {
+    const n = r.length, cx = r.reduce((a, p) => a + p[0], 0) / n, cz = r.reduce((a, p) => a + p[1], 0) / n;
+    c.save(); trace(c, [r]); c.clip(); c.fillStyle = '#bdb9ac'; trace(c, [r]); c.fill();
+    c.translate(cx, cz); c.rotate(14.6 * Math.PI / 180); c.strokeStyle = '#a2573f'; c.lineWidth = 0.42; c.beginPath();
+    for (let k = -48; k <= 48; k += 12) { c.moveTo(k - 30, -30); c.lineTo(k + 30, 30); c.moveTo(k + 30, -30); c.lineTo(k - 30, 30); }
+    c.stroke(); c.restore();
   }
   if (!inView(bbox(COURT_PAD))) return;
   const vb = AREAS.pitch.find(a => a.box[0] < 505 && a.box[2] > 505 && a.box[1] < 289 && a.box[3] > 289);
@@ -881,17 +1025,18 @@ function roadMarkings(c) {
     let x = -half + (L.pl ? 2.2 : 0) + (L.bl ? 1.7 : 0);
     const lw = (half - (L.pr ? 2.2 : 0) - (L.br ? 1.7 : 0) - x) / n;
     if (lw < 2.4) continue; // squeezed by a mapped sidewalk: paint nothing rather than lanes that don't fit
-    if (L.bl) line(offsetLine(p, x), '#efece2', 0.15);
+    if (L.bl) line(offsetLine(p, x), '#c4c1b7', 0.12); // worn paint: at 12.5 cm/px anything brighter or wider blurs into a pale streak down the lane
     for (let k = 1; k < n; k++) {
       x += lw;
-      if (k === L.back) for (const s of [-0.09, 0.09]) line(offsetLine(p, x + s), '#e3b740', 0.11);
+      if (k === L.back) line(offsetLine(p, x), '#d3ad45', 0.24); // the double yellow as one band: two 11 cm lines beat against the 12.5 cm texels into a beaded smear
       else line(offsetLine(p, x), '#efece2', 0.12, [3, 9]);
     }
-    if (L.br) line(offsetLine(p, x + lw), '#efece2', 0.15);
+    if (L.br) line(offsetLine(p, x + lw), '#c4c1b7', 0.12);
   }
   c.setLineDash([]);
 }
 
+const GREEN_FORECOURT = [[272.2, 105.8], [276.4, 89.8], [262.2, 86.1], [259.2, 97.4], [253.8, 96], [251.5, 104.9], [254.5, 105.6], [251.5, 120.6], [246.5, 119.1], [244.8, 125.5], [250.5, 127], [247, 140.4], [251.9, 141.8], [250.7, 145.9], [256.6, 147.5], [257.6, 143.3], [262.6, 144.5], [272.8, 106]]; // OSM's paved area between the Green Library wings
 function paintGroundInto(c, R) {
   CULL = R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + R.s + 40];
   c.fillStyle = FIELD; c.fillRect(R.x0, R.z0, R.s, R.s);
@@ -907,31 +1052,49 @@ function paintGroundInto(c, R) {
   c.strokeStyle = 'rgba(40,30,20,0.16)'; c.lineWidth = 3.2; for (const { b, box } of BLD) if (inView(box)) { trace(c, [b.rings[0]]); c.stroke(); } // contact AO
   c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
   c.fillStyle = SURF[0]; for (const { r, box } of PAVED) if (inView(box)) { trace(c, [r]); c.fill(); }
+  for (const { r, col } of STAD_PAINT) if (inView(bbox(r))) { c.fillStyle = col; trace(c, [r]); c.fill(); }
   paintPngGarden(c, R !== GLOBAL);
+  if (inView(bbox(SHRIRAM_APRON))) { // Shriram's plaza, the same cream running bond sunken-courts.js lays by the court; the oval garden's mulch
+    c.save(); trace(c, [SHRIRAM_APRON]); c.clip(); c.fillStyle = '#ddd4c0'; trace(c, [SHRIRAM_APRON]); c.fill();
+    if (R !== GLOBAL) { c.translate(-360, -170); c.transform(0.96771, 0.25207, -0.25207, 0.96771, 0, 0); c.strokeStyle = 'rgba(150,138,116,0.4)'; c.lineWidth = 0.04; c.beginPath();
+      for (let v = 46, row = 0; v <= 74; v += 0.8, row++) { c.moveTo(-100, v); c.lineTo(-44, v); for (let u = -100 - (row % 2 ? 0.8 : 0); u <= -44; u += 1.6) { c.moveTo(u, v); c.lineTo(u, v + 0.8); } } c.stroke(); }
+    c.restore(); }
+  if (inView(bbox(SHRIRAM_OVAL))) { c.fillStyle = '#6b5a45'; trace(c, [SHRIRAM_OVAL]); c.fill(); }
   if (CODA && inView(bbox(CODA_PADS[0]))) { c.fillStyle = '#77614a'; trace(c, [CODA_PADS[0]]); c.fill(); } // mulch, the colour of coda()'s beds, wherever the old ground shows between their vertices
-  if (inView(bbox(HP_DIRT))) { c.fillStyle = '#7d654a'; trace(c, [HP_DIRT]); c.fill(); c.fillStyle = SURF[0]; for (const r of PAD_RINGS) if (inView(bbox(r))) { trace(c, [r]); c.fill(); } } // bare dirt, then the rack pads back on top; walks are stroked over it below
-  c.strokeStyle = CURB; c.lineWidth = 0.7; c.fillStyle = LOT; for (const { r, box } of LOTS) if (inView(box)) { trace(c, [r]); c.stroke(); c.fill(); }
+  if (inView(bbox(HP_DIRT))) { // dusty taupe soil under the racks and olives (Commons "Stanford Packard Electrical Engineering"), mottled, with a concrete edge; the rack pads back on top; walks are stroked over it below
+    c.save(); trace(c, [HP_DIRT]); c.clip(); c.fillStyle = '#a2937e'; trace(c, [HP_DIRT]); c.fill();
+    const [x0, z0, x1, z1] = bbox(HP_DIRT); for (let k = 0; k < 70; k++) { c.fillStyle = k % 2 ? 'rgba(104,88,66,0.08)' : 'rgba(190,178,154,0.08)'; c.beginPath(); c.ellipse(x0 + hashOf(k + 0.21) * (x1 - x0), z0 + hashOf(k + 0.63) * (z1 - z0), 1 + hashOf(k + 0.87) * 3.5, 0.6 + hashOf(k + 0.37) * 1.8, hashOf(k) * 3, 0, 7); c.fill(); }
+    c.strokeStyle = '#c4bdae'; c.lineWidth = 0.5; trace(c, [HP_DIRT]); c.stroke(); c.restore();
+    c.fillStyle = SURF[0]; for (const r of PAD_RINGS) if (inView(bbox(r))) { trace(c, [r]); c.fill(); } }
   strokeRoads(c, (k, r) => k === 1 && !r.curb, () => SHOULDER, 3.4); // dirt shoulder the grass thins into (uncurbed roads)
   strokeRoads(c, k => k === 1, () => CURB, r => r.curb ? 0.7 : 0.8); // curbed: the concrete under the curb and its back
+  c.strokeStyle = CURB; c.lineWidth = 0.7; c.fillStyle = LOT; for (const { r, box } of LOTS) if (inView(box)) { trace(c, [r]); c.stroke(); c.fill(); } // after the roads' shoulders and curbs, which otherwise paint a brown band and a pale stripe across a car park
   strokeRoads(c, k => k === 2, () => PATH_VERGE, 2.0); // worn verge: gravel paths bleed into the grass
   strokeRoads(c, k => k === 0 || k === 3, () => EDGE_LINE, 0.35); // concrete walks: lawn cut to the edge, a thin soil line
+  if (inView(bbox(GREEN_FORECOURT))) { c.fillStyle = SURF[0]; trace(c, [GREEN_FORECOURT]); c.fill(); } // ...but no lawn to cut on the Green Library forecourt: the mapped walks crossing it would show as two dark streaks
   for (const k of [2, 0, 4, 3]) strokeRoads(c, cls => cls === k, () => SURF[k]);
   strokeRoads(c, (k, r) => r.curb, () => GUTTER); // gutter pans, then the asphalt between them
   strokeRoads(c, k => k === 1, () => SURF[1], r => r.curb ? -2 * GUTTER_W : 0);
   if (R !== GLOBAL) roadMarkings(c);
   paintSternCourts(c);
-  if (inView(bbox(HP_PLAZA))) { // Hewlett/Packard plaza: grey concrete pavers (Street View, 2011), joints on the fine tiles only
-    c.save(); trace(c, [HP_PLAZA]); c.clip(); c.fillStyle = '#b9b3a7'; trace(c, [HP_PLAZA]); c.fill();
+  paintFloMoPaving(c, R !== GLOBAL);
+  if (inView(bbox(HP_PLAZA))) { // Hewlett/Packard plaza: mauve-grey brick pavers (Commons "Stanford University EE Building", "March 2012 18"), joints on the fine tiles only
+    c.save(); trace(c, [HP_PLAZA]); c.clip(); c.fillStyle = '#a8968b'; trace(c, [HP_PLAZA]); c.fill();
     if (R !== GLOBAL) { c.transform(0.96771, 0.25207, -0.25207, 0.96771, 0, 0); const [x0, z0, x1, z1] = bbox(HP_PLAZA), S = Math.hypot(x1 - x0, z1 - z0); c.strokeStyle = 'rgba(92,86,76,0.28)'; c.lineWidth = 0.04; c.beginPath();
       const cu = (x0 + x1) / 2 * 0.96771 + (z0 + z1) / 2 * 0.25207, cv = -(x0 + x1) / 2 * 0.25207 + (z0 + z1) / 2 * 0.96771;
       for (let a = -S; a <= S; a += 1.2) { c.moveTo(cu + a, cv - S); c.lineTo(cu + a, cv + S); c.moveTo(cu - S, cv + a); c.lineTo(cu + S, cv + a); } c.stroke(); }
     c.restore();
   }
+  paintDinkPlaza(c);
   paintTresidder(c, R !== GLOBAL);
+  if (inView(bbox(oval))) paintOvalGarden(c, R !== GLOBAL);
   paintGseCourt(c, R !== GLOBAL);
   paintCantorGround(c, R !== GLOBAL);
   paintAfdcPlaza(c, R !== GLOBAL);
+  paintArrillagaGyms(c, R !== GLOBAL);
+  paintTraitel(c, R !== GLOBAL);
   paintBookstoreApron(c, R !== GLOBAL);
+  if (inView(KMC_BOX)) paintKnightCenter(c, R !== GLOBAL, LAWN);
   if (inView(bbox(SEQ_PLAZA))) { // SEQ paving joints and tree planters
     c.save(); trace(c, [SEQ_PLAZA]); c.clip(); c.strokeStyle = 'rgba(150,142,128,0.35)'; c.lineWidth = 0.06;
     const [ax, az] = SEQ_PLAZA[0], [bx, bz] = SEQ_PLAZA[1], L = Math.hypot(bx - ax, bz - az), tx = (bx - ax) / L, tz = (bz - az) / L;
@@ -990,7 +1153,7 @@ function paintMaskInto(p, l, R) {
   CULL = R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + R.s + 40];
   p.fillStyle = '#fff'; p.fillRect(R.x0, R.z0, R.s, R.s);
   for (const k of ['water', 'pitch', 'stadium']) fillAreas(p, AREAS[k], '#000');
-  discs(p, litter().map(([x, z, r]) => [x, z, r * 0.85]), '#000');
+  for (const [x, z, r0] of litter()) { const r = r0 * 0.85; if (inView([x - r, z - r, x + r, z + r])) p.drawImage(litterSprite(), x - r, z - r, 2 * r, 2 * r); } // soft: the grass thins out toward the trunk, no hard-edged brown disc
   p.fillStyle = '#000'; p.strokeStyle = '#000'; p.lineWidth = 2;
   for (const { b, box } of BLD) if (inView(box)) { trace(p, b.rings); p.fill('evenodd'); p.stroke(); }
   trace(p, [court]); p.fill();
@@ -1003,11 +1166,21 @@ function paintMaskInto(p, l, R) {
   strokeRoads(p, () => true, () => '#000', r => r.curb ? 0.75 : r.cls === 1 || r.cls === 2 ? 0.6 : 0.15); // curbed: lawn starts behind the curb
   p.lineWidth = 0.75; for (const { r, box, curb } of LOTS) if (curb && inView(box)) { trace(p, [r]); p.stroke(); }
   stampNoGrass(p);
+  paintLushInto(l, R);
+  CULL = null;
+}
+function paintLushInto(l, R) { // irrigated (white) vs dry (black)
   l.fillStyle = '#000'; l.fillRect(R.x0, R.z0, R.s, R.s);
   l.strokeStyle = '#fff'; for (const { b, box } of BLD) if (inView(box) && nearCore(b) && b.k !== 3) { l.lineWidth = apron(b); trace(l, [b.rings[0]]); l.stroke(); }
   for (const k of ['grass', 'garden']) fillAreas(l, AREAS[k], '#fff');
   discs(l, PLANTERS.map(q => [...q, 8.7]), '#fff');
-  CULL = null;
+  l.fillStyle = '#fff'; for (const r of KMC_LUSH) { trace(l, [r]); l.fill(); }
+}
+const litterSprite = (() => { let cv = null; return () => { if (cv) return cv; cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d'), f = g.createRadialGradient(32, 32, 0, 32, 32, 32); f.addColorStop(0, '#000'); f.addColorStop(0.4, '#000'); f.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = f; g.fillRect(0, 0, 64, 64); return cv; }; })();
+function splitLitter() { // a tree whose litter would touch watered lawn stands in the grass instead
+  const N = 1024, [, c] = canvas(N); paintLushInto(c, GLOBAL);
+  const d = c.getImageData(0, 0, N, N).data, lush = (x, z) => { const i = Math.floor((x - GX0) / GS * N), j = Math.floor((z - GZ0) / GS * N); return i >= 0 && j >= 0 && i < N && j < N && d[(j * N + i) * 4] > 128; };
+  DRY_LITTER = LITTER_DISCS.filter(([x, z, r]) => !lush(x, z) && !lush(x + r, z) && !lush(x - r, z) && !lush(x, z + r) && !lush(x, z - r));
 }
 const packMask = (p, l, N, out) => { // presence -> R, lush -> G
   const P = p.getImageData(0, 0, N, N).data, Lu = l.getImageData(0, 0, N, N).data;
@@ -1020,6 +1193,7 @@ const packMask = (p, l, N, out) => { // presence -> R, lush -> G
 // 30-40 px tall on screen and lawn borders turn to saw-teeth.
 const GMASK_N = 4096, LOCAL_N = 2048, LOCAL_MN = 1024, MID_N = 4096, MID_MN = 4096; // texture sizes (px)
 function groundPaint() {
+  splitLitter();
   const [gc, g] = canvas(4096); paintGroundInto(g, GLOBAL);
   const gTex = new THREE.CanvasTexture(gc); gTex.colorSpace = THREE.SRGBColorSpace; gTex.flipY = false; gTex.anisotropy = 8;
   const MN = GMASK_N, [, mp] = canvas(MN), [, ml] = canvas(MN); paintMaskInto(mp, ml, GLOBAL);
@@ -1102,7 +1276,14 @@ function buildingMat() {
     varying vec3 vWorld, vN, vCol, vTrim, vGlass; varying vec4 vWall, vWin, vWin2; varying vec2 vGround;
     ${LIGHT}
     float box(vec2 p, vec2 h){ vec2 q = step(abs(p), h); return q.x * q.y; }
+    #ifdef DETAIL_FADE
+    uniform vec2 uDetailFar; // far-lod.js: the small parts' meshes dither out with distance
+    float detailBayer(vec2 p){ ivec2 q = ivec2(mod(p, 4.0)); int b[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5); return (float(b[q.x + q.y * 4]) + 0.5) / 16.0; }
+    #endif
     void main(){
+      #ifdef DETAIL_FADE
+      if (smoothstep(uDetailFar.x, uDetailFar.y, distance(vWorld, cameraPosition)) > detailBayer(gl_FragCoord.xy)) discard;
+      #endif
       vec3 col = vCol, n = normalize(vN), em = vec3(0.0); float open = 0.0;
       float type = vWin.x, gmode = vGround.x;
       if (type > 0.5 || gmode > 0.5) {
@@ -1252,6 +1433,7 @@ function groundMat(gp) {
       // Grassy ground is painted in the blades' own colours, brighter where the clumps are thick and a little
       // earthier in the clearings between them, so it matches the blades up close and replaces them far away.
       float clumps = smoothstep(0.25, 0.6, grassPatch(p)), hue = vnoise(p * 0.05 + 3.0);
+      vec2 mow = ovalMow(p, m.g); clumps = mix(clumps, 0.1 * mow.y / 0.35, mow.x); hue = mix(hue, 0.32 + 0.36 * mow.y, mow.x); // the Oval: even turf, a deeper green, mown in stripes (blades: nature.js)
       float gust = pow(sin(dot(p, wd) * 0.16 - uTime * 0.8 + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5, 3.0);
       vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.5 + clumps * 0.35 + gust * 0.12, 0.0, 1.0));
       turf *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), hue);
@@ -1344,6 +1526,7 @@ function separateCoplanar(srcs, D = 0.08) {
       let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const a = Math.hypot(nx, ny, nz);
       if (a < 0.002) continue; // (arch and trim pieces run small)
       if (P[o] > -70.5 && P[o] < -50 && P[o + 2] > -663 && P[o + 2] < -642) continue; // Serra's Sequence: its near-coplanar neighbouring plates were being pushed apart into slits; nothing else stands on that slab
+      if (P[o] > -56 && P[o] < -48.8 && P[o + 2] > -564.6 && P[o + 2] < -560.4) continue; // Rodin's Gates and their wall: hundreds of overlapping relief faces in one colour, which it would scatter into spikes
       nx /= a; ny /= a; nz /= a;
       const flip = nx < -1e-4 || (nx < 1e-4 && (ny < -1e-4 || (ny < 1e-4 && nz < 0)));
       if (flip) { nx = -nx; ny = -ny; nz = -nz; } // unsigned plane
@@ -1815,7 +1998,7 @@ function solidIndex(meshes) {
       return top;
     },
     // first triangle hit along a ray (2D DDA over the cells): { x, y, z, nx, ny, nz, d } or null
-    raycast(o, dir, far) {
+    raycast(o, dir, far, only = null) { // only: a Set of source meshes to test (null: all)
       const hx = Math.hypot(dir.x, dir.z);
       let i = Math.floor(o.x / C), j = Math.floor(o.z / C);
       const si = dir.x > 0 ? 1 : -1, sj = dir.z > 0 ? 1 : -1;
@@ -1826,7 +2009,7 @@ function solidIndex(meshes) {
       for (let guard = 0; guard < 400; guard++) {
         const k = K(i, j);
         for (const m of [wallCells, surfCells]) for (const id of m.get(k) ?? []) {
-          if (stamp[id] === mark || KIND[id] === 0) continue; stamp[id] = mark;
+          if (stamp[id] === mark || KIND[id] === 0 || (only && !only.has(SRC[id]))) continue; stamp[id] = mark;
           const q = id * 9; // Möller-Trumbore, both sides
           const e1x = V[q + 3] - V[q], e1y = V[q + 4] - V[q + 1], e1z = V[q + 5] - V[q + 2], e2x = V[q + 6] - V[q], e2y = V[q + 7] - V[q + 1], e2z = V[q + 8] - V[q + 2];
           const px = dir.y * e2z - dir.z * e2y, py = dir.z * e2x - dir.x * e2z, pz = dir.x * e2y - dir.y * e2x, det = e1x * px + e1y * py + e1z * pz;
@@ -1897,23 +2080,6 @@ function theDish(scene) {
   scene.add(dish);
 }
 
-function stadiumBowl(a) { // tiers rising from the field to a rim, cardinal seats inside, concrete outside
-  const outer = ccw(pts(a.r[0])), c = centroid(outer), g = Math.min(...outer.map(p => heightAt(...p)));
-  const inner = outer.map(([x, z]) => [c[0] + (x - c[0]) * 0.66, c[1] + (z - c[1]) * 0.66]);
-  const ch = chunk(...c), seat = col3('#a8392f'), seatTop = col3('#c7584b'), conc = col3('#d6cdbd');
-  const rim = g + 15, floor = g + 1;
-  for (let i = 0; i < outer.length; i++) {
-    const j = (i + 1) % outer.length, o0 = outer[i], o1 = outer[j], i0 = inner[i], i1 = inner[j];
-    const A = [o0[0], rim, o0[1]], Bv = [o1[0], rim, o1[1]], C = [i1[0], floor, i1[1]], D = [i0[0], floor, i0[1]];
-    const e = new V3(Bv[0] - A[0], 0, Bv[2] - A[2]), dn = new V3(D[0] - A[0], D[1] - A[1], D[2] - A[2]), n = new V3().crossVectors(e, dn).normalize();
-    if (n.y < 0) n.negate();
-    tri(ch, [[A], [Bv], [C], [A], [C], [D]], n.toArray(), i % 2 ? seat : seatTop);
-    addSeg(o0[0], o0[1], o1[0], o1[1]);
-  }
-  walls(ch, outer, 1, g - 1, rim, g, conc);
-  walls(ch, offsetRing(outer, 0.6, 1), 1, rim, rim + 1.2, g, conc);
-}
-
 // ---------------------------------------------------------------- vegetation
 const OAK = FOLIAGE.trees.oak.leaf; // far canopy blobs
 
@@ -1923,6 +2089,7 @@ const OAK = FOLIAGE.trees.oak.leaf; // far canopy blobs
 //   one cheap canopy blob each, sized from the LiDAR crown, out to LOD.far.
 // Shrub sets (`bush`) only draw up close, within LOD.bush.
 const stanfordDebugLayers = {}; // named scene layers, for profiling from the console
+const SUN_EXTENT = 150; // half-width of the sun's shadow box (createApp's sun.extent)
 const LOD = { full: 220, imp: 650, far: 1500, bush: 130, props: 1 }, PALM_K = 1.4, BAND = 0.8, IMP_BAND = 0.88, LEAF_R = 340;
 const MAX_INST = 2500, MAX_IMP = 16000, MAX_FAR = 18000, MAX_BUSH = 6000;
 
@@ -2032,7 +2199,7 @@ function forest(scene, protos, noCast, renderer) {
     for (let i = 0; i < bp.count; i++) { const l = Math.hypot(bp.getX(i), bp.getY(i), bp.getZ(i)); bn.setXYZ(i, bp.getX(i) / l, bp.getY(i) / l, bp.getZ(i) / l); }
     const m = new THREE.InstancedMesh(g, blobMat, MAX_FAR); m.frustumCulled = false; m.count = 0; scene.add(m); noCast.push(m); return m;
   };
-  const blobs = [blobMesh(1), blobMesh(0)];
+  const blobs = [blobMesh(1), blobMesh(0)], blobCull = blobSectors(THREE, blobs, MAX_FAR);
   stanfordDebugLayers.blobs = blobs;
   const mtx = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new V3(), p = new V3();
   const plant = (k, x, z, sxz, sy, rot, h = 1, crown = 1) => {
@@ -2067,7 +2234,7 @@ function forest(scene, protos, noCast, renderer) {
     const nb = farJob.nb ??= [0, 0];
     if (k < 2 * K) {
       cellsAround(impSets[k - K], pos, LOD.far, (it, d) => {
-        if (d >= LOD.imp * IMP_BAND - 130 && d < LOD.far) { const t = d < LOD.imp * 1.4 ? 0 : 1; if (nb[t] < MAX_FAR) blobBack[t].set(it.bm, 16 * nb[t]++); }
+        if (d >= LOD.imp * IMP_BAND - 130 && d < LOD.far) { const t = d < LOD.imp * 1.25 ? 0 : 1; if (nb[t] < MAX_FAR) blobBack[t].set(it.bm, 16 * nb[t]++); }
       });
       farJob.k++; return;
     }
@@ -2076,7 +2243,7 @@ function forest(scene, protos, noCast, renderer) {
       s.imp.material.uniforms.uBand.value.set(fullR(s) * BAND, fullR(s), LOD.imp * IMP_BAND, LOD.imp);
       for (const im of s.parts) im.material.uniforms.uLodFade.value.set(fullR(s) * BAND, fullR(s), 1); // full trees dissolve out
     }
-    blobs.forEach((b, t) => { b.instanceMatrix.array.set(blobBack[t].subarray(0, nb[t] * 16)); b.count = nb[t]; b.instanceMatrix.needsUpdate = true; });
+    blobs.forEach((b, t) => blobCull.set(t, blobBack[t], nb[t], pos, t ? LOD.imp * 1.25 : LOD.imp * IMP_BAND - 130)); // cull() puts the ones in view in the buffer
     blobMat.uniforms.uLodFade.value.set(LOD.imp * IMP_BAND, LOD.imp, -1); // blobs dissolve in as impostors leave
     farJob = null;
   };
@@ -2099,20 +2266,27 @@ function forest(scene, protos, noCast, renderer) {
   // Every frame, just before drawing: only the near trees inside the view (or, for trees that cast, whose shadow
   // can reach into it) go into the instance buffers, so the camera and shadow passes skip everything behind you.
   const frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), sph = new THREE.Sphere(), shp = new THREE.Sphere();
-  let cullAt = null;
+  let cullAt = null, cullX = 0, cullZ = 0, cullL = 0;
   const cull = (camera, pos) => {
     camera.updateMatrixWorld();
+    blobCull.update(camera);
     pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
-    const e = pm.elements;
-    if (cullAt && e.every((v, i) => Math.abs(v - cullAt[i]) < 1e-5)) return; // camera hasn't moved
-    cullAt = e.slice();
+    const e = pm.elements, L = U.uLightDir.value, keyL = L.x + L.y * 3 + L.z * 7;
+    if (cullAt && cullX === pos.x && cullZ === pos.z && cullL === keyL && e.every((v, i) => Math.abs(v - cullAt[i]) < 1e-5)) return; // nothing moved
+    cullAt = e.slice(); cullX = pos.x; cullZ = pos.z; cullL = keyL;
     frustum.setFromProjectionMatrix(pm);
-    const L = U.uLightDir.value, lh = Math.hypot(L.x, L.z), sx = -L.x / (lh || 1), sz = -L.z / (lh || 1);
+    const lh = Math.hypot(L.x, L.z), sx = -L.x / (lh || 1), sz = -L.z / (lh || 1);
     const slope = Math.min(4, lh / Math.max(0.05, L.y)), shadows = U.uShadowOn.value > 0.01 && L.y > 0; // shadow length per metre of height
+    // The shadow map's box, in the sun camera's axes (kit.js renderShadows): trees outside it can't write to it.
+    const ll = L.length() || 1, rx = lh ? L.z / lh : 1, rz = lh ? -L.x / lh : 0, ux = -rz * L.y / ll, uy = (rz * L.x - rx * L.z) / ll, uz = rx * L.y / ll;
+    const inSun = it => { const dx = it.x - pos.x, dz = it.z - pos.z, lim = SUN_EXTENT + it.r + 4; return Math.abs(dx * rx + dz * rz) < lim && Math.abs(dx * ux + it.cy * uy + dz * uz) < lim; };
     for (const s of sets) {
       let n = 0, dirty = false;
+      // Those in the shadow map's box first: the shadow pass draws only that many (shadowPass below).
+      for (let pass = s.cast && shadows ? 0 : 1; pass < 2; pass++) { if (pass) s.nCast = n;
       for (let i = 0; i < s.near.length; i++) {
         const it = s.near[i];
+        if (s.cast && shadows && inSun(it) === (pass === 1)) continue;
         let vis = frustum.intersectsSphere(sph.set(p.set(it.x, it.cy, it.z), it.r));
         if (!vis && s.cast && shadows && Math.hypot(it.x - pos.x, it.z - pos.z) < 140) { // its shadow: a sphere stretched along the light
           const len = Math.min(120, (it.cy + it.r - heightAt(it.x, it.z)) * slope) * 0.5;
@@ -2121,21 +2295,23 @@ function forest(scene, protos, noCast, renderer) {
         if (!vis) continue;
         if (s.shown[n] !== i) { s.shown[n] = i; dirty = true; for (const im of s.parts) im.instanceMatrix.array.set(it.m, n * 16); }
         n++;
-      }
+      } }
+      s.nAll = n;
       if (n !== s.parts[0].count) dirty = true;
       if (dirty) for (const im of s.parts) { im.count = n; im.instanceMatrix.needsUpdate = true; }
     }
   };
+  const shadowPass = on => { for (const s of sets) if (s.cast && s.nAll !== undefined) for (const im of s.parts) im.count = on ? s.nCast : s.nAll; };
   const leafMats = protos.filter(p => !p.bush).map(p => p.leaves?.material).filter(Boolean);
-  return { plant, refresh, cull, sets, leafMats, atlas };
+  return { plant, refresh, cull, shadowPass, frustum, sets, leafMats, atlas };
 }
 
 // ---------------------------------------------------------------- street furniture
 // Props are tiny vertex-coloured prototypes (dimensions from data/styles/streetscape.json), instanced per
 // 150 m cell so only the cells around the player draw. Bike frames take a per-instance colour.
-function propMat() {
+function propMat(defines = {}) {
   return new THREE.ShaderMaterial({
-    uniforms: { ...U },
+    defines, uniforms: { ...U },
     vertexShader: /* glsl */`attribute vec3 aCol; attribute float aEmit; varying vec3 vWorld, vN, vCol; varying float vEmit;
       void main(){ mat4 m = modelMatrix; vEmit = aEmit;
         #ifdef USE_INSTANCING
@@ -2143,14 +2319,37 @@ function propMat() {
         #endif
         vec4 wp = m * vec4(position, 1.0); vWorld = wp.xyz; vN = normalize(mat3(m) * normal); vCol = aCol;
         #ifdef USE_INSTANCING_COLOR
-        if (aCol.r < 0.0) vCol = instanceColor;
+        if (aCol.r < 0.0) vCol = instanceColor * -aCol; // -1: the instance colour as is; other negatives tint it (the Oval's flower clumps go leafy at the rim)
         #endif
         gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */`${FOG}${SHADOW}
       uniform vec3 uLightDir, uShadeColor, uSunTint; uniform float uShade, uNight; varying vec3 vWorld, vN, vCol; varying float vEmit;
       ${LIGHT}
+      #ifdef FLOWERS
+      ${NOISE}
+      uniform sampler2D uOvalMask; uniform vec4 uOvalFrame;
+      vec2 ovalUV(vec2 p){ vec2 d = p - uOvalFrame.xy; return vec2(dot(d, vec2(-uOvalFrame.w, uOvalFrame.z)), dot(d, uOvalFrame.zw)) / 46.0 + 0.5; }
+      float ovalRed(vec2 p){ vec4 m = texture2D(uOvalMask, ovalUV(p)); return smoothstep(0.42, 0.58, m.r / max(m.g, 0.04)); } // r / g: the bed's own edge doesn't fade to white
+      vec4 bloomLayer(vec2 p, float s, float seed, vec2 rot){ // scattered round blooms, each layer on its own turned grid; each takes its colour from the mask at its own centre, so colour edges are made of whole flowers; soft-shaded so they read as round, not as flat chips
+        vec2 q = vec2(rot.x * p.x - rot.y * p.y, rot.y * p.x + rot.x * p.y) * s + seed, i = floor(q), f = fract(q) - 0.5, j = (vec2(nhash(i + seed), nhash(i + seed + 7.3)) - 0.5) * 0.7; float rn = nhash(i + seed + 3.1), R = 0.3 + 0.18 * rn, l = length(f - j);
+        vec2 ctr = (j - f) / s; float red = step(0.5, ovalRed(p + vec2(rot.x * ctr.x + rot.y * ctr.y, -rot.y * ctr.x + rot.x * ctr.y))); // relative to p: far from the origin an absolute round trip drifts by up to a metre
+        return vec4(mix(vec3(0.92, 0.95, 0.9) * (0.86 + 0.2 * rn), vec3(0.3, 0.02, 0.022) * (0.78 + 0.5 * rn), red) * (1.1 - 0.42 * l / R), smoothstep(R + 0.06, R - 0.04, l) * step(0.05, nhash(i + seed + 11.7))); }
+      vec3 blooms(){ // the Oval's bedding plants (oval-garden.js): colour by world position from the mask; vCol.g broad tone, vCol.b how far up the lumps. Clusters of flowers over dark leaves, settling to their average colour further off
+        vec2 p = vWorld.xz;
+        float red = ovalRed(p), tone = vCol.g, soft = 0.92 + 0.16 * vnoise(p * 2.6), cd = distance(vWorld, cameraPosition), near = 1.0 - smoothstep(12.0, 38.0, cd);
+        float clump = smoothstep(0.26, 0.56, 0.6 * vnoise(p * 3.6) + 0.4 * vnoise(p * 8.5)), up = smoothstep(0.12, 0.62, vCol.b * (0.62 + 0.38 * clump));
+        vec3 col = mix(vec3(0.7, 0.74, 0.63) * (0.9 + 0.2 * tone), mix(vec3(0.2, 0.012, 0.018), vec3(0.3, 0.03, 0.02), tone) * (0.88 + 0.24 * tone), red); // brick to crimson, not fire-engine red
+        vec3 leaf = mix(vec3(0.1, 0.17, 0.08), vec3(0.07, 0.018, 0.014), red); // between the clusters
+        if (near > 0.0) { vec3 c = leaf * mix(0.8, 1.3, clump);
+          vec4 a = bloomLayer(p, 17.0, 0.0, vec2(0.87, 0.5)); c = mix(c, a.rgb, a.a); a = bloomLayer(p, 24.0, 19.0, vec2(0.34, 0.94)); c = mix(c, a.rgb, a.a); a = bloomLayer(p, 33.0, 41.0, vec2(-0.57, 0.82)); c = mix(c, a.rgb, a.a);
+          col = mix(col, c * (0.9 + 0.2 * tone), near); }
+        return mix(leaf, col, 0.35 + 0.65 * up) * soft; }
+      #endif
       void main(){ // lanterns (aEmit) glow warm at night, bright enough for a touch of bloom
         vec3 e = vEmit * smoothstep(0.05, 0.5, uNight) * mix(vec3(2.4, 1.55, 0.7), vec3(2.6, 1.3, 0.42), uLampWarm) * (0.85 + 0.15 * normalize(vN).y);
+        #ifdef FLOWERS
+        gl_FragColor = vec4(applyFogE(light(blooms(), normalize(vN), 0.0), vec3(0.0), vWorld), 1.0); return;
+        #endif
         gl_FragColor = vec4(applyFogE(light(vCol, normalize(vN), 0.0), e, vWorld), 1.0); }`,
   });
 }
@@ -2217,10 +2416,14 @@ function streetProps(scene) {
   const PC = 150, cellsMap = new Map(), r = rng(77), m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), one = new V3(1, 1, 1), p = new V3();
   const put = (type, x, z, rot, y = null, col = null) => {
     if (inGse(x, z)) return; // the GSE courtyard has its own furniture (landmarks-campus.js gseCourt)
+    if (seqPit(x, z)) return; // so have the sunken courts (sunken-courts.js)
     if (inRing(TRES.W, x, z) || inRing(TRES.E, x, z)) return; // so have Tresidder's courtyard and terrace (tresidder)
+    if (stadInside(x, z)) return; // the stadium's own poles and rails only
     if (inTanner(x, z) || inRing(TERMAN_DG, x, z) || (type === 'lamp' && inRing(TERMAN_LAWN, x, z))) return; // no generic street props on the fountain island or the Terman terrace, and only the park's own globe lamps in its bowl (landmarks-campus.js)
     if (type === 'lamp' && (inRing(CANTOR_FORECOURT, x, z) || inRing(SEQ_SLAB, x, z))) return; // photos: the Cantor's forecourt lamps stand out by the wings, none on Sequence's slab
     if (type === 'lamp' && CODA?.hole(x, z)) return; // nor on CoDa's stair, tiers or ramp
+    if (inRing(AOERC_YARD, x, z) || (type === 'lamp' && inRing(AOERC_PLAZA, x, z))) return; // the pool yard has its own furniture; no lamps in the entry walk
+    if (type === 'lamp' && inRing(BRAUN_APRON, x, z)) return; // one stood in the rack row
     if (type === 'lamp' && seqNoLamp(x, z)) return; // photos: none in the Huang court, on the tiers or down in the road cut and dock
     if (type === 'lamp') nightLights.push([x, y ?? groundTop(x, z), z, 17, 8, 0.6]);
     const k = `${Math.floor(x / PC)},${Math.floor(z / PC)}`;
@@ -2244,11 +2447,13 @@ function streetProps(scene) {
       for (let t = carry; t < L; t += 34) {
         const x = ax + (bx - ax) * t / L, z = az + (bz - az) * t / L, o = w / 2 + 0.7;
         const lx = x - (bz - az) / L * o * side, lz = z + (bx - ax) / L * o * side; side = -side;
-        if (inCore(lx, lz) && !inRing(quad.rings[0], lx, lz) && (cls === 3 || besideBuilding(lx, lz)) && !nearMappedLamp(lx, lz)) put('lamp', lx, lz, 0);
+        if (inCore(lx, lz) && !inRing(quad.rings[0], lx, lz) && (cls === 3 || besideBuilding(lx, lz)) && !nearMappedLamp(lx, lz) && !kmcZone(lx, lz)) put('lamp', lx, lz, 0);
       }
       carry = (carry - L) % 34; if (carry < 0) carry += 34;
     }
   }
+  for (const [x, z] of KMC_LAMPS) put('lamp', x, z, 0);
+  for (const [x, z] of AOERC_LAMPS) put('lamp', x, z, 0);
   // bike racks on their concrete pads, bikes parked nose-in from both sides
   for (const { x, z, tx, tz, nx, nz } of RACK_PADS) {
     const rot = -Math.atan2(tz, tx);
@@ -2275,7 +2480,9 @@ function streetProps(scene) {
     for (const [ti, xd, zd, mr, size] of FURN.items) {
       const type = FURN.types[ti], x = xd / 10, z = zd / 10, rot = mr / 1000;
       if (inGse(x, z)) continue;
-      if ((type === 'sculpture' && CANTOR_ART(x, z)) || (type === 'bench' && RODIN_STONE_BENCH(x, z))) continue;
+      if ((type === 'sculpture' && CANTOR_ART(x, z)) || (type === 'bench' && (RODIN_STONE_BENCH(x, z) || DINK_BLOCK(x, z)))) continue;
+      if (type === 'sculpture' && Math.hypot(x - 209.2, z + 203.1) < 7) continue; // the bronze in front of Lathrop is modelled in lathrop()
+      if (type === 'hoops' && inRing(BRAUN_APRON, x, z)) continue; // Braun's mapped line is the RACK_PADS row now, with its bikes
       if (type === 'hoops' && inRing(BOOK_APRON, x, z)) continue; // mapped across the foot of the Bookstore steps; photos show the racks past the south hedge (RACK_PADS)
       if (type === 'hoops') { // one hoop per two bikes, 0.75 m apart along the rack line
         const n = Math.max(1, Math.round(size / 2)), tx = Math.cos(rot), tz = -Math.sin(rot);
@@ -2313,50 +2520,40 @@ function streetProps(scene) {
       im.computeBoundingSphere(); im.userData.type = type; g.add(im);
     }
   }
+  { // the Oval's flower clumps: one instanced mesh of their own, drawn in range like any other prop (ground paint carries them beyond)
+    const g = new THREE.Group(), [cx, cz] = OVAL_C; g.visible = false; g.add(ovalFlowers({ THREE, heightAt: drawnHeightAt, mat: propMat({ FLOWERS: 1 }) })); scene.add(g);
+    cells.push({ cx, cz, g, items: {} }); (stanfordDebugLayers.props ??= []).push(g);
+  }
   // Floodlit at night (photos): the church front and Hoover Tower; a low wash around the Quad's arcades.
   const flood = (lat, lon, r, reach, amt) => { const [x, z] = proj(lat, lon); nightLights.push([x, groundTop(x, z), z, r, reach, amt]); };
   flood(37.42685, -122.17036, 58, 46, 0.85); flood(37.42760, -122.16680, 34, 96, 1);
   flood(37.42745, -122.17036, 120, 9, 0.14);
   bakeNightLights(U, nightLights);
-  const RANGE = { lamp: 340, burgher: 300, bench: 220, rack: 170, bike: 150, signal: 300, sculpture: 300, shelter: 240, stop: 200, yield: 200, busstop: 200,
+  const RANGE = { flower: 260, lamp: 340, burgher: 300,bench: 220, rack: 170, bike: 150, signal: 300, sculpture: 300, shelter: 240, stop: 200, yield: 200, busstop: 200,
     bluephone: 220, picnic: 200, infoboard: 160, postbox: 140, bin: 130, hoop: 130, hydrant: 120, bollard: 120, drinking: 110 };
-  return pos => {
+  const update = pos => {
     for (const c of cells) {
       const d = Math.hypot(c.cx - pos.x, c.cz - pos.z) - PC * 0.7; // nearest-edge distance of the cell, roughly
       c.g.visible = d < 340 * LOD.props;
       if (c.g.visible) for (const im of c.g.children) im.visible = d < RANGE[im.userData.type] * LOD.props;
     }
   };
+  // Sun's depth pass: skip props whose shadow can't land in the view (the box takes in everything behind you too).
+  const off = [], sph = new THREE.Sphere();
+  update.shadowPass = (on, frustum, reach) => {
+    if (!on) { for (const im of off) im.visible = true; off.length = 0; return; }
+    for (const c of cells) if (c.g.visible) for (const im of c.g.children) {
+      if (!im.visible) continue;
+      sph.copy(im.boundingSphere ?? im.geometry.boundingSphere); sph.radius += reach;
+      if (im.userData.type === 'flower' || !frustum.intersectsSphere(sph)) { im.visible = false; off.push(im); } // flower clumps are too low to cast (oval-garden.js)
+    }
+  };
+  return update;
 }
 
 // Hand-built outdoor landmarks the research located precisely.
 function outdoorLandmarks(scene) {
-  // (the Claw is modelled in landmarks-campus.js)
-  // The Oval's flower bed: a broad oval of white begonias with a big block "S" of dark-red ones,
-  // gently mounded, edged with a thin sandstone curb, read from Palm Drive (north) with the Quad behind.
-  const [sx, sz] = [64.5, -271], sg = heightAt(sx, sz), BW = 27, BD = 23; // fills the ring of paths at the Oval's centre
-  const fc = document.createElement('canvas'); fc.width = 512; fc.height = 352;
-  const f2 = fc.getContext('2d'), hx = (u) => u * fc.width;
-  f2.fillStyle = '#6b8a46'; f2.fillRect(0, 0, fc.width, fc.height);
-  f2.fillStyle = '#f4f1e6'; f2.beginPath(); f2.ellipse(256, 176, 250, 172, 0, 0, 7); f2.fill();
-  for (let i = 0; i < 2600; i++) { // flower speckle so it reads as blooms, not paint
-    const a = Math.random() * 7, d = Math.sqrt(Math.random()), x = 256 + Math.cos(a) * d * 248, y = 176 + Math.sin(a) * d * 170;
-    f2.fillStyle = Math.random() < 0.5 ? '#e4dfcf' : '#ffffff'; f2.fillRect(x, y, 3, 3);
-  }
-  const sc = document.createElement('canvas'); sc.width = 512; sc.height = 352; const s2 = sc.getContext('2d'); // the S on its own layer
-  s2.font = 'bold 330px Georgia, serif'; s2.textAlign = 'center'; s2.textBaseline = 'middle';
-  s2.fillStyle = '#8f1c22'; s2.fillText('S', 256, 192);
-  s2.globalCompositeOperation = 'source-atop';
-  for (let i = 0; i < 1500; i++) { s2.fillStyle = Math.random() < 0.5 ? '#a8232a' : '#701519'; s2.fillRect(Math.random() * 512, Math.random() * 352, 4, 4); }
-  f2.drawImage(sc, 0, 0);
-  const fTex = new THREE.CanvasTexture(fc); fTex.colorSpace = THREE.SRGBColorSpace; fTex.anisotropy = 8;
-  const bedGeo = new THREE.CircleGeometry(1, 48); const bp = bedGeo.attributes.position;
-  for (let i = 0; i < bp.count; i++) { const x = bp.getX(i), y = bp.getY(i); bp.setZ(i, 0.35 * (1 - (x * x + y * y))); } // mound
-  bedGeo.scale(BW / 2, BD / 2, 1); bedGeo.computeVertexNormals();
-  const bed = new THREE.Mesh(bedGeo, new THREE.MeshBasicMaterial({ map: fTex }));
-  bed.material.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb *= 0.92;'); };
-  const curb = new THREE.Mesh(new THREE.TorusGeometry(1, 0.03, 4, 64).scale(BW / 2 + 0.2, BD / 2 + 0.2, 4), styleMat('#cdb68f', '#ddc8a2', sg, sg + 0.3));
-  for (const o of [bed, curb]) { o.rotation.set(-Math.PI / 2, 0, -AXIS - Math.PI); o.position.set(sx, sg + 0.06, sz); scene.add(o); }
+  // (the Claw is modelled in landmarks-campus.js; the Oval's flower garden in oval-garden.js)
 }
 
 // ---------------------------------------------------------------- walkable overlay
@@ -2397,7 +2594,7 @@ function walkOverlay(roots) {
 }
 
 // ---------------------------------------------------------------- landmark modules
-const LANDMARKS = (await Promise.all([['landmarks-quad', import('./landmarks-quad.js')], ['landmarks-campus', import('./landmarks-campus.js')]].map(([n, load]) =>
+const LANDMARKS = (await Promise.all([['landmarks-quad', import('./landmarks-quad.js')], ['landmarks-campus', import('./landmarks-campus.js')], ['stadium', import('./stadium.js')]].map(([n, load]) =>
   load.then(m => ({ name: n, ...m })).catch(e => { console.warn('landmark module missing', n, e.message); return null; })))).filter(Boolean);
 
 // ---------------------------------------------------------------- the app
@@ -2412,7 +2609,7 @@ createApp({
   grade: { lift: [0, 0.005, 0.02], gain: [0.02, 0.008, 0], sat: 1.05 }, // highlight shoulder + tiny 3-way grade (look-research #6)
   fogNear: 200, fogFar: 4000, fogPow: 1.5,
   rig: 3, zoom: 1, pauseMenu: true, bounds: 2400, start, sprintSpeed: 16, avatar: 'student', wind: [0.8, 0.5],
-  sun: { dir: [-0.5, 0.55, -0.5], extent: 150 },
+  sun: { dir: [-0.5, 0.55, -0.5], extent: SUN_EXTENT },
   tod: { hour: 15.5 }, // sky.js: the sun/palette follow a 0-24 h clock (real arc, 21 June); 15:30 = clear, warm afternoon
   palette: { skyTop: '#3b78cc', skyMid: '#8db6e4', horizon: '#efe0c9', floor: '#ffffff', shade: '#7f86bd', sun: '#fff0d6' },
   build({ scene, camera, renderer }) {
@@ -2450,21 +2647,24 @@ createApp({
     STADIUM_RINGS = AREAS.stadium[data.areas.stadium.indexOf(stadium)]?.rings ?? null;
     const gp = groundPaint(), gm = groundMat(gp), mask = { tex: gp.mTex };
     stanfordDebugLayers.ground = [];
-    const outer = new THREE.Mesh(terrainMesh(GO, 10, true), gm); scene.add(outer); world.noCast.push(outer); stanfordDebugLayers.ground.push(outer);
+    const outer = outerTerrain({ THREE, scene, material: gm, geo: terrainMesh(GO, 10, true), hidden: (x, z) => within(GI, x, z, 30) }); // under the campus tiles: dropped, it never shows
+    world.noCast.push(...outer.meshes); stanfordDebugLayers.ground.push(...outer.meshes);
     const curbs = curbLayer(drawnHeightAt); scene.add(curbs.mesh); world.noCast.push(curbs.mesh); stanfordDebugLayers.curbs = [curbs.mesh];
     const tiles = [];
     for (let z0 = GI.z0; z0 < GI.z1 - 1; z0 += TILE) for (let x0 = GI.x0; x0 < GI.x1 - 1; x0 += TILE) {
-      const hi = new THREE.Mesh(tileGeo(x0, z0, TERRAIN_STEP), gm), lo = new THREE.Mesh(tileGeo(x0, z0, 16), gm);
-      hi.visible = false; scene.add(hi, lo); world.noCast.push(hi, lo); stanfordDebugLayers.ground.push(hi, lo);
-      tiles.push({ cx: x0 + TILE / 2, cz: z0 + TILE / 2, hi, lo });
+      const hi = new THREE.Mesh(tileGeo(x0, z0, TERRAIN_STEP), gm);
+      hi.visible = false; scene.add(hi); world.noCast.push(hi); stanfordDebugLayers.ground.push(hi);
+      tiles.push({ x0, z0, cx: x0 + TILE / 2, cz: z0 + TILE / 2, hi, lo: tileGeo(x0, z0, 16) });
     }
-    const terrainLOD = pos => { for (const t of tiles) { const near = Math.hypot(t.cx - pos.x, t.cz - pos.z) < 480; t.hi.visible = near; t.lo.visible = !near; } };
+    const loTiles = mergeLoTiles({ THREE, scene, material: gm, tiles, size: TILE }); // far tiles: a draw call per block, not per tile
+    world.noCast.push(...loTiles.meshes); stanfordDebugLayers.ground.push(...loTiles.meshes);
+    const terrainLOD = pos => { for (const t of tiles) { const near = Math.hypot(t.cx - pos.x, t.cz - pos.z) < 480; t.hi.visible = near; loTiles.setFar(t, !near); } loTiles.flush(); };
 
     // buildings from the map, plus the landmarks it can't describe
     B.forEach((b, idx) => b.idx = idx);
     // Landmark modules (landmarks-*.js) model buildings by hand. Each exports `replaces` (OSM ids whose footprints
     // it takes over; those are not extruded) and `build(ctx)` (may return { solids, update(dt, t, st) }).
-    const ctx = { CODA, HPX, THREE, scene, U, FOG, SHADOW, CAMFADE, styleMat, mergeGeometries, at, segGeo, heightAt, proj, pts, centroid, signedArea, ccw, inRing,
+    const ctx = { CODA, SEQ_PITS, HPX, THREE,scene, U, FOG, SHADOW, CAMFADE, styleMat, mergeGeometries, at, segGeo, heightAt, proj, pts, centroid, signedArea, ccw, inRing,
       bbox, rect, Q, qRect, AXIS, quad, court, courtC, courtLen, courtWid, churchM, B, LIDAR, STYLES, defaultStyle, mergeResearch, addBuilding, offsetRing,
       addSeg, hashOf, col3, world, camera, rng, chunk, tri, walls, cap, hipRect, facadeOf, PLAIN };
     const replaced = new Set(LANDMARKS.flatMap(m => m.replaces ?? []));
@@ -2484,7 +2684,6 @@ createApp({
       try { const r = m.build(ctx); if (r?.solids) world.solids.push(...r.solids); if (r?.update) lmUpdates.push(r.update); }
       catch (e) { console.error('landmark module failed', m.name, e); }
     }
-    if (stadium) stadiumBowl(stadium);
     theDish(scene);
     const lmRoots = scene.children.slice(lmFrom);
     const mat = buildingMat();
@@ -2522,7 +2721,8 @@ createApp({
     // Palm Drive (and the Inner Quad circles) are palms: every scanned tree within 7 m of a palm-row point
     // becomes a palm; rows with no scanned tree nearby get a planted one.
     const palmAt = new Set();
-    for (const [px, pz] of [...pts(data.palms), ...PLANTERS, ...AFDC_PALMS]) {
+    for (const [i, [tx, tz]] of GYM_TREES.entries()) { trees.plant(i % 2 ? 1 : 5, tx, tz, 0.7, 1.05, i * 1.9, 9, 3); addSeg(tx, tz, tx, tz, 0.3, heightAt(tx, tz) + 4); }
+    for (const [px, pz] of [...pts(data.palms), ...PLANTERS, ...AFDC_PALMS, ...KMC_PALMS, ...GYM_PALMS]) {
       let found = false;
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const i of byCell.get(cellOf(px + dx * 10, pz + dz * 10)) ?? [])
         if (Math.hypot(lidarTrees[i][0] - px, lidarTrees[i][1] - pz) < 7) { palmAt.add(i); found = true; }
@@ -2549,6 +2749,7 @@ createApp({
       const [k, h, crown] = kind === 2 ? [3, 13, 4] : kind === 1 ? [2, 14, 3.2] : [hashOf(i + 0.7) < 0.5 ? 1 : 5, 8, 3.6], [ph, pc] = protos[k].size;
       trees.plant(k, x, z, k === 3 ? 1 : crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown); addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5, heightAt(x, z) + h * 0.45);
     });
+    for (const [x, z, s, a] of stadShrubs(hashOf)) trees.plant(hashOf(x) < 0.6 ? 6 : 7, x, z, s * 1.2, s, a); // the clipped shrubs on the stadium's berm
 
     // GSE courtyard (McCarthy 2025 photos, ed.stanford.edu site plan): columnar young ginkgos at the Forum and on the
     // Raikes terrace, young live oaks in the beds along the walk, low silver shrubs in every bed.
@@ -2611,6 +2812,14 @@ createApp({
       for (let v = 158; v < 165; v += 3) for (let u = 62; u < 70; u += 3) shrub(u, v, 1.1);
       for (let v = 153.5; v < 165; v += 3.2) for (let u = 100; u < 108.5; u += 3.2) shrub(u, v, 1.1);
       for (let u = 61; u < 109; u += 2.8) if (u < 79 || u > 88) shrub(u, 137.4, 0.85);
+      { // the sunken courts' planting, trunks read from Esri z20. Shriram: slim young trees (Bora 03; species not known). Kresge: tall deciduous trees rising past the rail (Commons March 2012), species not known
+        const yt = (u, v, h, cr) => { const [x, z] = SEQ_FRAME(u, v); trees.plant(1, x, z, cr / pc, h / ph, u * 7.1, h, cr); addSeg(x, z, x, z, 0.25, groundTop(x, z) + 3); };
+        for (const [u, v, h, cr] of [[-79.6, 35.7, 10.5, 2.5], [-73.4, 37.2, 9, 2.4], [-79.6, 43.9, 9.5, 2.4], [-74.6, 44.3, 10.5, 2.5], [-80.8, 31.25, 11.5, 2.6], [-71.2, 31.25, 11, 2.5]]) yt(u, v, h, cr);
+        for (const [u, v, h, cr] of [[77.1, 192.5, 11, 3.4], [77.1, 197.5, 8, 2.6], [84.3, 199.3, 13, 4], [88.2, 197.1, 10, 3.4], [88.9, 187.5, 12, 3.6]]) yt(u, v, h, cr);
+        for (let i = 0; i < 14; i++) shrub(75.8 + hashOf(i * 2.1) * 16, 185 + hashOf(i * 5.3) * 17.6, 0.6 + hashOf(i * 9.1) * 0.5);
+        for (let a = 0; a < 6.28; a += 0.3) for (const R of [0.9, 0.55]) if (-52 + 7.6 * R * Math.cos(a + R) > -54.8) shrub(-52 + 7.6 * R * Math.cos(a + R), 38.2 + 7 * R * Math.sin(a + R), 0.75 + hashOf(a * 5 + R) * 0.5); // Shriram's oval garden, sage and lavender in the photos (Bora 03)
+        yt(-53, 37, 7.5, 2.8);
+      }
     }
 
     // grass everywhere the map says is open ground: green on irrigated lawns, gold on the hills
@@ -2717,7 +2926,17 @@ createApp({
       trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos); curbs.update(st.pos, !curbsReady); curbsReady = true;
       for (const u of lmUpdates) u(dt, t, st);
     };
-    world.beforeRender = (cam, pos) => trees.cull(cam, pos); // kit.js: once per frame, after the camera is placed
+    // Everything that reads the chunks whole (tucking, coplanar, grass, collision) is done: split them for drawing (far-lod.js).
+    // Camera collision: the chunks through the grid index (brute-force rays over them cost ~1.7 ms a frame), landmark proxies as before.
+    const chunkSolids = new Set(stanfordDebugLayers.buildings), otherSolids = world.solids.filter(m => !chunkSolids.has(m));
+    world.cameraRay = ray => Math.min(SOLID.raycast(ray.ray.origin, ray.ray.direction, ray.far, chunkSolids)?.d ?? Infinity, ray.intersectObjects(otherSolids, true)[0]?.distance ?? Infinity);
+    const tSplit = performance.now(), split = splitChunks({ THREE, scene, meshes: stanfordDebugLayers.buildings, mat });
+    stanfordDebugLayers.buildings = split.drawn; chunks.clear(); performance.measure('load:splitChunks', { start: tSplit, end: performance.now() });
+    world.beforeRender = (cam, pos) => { trees.cull(cam, pos); split.update(cam); }; // kit.js: once per frame, after the camera is placed
+    world.shadowPass = on => { // kit.js: around the sun's depth pass
+      const L = U.uLightDir.value;
+      trees.shadowPass(on); propsUpdate.shadowPass(on, trees.frustum, 10 * Math.min(4, Math.hypot(L.x, L.z) / Math.max(0.05, L.y))); // props stand under 10 m
+    };
     // Quality detail (0.45 low .. 1 high): grass density, full-tree and far-blob ranges, prop draw distances.
     world.setDetail = k => {
       blades.userData.density(0.35 + 0.65 * k); far.userData.density(0.3 + 0.7 * k);

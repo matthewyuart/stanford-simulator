@@ -15,6 +15,10 @@ project.
 
 ## 1. Green Library and Meyer Green
 
+> **Rebuilt 2026-11-05** in `src/green-library.js`. Its bay layout and heights come from HABS CA-2613 sheets 15 and 16 (measured
+> elevations, on Commons), which supersede the massing and East Wing notes below where they differ. Bars: eave 16, ridge ~20.
+> North side is reading-room arches, south side is book-stack groups.
+
 ### Bing Wing (`w232805680`; Bakewell & Brown, 1919)
 **Photos**
 - Commons "Stanford University Green Library Bing Wing.jpg": the west front, seen frontally.
@@ -250,12 +254,26 @@ LiDAR eave (p20) and top (p97) per rectangle. Its output is pasted as `{ c, deg,
 tables (WILBUR, STERN, LAGCT in the module) and built by `massing()`.
 
 ### Lathrop Library (`w232805685`; former GSB South, 1966)
-- **Photos:** Commons "Lathrop Library 1.jpg", "Lathrop Library 2.jpg".
-- **Look:** board-marked buff concrete `#cbbd9f`; three upper floors of small square windows between thin piers, with
-  pale floor bands; a glazed ground floor recessed behind square pilotis; a broad flight of steps; low red tile hips.
-- **LiDAR (frame (254, −200), 14.6°):** north wing u −27.5…29.3, v −52.7…−7.5, eave ~15.4; centre block
-  u −21.8…15.2, v −7.5…26.3, eave ~18.4, top ~22 (light well inside, not modelled); south wing v 26.3…53.9, eave ~14.6;
-  one-storey links east and west (~4.6).
+- **Photos:** Commons "Lathrop Library 1.jpg" (east side), "Lathrop Library 2.jpg" (west stair); Google Maps place photos
+  (west front on axis with the bronze; glass wedge skylight in the lower court).
+- **Look:** warm buff concrete; a mid block of two window bands (groups of four between piers, small slots in the
+  spandrels) lifted on mushroom columns over a canted soffit; lower wings with one band over a heavy parapet; deep cream
+  eaves on rafters; black-framed glazing below; steel rails with planters on the deck; chevron steps, a landing and a
+  central flight; pipe-tile wall on the brick walk.
+- **Levels (LiDAR, above the building's ground):** lower court and sunken walk 0; west plaza +1.3; landing +2.26; decks +4.4.
+- **Plan (LiDAR + Esri z20, frame (254, −200), 14.6°):** north wing u −27.5…24.5, v −52.7…−7.5, eave 12.7, tile ring to a flat
+  membrane at 16, terrace east of it to u 29; mid block u −21.8…10.5, v −7.5…26.3, eave 15.4, plateau 20, light well
+  u −9…−2, v −4…21; south wing u −28.1…29.9, v 23.8…53.9, two open courts; open skylight court u 13…22, v −3…19, deck ring round it.
+  OSM's footprint wrongly closes the court (its east wall is at u 15).
+- **Inferred:** breezeway width (v 4…12), east stair position, passage under the deck from photo 1's view only, north and south
+  elevations, court floors. The bronze's identity and exact form are not sourced.
+
+### Littlefield passage (Lasuen Mall; OSM way 694397329, `tunnel=building_passage`)
+- **Photos:** Google Maps place photos (arch on axis; north and courtyard faces; pergola), Commons "No Golf Carts, Littlefield Center".
+- **Look:** cream cast stone, stepped arch rings with "LITTLEFIELD MANAGEMENT CENTER", barrel vault, columns on plinths, potted
+  agaves, dark paver mats on cream stone, three-part window over the arch with brown spandrels; bollards with a white band.
+- **Sizes are estimated from the photos against the LiDAR eave:** inner arch width 5.4 m, crown 6.2 m. A sign in the photos says
+  "NO BIKES"; OSM tags the way `bicycle=yes`.
 
 ### Littlefield Center (`w232805717`)
 - **Photo:** Commons "No Golf Carts, Littlefield Center, Stanford University.jpg" (massive square buff columns).

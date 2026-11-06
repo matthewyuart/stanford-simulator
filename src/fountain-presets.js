@@ -336,7 +336,15 @@ export default {
         "h": 0.35,
         "lip": 0.636,
         "depth": 0.12,
-        "stretch": 4.826
+        "stretch": 4.826,
+        "ripple": {
+          "deep": "#2b4a68",
+          "mid": "#477392",
+          "hi": "#8cb9d4",
+          "foam": "#e4f4ff",
+          "glint": "#c6e2f2",
+          "glints": 150
+        }
       },
       "tiers": [],
       "spout": {
@@ -358,7 +366,8 @@ export default {
         "h": 1.75,
         "w": 0.42,
         "line": true,
-        "kind": "bubbler"
+        "kind": "bubbler",
+        "hs": [1, 0.86, 0.96, 0.9]
       },
       "plaza": {
         "r": 0
@@ -381,14 +390,14 @@ export default {
         "rock": 1
       },
       "col": {
-        "stone": "#cfccc2",
-        "water": "#587e8e",
+        "stone": "#a2a8ac",
+        "water": "#477392",
         "tierWater": "#6fa4b0",
         "plaza": "#c9b8a0",
         "seat": "#d0c8b7",
         "jet": [
-          "#dcebf0",
-          "#ffffff"
+          "#c6e2f4",
+          "#eef8ff"
         ],
         "bronze": [
           "#3f5a48",
