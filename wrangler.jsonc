@@ -1,0 +1,16 @@
+// Cloudflare Worker + static assets. `npm run deploy` builds dist/ and publishes both. See README "Deploying".
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "stanford-simulator",
+  "main": "./worker/index.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./dist/",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]
+  },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
+  // SQLite-backed class: the only kind on the Workers Free plan. The room stores nothing, so storage stays at zero.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": { "ALLOWED_ORIGINS": "" }
+}

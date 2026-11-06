@@ -1,5 +1,5 @@
 // Verifies loader.js's pack decode against the raw files.   node tools/verify_pack.mjs [http://localhost:5173/]
-import { loadWorld, loadRaw } from '../loader.js';
+import { loadWorld, loadRaw } from '../src/loader.js';
 const base = (process.argv[2] ?? 'http://localhost:5173/') + 'data/';
 let t = performance.now(); const P = await loadWorld({ base }); const tp = performance.now() - t;
 t = performance.now(); const R = await loadRaw(base); const tr = performance.now() - t;

@@ -1,4 +1,59 @@
 <!doctype html>
-<meta charset="utf-8"><title>Stanford Simulator</title>
-<meta http-equiv="refresh" content="0; url=stanford.html">
-<a href="stanford.html">Stanford Simulator</a>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stanford Simulator</title>
+<meta name="description" content="A walkable, 1:1 stylised Stanford campus in your browser. Bike the Oval, climb Hoover Tower, wander the Main Quad.">
+<meta name="theme-color" content="#16279a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%238c1515'/%3E%3Cpath d='M16 5l6 9h-3l5 7h-6v6h-4v-6H8l5-7h-3z' fill='%23fff'/%3E%3C/svg%3E">
+<meta property="og:title" content="Stanford Simulator"><meta property="og:type" content="website">
+<meta property="og:description" content="A walkable, 1:1 stylised Stanford campus in your browser.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;1,300&display=swap">
+<!-- dev:start  tools/build.mjs replaces this block with the hashed bundle and its preloads -->
+<link rel="stylesheet" href="src/fonts.css">
+<link rel="stylesheet" href="src/hud.css">
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.min.js","three/addons/":"./vendor/three/addons/","three/examples/jsm/":"./vendor/three/addons/"}}</script>
+<script type="module" src="src/stanford.js"></script>
+<!-- dev:end -->
+<link rel="preload" as="fetch" crossorigin="anonymous" href="data/pack/dtm.tpk.gz"><link rel="preload" as="fetch" crossorigin="anonymous" href="data/pack/world.json.gz">
+<link rel="preload" as="fetch" crossorigin="anonymous" href="data/pack/roofs.tpk.gz"><link rel="preload" as="fetch" crossorigin="anonymous" href="data/pack/dtm_outer.tpk.gz">
+<link rel="preload" as="fetch" crossorigin="anonymous" href="data/pack/trees.tpk.gz">
+<style>
+  .boot { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; pointer-events: none;
+    background: linear-gradient(#16279a 0%, #4753c2 55%, #dcb3c8 100%); transition: opacity .6s ease; }
+  .boot.done { opacity: 0; }
+  .boot div { display: grid; gap: 14px; justify-items: center; }
+  .boot span { font-size: 12px; letter-spacing: .42em; text-transform: uppercase; color: var(--dim); padding-left: .42em; }
+  .boot i { display: block; width: 168px; height: 1px; background: rgba(246, 238, 242, .22); overflow: hidden; }
+  /* transform-only, so the bar keeps creeping on the compositor while the main thread builds the world */
+  .boot b { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; transform: scaleX(0); transition: transform .25s linear; }
+  .boot b.build { transition: transform 6s cubic-bezier(.15, .7, .3, 1); }
+</style>
+</head><body>
+<div class="boot" id="boot"><div><span>Stanford</span><i><b id="bar"></b></i></div></div>
+<script>
+  // Loading bar: data bytes fill 70 %, the world build creeps on to 96 %, the first rendered frame fades it out.
+  (() => {
+    const boot = document.getElementById('boot'), bar = document.getElementById('bar');
+    const set = f => { bar.style.transform = `scaleX(${f})`; };
+    let building = false;
+    window.__tritonLoad = {
+      progress(f) {
+        if (building) return; set(0.7 * f);
+        if (f >= 1) { building = true; requestAnimationFrame(() => { bar.className = 'build'; set(0.96); }); }
+      },
+    };
+    let seen = 0; // createApp defines triton.bench last; two frames later the world is on screen
+    const wait = () => {
+      if (window.triton?.bench && ++seen > 2) {
+        bar.className = ''; set(1); performance.mark('load:first-frame');
+        setTimeout(() => { boot.classList.add('done'); setTimeout(() => boot.remove(), 700); }, 120);
+      } else requestAnimationFrame(wait);
+    };
+    requestAnimationFrame(wait);
+    addEventListener('error', () => boot.remove(), { once: true }); // never hide a crash behind the curtain
+  })();
+</script>
+<div id="play" class="play"><div><div class="k">Click to explore</div><div class="s">WASD to move · Shift to sprint · Esc for settings</div></div></div>
+<div id="reticle" class="reticle"></div>
+<div style="position:fixed;right:10px;bottom:8px;font:11px/1 'Inter',sans-serif;color:rgba(255,255,255,.55);pointer-events:none">© OpenStreetMap contributors</div>
+</body></html>

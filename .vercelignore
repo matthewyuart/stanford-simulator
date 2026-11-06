@@ -1,7 +1,9 @@
-# only what tools/pack.py copies into dist/ is needed: top-level html/js/css, vendor/, data/pack/
-.snaps/
+# only tools/build.mjs's inputs are needed: index.html, src/, vendor/three, data/pack
 dist/
+.snaps/
+labs/
+docs/
+worker/
 data/lidar/
 data/styles/
-data/*.png
 data/stanford-osm.json

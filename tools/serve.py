@@ -1,12 +1,19 @@
 # Dev server for the explorations: like `python3 -m http.server`, but never lets the browser cache,
-# so edits to kit.js / scene modules always show up on reload.
-#   python3 tools/serve.py [port]   (serves the repo root)
+# so edits to src/ always show up on reload. Serves the repo root, labs included, on this machine only: it listens on
+# 127.0.0.1 and its write endpoints refuse requests from any other page, because they rewrite files in the repo.
+#   python3 tools/serve.py [port]
 import functools, http.server, json, os, sys
 
 class NoCache(http.server.SimpleHTTPRequestHandler):
+    def local_request(self):  # blocks other websites (and DNS rebinding) from posting to this server through your browser
+        ok = (f'localhost:{port}', f'127.0.0.1:{port}', f'[::1]:{port}')
+        origin = self.headers.get('Origin')
+        return self.headers.get('Host') in ok and (origin is None or origin.split('://')[-1] in ok)
+
     def do_POST(self):  # triton.snap() posts rendered frames here -> .snaps/
-        if self.path == '/__foliage': return self.save_presets('foliage-presets.js', ('trees', 'grass'))
-        if self.path == '/__fountains': return self.save_presets('fountain-presets.js', ('fountains',))
+        if not self.local_request(): return self.send_error(403)
+        if self.path == '/__foliage': return self.save_presets('src/foliage-presets.js', ('trees', 'grass'))
+        if self.path == '/__fountains': return self.save_presets('src/fountain-presets.js', ('fountains',))
         if not self.path.startswith('/__snap/'): return self.send_error(404)
         name = os.path.basename(self.path)
         os.makedirs(os.path.join(root, '.snaps'), exist_ok=True)
@@ -22,6 +29,11 @@ class NoCache(http.server.SimpleHTTPRequestHandler):
         with open(path, 'w') as f: f.write(head + 'export default ' + json.dumps(data, indent=2) + ';\n')
         self.send_response(204); self.end_headers()
 
+    def do_GET(self):  # old links
+        if self.path.split('?')[0] == '/stanford.html':
+            self.send_response(301); self.send_header('Location', '/'); self.end_headers(); return
+        super().do_GET()
+
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
         super().end_headers()
@@ -31,4 +43,4 @@ class Server(http.server.ThreadingHTTPServer):
 
 root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 port = int(sys.argv[1]) if len(sys.argv) > 1 else 5173
-Server(('', port), functools.partial(NoCache, directory=root)).serve_forever()
+Server(('127.0.0.1', port), functools.partial(NoCache, directory=root)).serve_forever()

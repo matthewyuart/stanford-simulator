@@ -1,6 +1,6 @@
 # Triton: overnight agent rules (read fully before touching anything)
 
-Several agents work on the Stanford map (`stanford.html`) at the same time. The main session integrates.
+Several agents work on the Stanford map (`index.html`, code in `src/`) at the same time. The main session integrates.
 
 Fixing a list of wrong spots or landmarks? Follow the workflow in `.claude/skills/spot-fixes/SKILL.md` (`/spot-fixes`).
 
@@ -12,23 +12,31 @@ Fixing a list of wrong spots or landmarks? Follow the workflow in `.claude/skill
 3. **Light and fast:** no quality loss, but stay inside the frame budget (below).
 
 ## File ownership: edit only your files and regions
+All paths below are in `src/` unless they say otherwise.
 | Owner | Files / regions |
 |---|---|
-| player+bike agent | `player.js` (new); in `kit.js` only `figure()` and the `// ---- input` + `// ---- character + camera rig state` sections inside `createApp` (movement, camera rig) |
-| sky/TOD/minimap agent | `sky.js`, `minimap.js` (new); in `kit.js` the palettes, `U`, `applyPalette`, `mixPalette`, `skyDome`, `FOG`, `// ---- time of day`; in `stanford.js` `buildingMat()` (night windows), `propMat()`/`PROTOS.lamp` (lamp glow), the `createApp({...})` palette/sun config, and the impostor `bakeImpostors()` hook |
+| player+bike agent | `player.js`; in `kit.js` only `figure()` and the `// ---- input` + `// ---- character + camera rig state` sections inside `createApp` (movement, camera rig) |
+| sky/TOD/minimap agent | `sky.js`, `minimap.js`; in `kit.js` the palettes, `U`, `applyPalette`, `mixPalette`, `skyDome`, `FOG`, `// ---- time of day`; in `stanford.js` `buildingMat()` (night windows), `propMat()`/`PROTOS.lamp` (lamp glow), the `createApp({...})` palette/sun config, and the impostor `bakeImpostors()` hook |
 | quad landmark agent | `landmarks-quad.js` only |
 | campus landmark agent | `landmarks-campus.js` only |
-| optimisation agent | `tools/`, `data/` formats, `loader.js` (new), the data-loading block at the very top of `stanford.js` (from `const load = async` to the `]);` of that `Promise.all`), `stanford.html`/`index.html` loading UI |
+| UI agent | `settings.js` (the one panel: every player-facing control goes here, never a new panel), `hud.css` |
+| online agent | `net.js`, `worker/`, `wrangler.jsonc`, `tools/mp_smoke.mjs` |
+| optimisation agent | `tools/`, `data/` formats, `loader.js`, the data-loading block at the very top of `stanford.js` (from `const load = async` to the `]);` of that `Promise.all`), the `index.html` loading UI |
 | research agent | docs in `data/styles/` only |
 
-If you need a change outside your area, write it into `AGENTS-REQUESTS.md` as `- [your role] file:fn: what and why`;
+If you need a change outside your area, write it into `docs/AGENTS-REQUESTS.md` as `- [your role] file:fn: what and why`;
 the main session applies it. When you must edit a shared file (kit.js, stanford.js), use the Edit tool with small
 exact replacements, and re-Read right before editing: others edit those files too. Never rewrite a whole shared file.
 
+## What ships, what doesn't
+- `labs/` (tree, grass and fountain labs, the sky tuner, Google 3D Tiles) is **local only**. `tools/build.mjs` writes `dist/` from an
+  explicit list and fails if lab code gets in. Never import `labs/` from `src/` except the guarded `labs/dev.js` line in `stanford.js`.
+- Tuning controls belong in `labs/`, player controls in Settings (`settings.js`). No other panels on the map.
+
 ## Running and looking
-- The dev server is already running at http://localhost:5173 (no-cache). **Never stop or restart it.**
-  - Working from your own clone or worktree (see the repo README)? Start your own server on a free port with
-    `python3 tools/serve.py <port>`, and leave 5173 and everyone else's ports alone.
+- `python3 tools/serve.py <port>` serves the repo (no-cache, this machine only). Use a free port and leave other agents' servers alone.
+  The map is at `/`, the labs at `/labs/treelab.html`, `/labs/grasslab.html`, `/labs/fountainlab.html`.
+- `npm run mp` serves the built site with the multiplayer worker at http://localhost:8787; `npm run mp:test` checks the room.
 - Use the built-in browser tools (`mcp__Claude_Browser__*`), but **open your own tab** with `tabs_create` and pass
   its `tabId` on every call. Never drive the `seed` tab or other agents' tabs.
 - The pane is often hidden, so rAF is throttled. Step frames yourself:
@@ -38,7 +46,7 @@ exact replacements, and re-Read right before editing: others edit those files to
 - Console handles:
   - `stanford.pos.set(x, y, z)`: move the player; use `stanford.heightAt(x, z)` for y.
   - `stanford.go(lat, lon)`: move to real coordinates.
-  - `triton.look(yaw, pitch, rig, zoom)`: aim the camera. rig 0 = Explore, 1 = Cinematic.
+  - `triton.look(yaw, pitch, rig, zoom)`: aim the camera. rig 0 = Explore, 1 = Cinematic, 2 = Poster, 3 = Ultrawide (default).
   - `triton.freeCam = { pos:[x,y,z], at:[x,y,z] }`: free camera; set it back to `null` afterwards.
   - `triton.bench(n)`: GPU-synced ms per frame, draw calls and triangles.
   - `triton.setQuality('high')`.
@@ -67,5 +75,5 @@ exact replacements, and re-Read right before editing: others edit those files to
 
 ## Done means
 Your feature works in a snapshot, adds no console errors, shows no regression at the spawn view (`triton.bench`
-before and after, reported), and you leave a short note in `AGENTS-LOG.md`
+before and after, reported), and you leave a short note in `docs/AGENTS-LOG.md`
 (`## <role> <time>: what changed, where, numbers, known gaps`).

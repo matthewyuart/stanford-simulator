@@ -99,15 +99,21 @@ project.
 
 ### Tresidder Memorial Union (`w26252222`; 1962)
 **Sources**
-- Commons "Tresidder Memorial Union outside.jpg": the CoHo walk.
-- Google satellite.
+- Commons "Tresidder Memorial Union outside.jpg": the CoHo walk, looking north along the east front.
+- Commons "Tressider Memorial Union.jpg", "Stanford Jazz Workshop 20220715 - 1.jpg": the bend, the spiral stair, mustard walls.
+- Commons "Stanford Campus Bike Shop outdoor service during the pandemic.jpg", "Tresidder Union Stanford April 2013.jpg": south and north ends.
+- tresidder.stanford.edu "2023.06.stanfordstudentspaces-8": stone circle, steps, pots. CAW Architects "Outdoor Dining" (red tables, since replaced).
+- Yelp photo QlMuMH-fOFx5Pu_Z8tvkPw: west court, court stair, string lights, heaters. Stanford Campus Tour image, Foursquare photo, studentaffairs "tresidder-union_1": terrace, low walls, steps.
+- Stanford Daily 2022-10-16 (photo and text), Stanford Report: The Arbor. PCAD: architects, patio.
+- Esri imagery: plan, roof shapes, umbrella positions. It shows white umbrellas; ground photos agree.
 
 **Description**
 - Low and two-storey: LiDAR eave 8.75 m, max 12.2 m.
-- The roof is a very shallow **red tile** hip.
-- A white fascia and a deep white soffit canopy along the plaza side.
-- Cardinal-red vertical banners on the walk.
-- A glazed ground floor of shops and cafés.
+- Shallow **red tile gables** on dark outriggers: a bent spine, a north wing, a hipped south wing round a mechanical well.
+- An external upper gallery with steel pickets and ochre posts oversails the ground floor on folded cream soffits.
+- Glass that peaks between concrete piers, mustard plaster, red banners with a white head.
+- "The Arbor" here is the student bar in Tresidder's west courtyard, not the Arboretum.
+- The red market umbrellas in "Stanford University red umbrellas.jpg" are at Florence Moore, per the Commons description, not Tresidder.
 
 ### Stanford Bookstore (`w232805686`)
 - Buff stucco with storefront glass.

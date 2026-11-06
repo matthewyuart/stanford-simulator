@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "installCommand": "",
-  "buildCommand": "python3 tools/pack.py --no-repack",
+  "installCommand": "npm ci",
+  "buildCommand": "node tools/build.mjs --no-repack",
   "outputDirectory": "dist"
 }

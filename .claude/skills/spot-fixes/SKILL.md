@@ -28,11 +28,11 @@ One agent per cluster of spots that share a file region, about 8 at most, all la
 
 | Cluster | Where the code lives |
 |---|---|
-| Main Quad | `landmarks-quad.js` |
-| A campus landmark | its own builder in `landmarks-campus.js` |
+| Main Quad | `src/landmarks-quad.js` |
+| A campus landmark | its own builder in `src/landmarks-campus.js` |
 | Wrong colours | `data/styles/*.json` (re-pack with `tools/pack_data.py`) |
-| Racks, lamps, props | `streetProps()` and placement in `stanford.js` |
-| Terrain and ground paint | grading and `paintGroundInto` in `stanford.js` |
+| Racks, lamps, props | `streetProps()` and placement in `src/stanford.js` |
+| Terrain and ground paint | grading and `paintGroundInto` in `src/stanford.js` |
 
 Give each agent a short role prefix for its snapshots. If an agent dies on a network error, resume it with
 `SendMessage` so it keeps its context, and tell it to re-Read files first.
@@ -49,7 +49,7 @@ Give each agent a short role prefix for its snapshots. If an agent dies on a net
 - Style and budgets from `AGENTS.md`: low-poly, flat colour plus gradients, ≤ 20k tris per building, no new draw calls
   or materials if possible.
 - Done = matches photos from the user's view and at ground level, no console errors, GL error 0, bench before and after,
-  a note in `AGENTS-LOG.md`, no commit.
+  a note in `docs/AGENTS-LOG.md`, no commit.
 
 ### Rules to repeat in the brief (each one cost us something)
 
@@ -61,7 +61,7 @@ Give each agent a short role prefix for its snapshots. If an agent dies on a net
 - **Third-party models:** `AGENTS.md` forbids importing them. Only if the user explicitly asks, and only with a licence
   that allows it (record source, author, licence). Downloads go in their own scratch directory and are never executed.
 - **Servers:** own port with `python3 tools/serve.py <unusual port>`, in your own tab. Leave other ports alone. Don't
-  assume 5173 is up. Stop your server when done.
+  assume any server is up. Stop your server when done.
 - **Tabs:** close them when done. Stale game tabs keep using the GPU: leftovers took spawn from about 18 ms to 30 ms and
   made every other agent's bench meaningless.
 - **Viewport:** a hidden pane reports 0x0 and a false GL error 1286. On a loaded page, `resize_window` to 1276x900 first
@@ -78,8 +78,8 @@ Give each agent a short role prefix for its snapshots. If an agent dies on a net
 - `separateCoplanar` pushes overlapping faces apart and can move a wall back by about 1 m. Keep overlays at least 9 cm
   proud of a wall, or tilt them more than about 3 degrees. It also causes doubled paving joints and glass losing to the
   wall behind it.
-- Replacing an OSM building: add its id to `replaces` and the builder to `builders` in `landmarks-campus.js`.
-- Paving instead of lawn: add the polygon to `PAVED` in `stanford.js`, which also removes the grass blades there.
+- Replacing an OSM building: add its id to `replaces` and the builder to `builders` in `src/landmarks-campus.js`.
+- Paving instead of lawn: add the polygon to `PAVED` in `src/stanford.js`, which also removes the grass blades there.
 - Trees in sunken or raised zones need `groundTop()`, and lamps may need filtering (see `seqNoLamp`).
 - The map and the 2020 LiDAR predate recent buildings (CoDa, the 2025 GSE). Those need photos for heights too.
 

@@ -12,3 +12,7 @@ __pycache__/
 node_modules/
 .env*
 .vercel
+
+.wrangler/
+.dev.vars
+data/roofs-preview-*.png

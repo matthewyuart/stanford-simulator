@@ -6206,12 +6206,6 @@
    "pitch_deg": 40.4,
    "ridge_deg": 65.2,
    "cover": 0.79
-  },
-  "row": {
-   "kind": "colonial",
-   "wall": "#e4d7b5",
-   "roof": "#7f7c78",
-   "trim": "#f5f2ea"
   }
  },
  {
@@ -6321,12 +6315,6 @@
    "pitch_deg": null,
    "ridge_deg": null,
    "cover": 0.67
-  },
-  "row": {
-   "kind": "modern",
-   "wall": "#96573b",
-   "roof": "#4f4640",
-   "trim": "#3d3a36"
   }
  },
  {
@@ -6770,12 +6758,6 @@
    "pitch_deg": 25.4,
    "ridge_deg": 80.1,
    "cover": 2.59
-  },
-  "row": {
-   "kind": "colonial",
-   "wall": "#efe7d6",
-   "roof": "#5b5c60",
-   "trim": "#fbf8f0"
   }
  },
  {
@@ -6937,13 +6919,6 @@
    "pitch_deg": 38.1,
    "ridge_deg": 165.2,
    "cover": 0.87
-  },
-  "row": {
-   "kind": "colonial",
-   "wall": "#ebe4d3",
-   "roof": "#574a43",
-   "trim": "#ffffff",
-   "door": "#2f4f8a"
   }
  },
  {
@@ -7169,12 +7144,6 @@
    "pitch_deg": 23.5,
    "ridge_deg": 155.0,
    "cover": 0.79
-  },
-  "row": {
-   "kind": "colonial",
-   "wall": "#d8d1a8",
-   "roof": "#6c6d6f",
-   "trim": "#f6f3ea"
   }
  },
  {
@@ -7233,13 +7202,6 @@
    "pitch_deg": 38.7,
    "ridge_deg": 156.4,
    "cover": 0.85
-  },
-  "row": {
-   "kind": "colonial",
-   "wall": "#b6c9c3",
-   "roof": "#76797b",
-   "trim": "#f3f1ea",
-   "door": "#f3f1ea"
   }
  },
  {
@@ -7411,12 +7373,6 @@
    "ridge_deg": 154.6,
    "cover": 9.32,
    "note": "cover out of range - LiDAR heights not applied"
-  },
-  "row": {
-   "kind": "colonial",
-   "wall": "#e3cf8d",
-   "roof": "#6f6b66",
-   "trim": "#f4efe2"
   }
  },
  {

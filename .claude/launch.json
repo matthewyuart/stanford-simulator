@@ -2,15 +2,6 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "stanford",
-      "runtimeExecutable": "python3",
-      "runtimeArgs": [
-        "tools/serve.py",
-        "5190"
-      ],
-      "port": 5190
-    },
-    {
       "name": "stanford-sim",
       "runtimeExecutable": "python3",
       "runtimeArgs": [
@@ -20,13 +11,15 @@
       "port": 5207
     },
     {
-      "name": "fountainlab",
-      "runtimeExecutable": "python3",
+      "name": "cloudflare",
+      "runtimeExecutable": "npx",
       "runtimeArgs": [
-        "tools/serve.py",
-        "5244"
+        "wrangler",
+        "dev",
+        "--port",
+        "8787"
       ],
-      "port": 5244
+      "port": 8787
     }
   ]
 }

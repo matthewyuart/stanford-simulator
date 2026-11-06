@@ -1,5 +1,5 @@
 // Headless-Chrome load + runtime profiler for the Stanford map (its own browser; never touches the shared pane).
-//   node tools/cdp_profile.mjs [--url http://localhost:5173/stanford.html] [--runs 3] [--cpu] [--bench] [--hitch]
+//   node tools/cdp_profile.mjs [--url http://localhost:5190/] [--runs 3] [--cpu] [--bench] [--hitch]
 // Reports: transfer bytes per resource, time to first rendered frame, performance measures ('data:*', 'load:*'),
 // optional CPU profile of the load grouped by function (--cpu), triton.bench() at 4 spots (--bench), and the
 // main-thread cost of crossing a local ground tile (--hitch).
@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1]?.startsWith('--') || i + 1 >= process.argv.length ? true : process.argv[i + 1]); };
-const URL_ = arg('url', 'http://localhost:5173/stanford.html'), RUNS = +arg('runs', 1);
+const URL_ = arg('url', 'http://localhost:5190/'), RUNS = +arg('runs', 1);
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const W = 1276, H = 1598, DPR = 2, PORT = 9300 + Math.floor(Math.random() * 500);
 const sleep = ms => new Promise(r => setTimeout(r, ms));

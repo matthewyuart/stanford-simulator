@@ -1,0 +1,1558 @@
+// Shared kit for the "flat shapes + gradients" explorations.
+// Core idea: no textures, no physical lighting. Every color is a function of
+// world height (gradient), distance (atmospheric fog to the horizon color),
+// and optionally a single designed two-tone light.
+import * as THREE from 'three';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
+import { createSky, timeOfDay } from './sky.js';
+import { WEATHER } from './clouds.js';
+import { createAvatar } from './player.js';
+import { createSettings } from './settings.js';
+
+const V3 = THREE.Vector3;
+
+// ---------------------------------------------------------------- palettes
+export const PALETTES = {
+  dawn:  { skyTop: '#5b7cd2', skyMid: '#a9b6e8', horizon: '#f7d8c6', floor: '#4a5bab', shade: '#5360ab', poolCol: '#ffb48a', screenCenter: '#ffe8cc', screenEdge: '#f0603a', glow: 1.0 },
+  dusk:  { skyTop: '#16279a', skyMid: '#4753c2', horizon: '#dcb3c8', floor: '#151d66', shade: '#1b2168', poolCol: '#ff7a45', screenCenter: '#ffd6a2', screenEdge: '#ff4320', glow: 1.35 },
+  night: { skyTop: '#05082e', skyMid: '#111a66', horizon: '#3b3b8c', floor: '#060930', shade: '#070a33', poolCol: '#ff6a2a', screenCenter: '#ffe4b0', screenEdge: '#ff561c', glow: 1.9 },
+};
+
+// Uniforms shared by every material, so palette / fog / light changes are global.
+export const U = {
+  uSkyTop: { value: new THREE.Color() },
+  uSkyMid: { value: new THREE.Color() },
+  uHorizon: { value: new THREE.Color() },
+  uFloor: { value: new THREE.Color() },
+  uShadeColor: { value: new THREE.Color() },
+  uPoolCol: { value: new THREE.Color() },
+  uCenter: { value: new THREE.Color() },
+  uEdge: { value: new THREE.Color() },
+  uGlowMul: { value: 1 },
+  uFogNear: { value: 25 },
+  uFogFar: { value: 520 },
+  uFogPow: { value: 1 },
+  uShade: { value: 0 },
+  uLightDir: { value: new V3(0.65, 0.55, 0.5).normalize() },
+  uSunTint: { value: new THREE.Color(1, 1, 1) },
+  uTime: { value: 0 },
+  uWind: { value: new THREE.Vector2(1, 0.35) },
+  uShadowOn: { value: 0 },
+  uShadowMap: { value: Object.assign(new THREE.DepthTexture(1, 1), { compareFunction: THREE.LessEqualCompare, needsUpdate: true }) }, // a sampler2DShadow needs a compare-mode depth texture bound, even unused
+  uShadowMatrix: { value: new THREE.Matrix4() },
+  uShadowTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
+  uFocus: { value: new THREE.Vector3() }, // the character's chest: foliage between it and the camera dissolves
+  // Shading model. 0 = the paper-theatre look (shade lerps toward uShadeColor). 1 = Genshin/BotW: shade multiplies
+  // the surface by a cool sky fill (hue preserved), faces turned from the sun get a lighter fill than cast
+  // shadow, and down-facing surfaces catch a warm ground bounce (data/styles/look-research.md #1).
+  uShadeModel: { value: 0 },
+  uFill: { value: new THREE.Color(0.42, 0.50, 0.58) },
+  uBounce: { value: new THREE.Color(0.30, 0.22, 0.12) },
+  // time of day (sky.js): all default to "off", so materials that don't spread U behave as before
+  uNight: { value: 0 },                            // 0 day .. 1 night: lit windows, lanterns, stars
+  uSunDir: { value: new V3(0, 1, 0) },             // the real sun (uLightDir may be the moon, or a lifted sun)
+  uFogGlow: { value: new THREE.Color(0, 0, 0) },   // sun-side glow added to the fog/horizon colour
+  uGradeAmt: { value: 0 }, uGradeMul: { value: new THREE.Color(1, 1, 1) }, uGradeDesat: { value: 0 }, uGradeLeaf: { value: 1 }, // low-light exposure grade
+  // lamps and floodlights (sky.js bakeNightLights): a map of warm pools, read only while uLampAmt > 0
+  uLampTex: { value: null }, uLampRect: { value: new THREE.Vector4() }, uLampY: { value: new THREE.Vector2(0, 1) }, uLampAmt: { value: 0 }, uLampWarm: { value: 0 },
+  uGold: { value: 0 }, // 0 .. 1 golden hour on buildings (toonShade, window glints)
+  // aerial perspective (FOG): x distance density 1/m (0 = the legacy linear uFogNear..uFogFar fog), y height-fog density,
+  // z height-fog falloff 1/m, w height-fog base y; uFogMisc: x max fog, y aerial desaturation
+  uFogExp: { value: new THREE.Vector4(0, 0, 0.03, 0) }, uFogMisc: { value: new THREE.Vector2(1, 0) },
+  // cloud shadows (SHADOW): the sky's cloud deck projected along uCloudSun onto the world; uCloudShadow = darkening
+  uCloudTex: { value: null }, uCloudShadow: { value: 0 }, uCloudCover: { value: 0.5 }, uCloudH: { value: 1500 },
+  uCloudSun: { value: new V3(0, 1, 0) }, uCloudDrift: { value: new THREE.Vector2() },
+};
+
+function applyPalette(p) {
+  U.uSkyTop.value.set(p.skyTop); U.uSkyMid.value.set(p.skyMid);
+  U.uHorizon.value.set(p.horizon); U.uFloor.value.set(p.floor);
+  U.uShadeColor.value.set(p.shade); U.uPoolCol.value.set(p.poolCol);
+  U.uCenter.value.set(p.screenCenter); U.uEdge.value.set(p.screenEdge);
+  U.uGlowMul.value = p.glow;
+  U.uSunTint.value.set(p.sun ?? '#ffffff');
+}
+
+function mixPalette(a, b, t) {
+  const out = {};
+  for (const k in a) {
+    out[k] = typeof a[k] === 'number' ? a[k] + (b[k] - a[k]) * t
+      : new THREE.Color(a[k]).lerp(new THREE.Color(b[k]), t);
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- shaders
+// Sun shadows from an orthographic depth map; 3x3 PCF keeps edges soft enough to band nicely.
+// Cloud shadows: the clouds' weather map (clouds.js) traced along the light onto the world, so the shadows on the
+// lawns are the clouds overhead. Off (uCloudShadow 0) at night.
+export const SHADOW = /* glsl */`
+uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex; uniform mat4 uShadowMatrix; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH; uniform vec2 uShadowTexel, uCloudDrift; uniform vec3 uCloudSun;
+${WEATHER}
+float cloudShadow(vec3 wp){
+  if (uCloudShadow <= 0.0) return 1.0;
+  return 1.0 - uCloudShadow * cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 0.0).x;
+}
+float shadowAt(vec3 wp){
+  float cs = cloudShadow(wp);
+  if (uShadowOn < 0.01) return cs; // uShadowOn doubles as strength (time of day fades shadows out at night)
+  vec4 sc = uShadowMatrix * vec4(wp, 1.0); vec3 p = sc.xyz / sc.w;
+  if (p.x < 0. || p.x > 1. || p.y < 0. || p.y > 1. || p.z > 1.) return cs;
+  // bilinear-weighted 4x4 PCF (a smooth 3x3 tent): shadow edges slide continuously instead of stepping a texel
+  // at a time, so eave and canopy shadows no longer leave dotted streaks on walls and lawns. The same filter as
+  // 16 depth compares, done as 4 hardware-filtered ones: each pair of texel columns (weights 1-f,1 and 1,f) is one
+  // bilinear compare placed between them by its weight ratio.
+  vec2 t = p.xy / uShadowTexel - 0.5, f = fract(t), base = (floor(t) + 0.5) * uShadowTexel;
+  vec2 wa = 2.0 - f, wb = 1.0 + f, oa = (1.0 / wa - 1.0) * uShadowTexel, ob = (1.0 + f / wb) * uShadowTexel;
+  float z = p.z - 0.0008;
+  float s = wa.x * wa.y * texture(uShadowMap, vec3(base + oa, z)) + wb.x * wa.y * texture(uShadowMap, vec3(base + vec2(ob.x, oa.y), z))
+          + wa.x * wb.y * texture(uShadowMap, vec3(base + vec2(oa.x, ob.y), z)) + wb.x * wb.y * texture(uShadowMap, vec3(base + ob, z));
+  return mix(1.0, s / 9.0, min(uShadowOn, 1.0)) * cs;
+}`;
+
+// Foliage never blocks the view (as in Genshin / BotW the camera passes through it): fragments close to the
+// lens, or inside a soft cone around the camera-to-character sightline, are dithered away (screen-door,
+// so it stays opaque, sorts correctly and still casts shadows).
+export const CAMFADE = /* glsl */`
+uniform vec3 uFocus;
+float bayer4(vec2 p){ ivec2 q = ivec2(mod(p, 4.0)); int i = q.x + q.y * 4;
+  int b[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5); return (float(b[i]) + 0.5) / 16.0; }
+void camFade(vec3 wp){
+  float a = smoothstep(1.5, 6.0, distance(wp, cameraPosition));
+  vec3 ab = uFocus - cameraPosition; float t = dot(wp - cameraPosition, ab) / max(dot(ab, ab), 1e-4);
+  if (t > 0.0 && t < 1.0) { float r = mix(5.5, 1.8, t); a = min(a, smoothstep(r * 0.55, r, distance(wp, cameraPosition + ab * t))); } // a cone, wide at the lens
+  // head-room pocket: low foliage around the character dissolves, so you can always stand under a canopy
+  a = min(a, max(smoothstep(2.2, 3.4, distance(wp.xz, uFocus.xz)), smoothstep(uFocus.y + 1.6, uFocus.y + 2.8, wp.y)));
+  if (a < 0.999 && a < bayer4(gl_FragCoord.xy)) discard;
+}
+// Distance LOD crossfade: x..y is the band (from the character), z = +1 dissolve out beyond it, -1 dissolve in.
+// Uses the instance's origin so a whole tree fades together; the two directions use complementary dither.
+uniform vec3 uLodFade;
+void lodFade(vec3 origin){
+  if (uLodFade.z == 0.0) return;
+  float k = smoothstep(uLodFade.x, uLodFade.y, distance(origin.xz, uFocus.xz)), b = bayer4(gl_FragCoord.xy);
+  if (uLodFade.z > 0.0 ? k > b : 1.0 - k >= b) discard;
+}`;
+
+// Fog colour = the sky's horizon colour in that direction (uHorizon plus a sun-side glow that depends only on the
+// horizontal view direction), so the sky dome (sky.js) and fogged terrain meet seamlessly all round.
+// todGrade: the night exposure grade on lit surfaces; applyFogE adds emission (windows, lanterns) after the grade.
+// toonShade(col, n, d, sh, s): d = dot(n, light), sh = shadow-map visibility (0..1), s = shade strength.
+// Hosts declare uShadeColor and uSunTint themselves.
+export const TOON = /* glsl */`
+uniform vec3 uFill, uBounce; uniform float uShadeModel, uGold;
+// Shadow is never lighter than the sunlit surface it falls on: the cool fill keeps its hue but is held to at most
+// 60% of the lit luminance (Genshin's two-tone split), easing off at dusk/night when the sun no longer dominates.
+vec3 shadeCap(vec3 shade, vec3 lit){
+  const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
+  float k = mix(1.0, 0.6, smoothstep(0.15, 0.45, dot(uSunTint, Y)));
+  return shade * min(1.0, k * dot(lit, Y) / max(dot(shade, Y), 1e-4)); }
+vec3 toonShade(vec3 col, vec3 n, float d, float sh, float s){
+  vec3 lit = col * uSunTint;
+  if (uShadeModel < 0.5) return mix(shadeCap(mix(col, uShadeColor, s), lit), lit, smoothstep(-0.02, 0.06, d) * sh);
+  float nl = smoothstep(-0.05, 0.12, d);
+  vec3 full = col * mix(vec3(1.0), uFill, s), away = col * mix(vec3(1.0), uFill, s * 0.62);
+  vec3 shade = shadeCap(mix(full, away, 1.0 - nl) + col * uBounce * max(-n.y, 0.0) * 0.35, lit);
+  // Sunlit walls step down as they turn from the sun, so two lit faces of a box differ. Ground and roofs stay at full lit.
+  float wall = 1.0 - smoothstep(0.5, 0.9, abs(n.y));
+  float ramp = mix(1.0, mix(0.8, 1.0, smoothstep(0.1, 0.6, d)), wall);
+  // Same for walls turned away: darker as they face further from the sun. After shadeCap, which would flatten it, and it never touches cast shadow (d > -0.05).
+  shade *= mix(1.0, mix(1.0, 0.78, smoothstep(0.05, 0.5, -d)), wall);
+  // Golden hour: what faces the low sun glows, walls and roof slopes but not the ground, against the cool shade side.
+  lit *= mix(vec3(1.0), vec3(1.26, 1.06, 0.82), uGold * smoothstep(0.0, 0.5, d) * (1.0 - smoothstep(0.9, 1.0, n.y)));
+  return mix(shade, lit * ramp, nl * sh);
+}`;
+
+// Aerial perspective (look-research #2): exponential distance fog plus analytic height fog (iq), capped at
+// uFogMisc.x so far silhouettes survive, with slight desaturation. uFogExp.x == 0 keeps the legacy linear fog.
+export const FOG = /* glsl */`
+uniform vec3 uHorizon, uSunDir, uFogGlow, uGradeMul; uniform float uFogNear, uFogFar, uFogPow, uGradeAmt, uGradeDesat, uGradeLeaf, uLampAmt, uLampWarm;
+uniform sampler2D uLampTex; uniform vec4 uLampRect; uniform vec2 uLampY;
+uniform vec4 uFogExp; uniform vec2 uFogMisc;
+float fogF(vec3 wp){ vec3 rd = wp - cameraPosition; float d = length(rd);
+  if (uFogExp.x <= 0.0) return pow(clamp((d - uFogNear) / (uFogFar - uFogNear), 0., 1.), uFogPow);
+  float ry = rd.y / max(d, 1e-3), b = uFogExp.z; ry = abs(ry) < 1e-3 ? 1e-3 : ry;
+  float fh = uFogExp.y * exp(-b * (cameraPosition.y - uFogExp.w)) * (1.0 - exp(-d * ry * b)) / (ry * b);
+  return min(1.0 - exp(-d * uFogExp.x - max(fh, 0.0)), uFogMisc.x); }
+vec3 aerial(vec3 c, float f){ return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), f * uFogMisc.y); }
+vec3 fogColor(vec3 v){ float g = max(dot(normalize(vec3(v.x, 0.0, v.z) + 1e-6), uSunDir), 0.0); g *= g; return uHorizon + uFogGlow * g * g * (0.4 + 0.6 * g); }
+// Low light takes colour before it takes brightness: stone keeps some value while foliage, dry grass and tile, whose
+// colour is most of what they have, drop away (and come back under a lamp).
+vec3 todGrade(vec3 c){ if (uGradeAmt <= 0.0) return c;
+  float Y = dot(c, vec3(0.2126, 0.7152, 0.0722)), hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
+  float leaf = max(smoothstep(0.0, 0.3, (c.g - max(c.r, c.b)) / max(Y, 1e-3)), smoothstep(0.66, 0.88, sat));
+  return mix(c, mix(c, vec3(Y), uGradeDesat) * uGradeMul * mix(1.0, uGradeLeaf, leaf), uGradeAmt); }
+// Warm light from the lamp map, falling off above each light's reach.
+vec3 lampLight(vec3 c, vec3 wp){ if (uLampAmt <= 0.0) return vec3(0.0);
+  vec2 uv = (wp.xz - uLampRect.xy) * uLampRect.zw;
+  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
+  vec4 l = texture2D(uLampTex, uv); if (l.r < 0.004) return vec3(0.0);
+  float up = wp.y - (uLampY.x + l.g * uLampY.y), reach = l.b * 96.0 + 0.5;
+  float Y = dot(c, vec3(0.2126, 0.7152, 0.0722)), hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
+  float leaf = max(smoothstep(0.0, 0.3, (c.g - max(c.r, c.b)) / max(Y, 1e-3)), smoothstep(0.66, 0.88, sat));
+  return c * mix(vec3(2.6, 1.56, 0.7), vec3(3.4, 1.7, 0.58), uLampWarm) * mix(1.0, 0.4, leaf) * l.r * uLampAmt * (1.0 - smoothstep(reach * 0.55, reach, up)); } // lawns and leaves take the light less than stone
+vec3 applyFog(vec3 c, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f), fogColor(wp - cameraPosition), f); }
+vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f) + e, fogColor(wp - cameraPosition), f); }`;
+
+const VS = /* glsl */`
+uniform float uTime, uSway;
+varying vec3 vWorld; varying vec3 vN; varying vec2 vUv; varying float vLY; varying vec3 vOrigin;
+void main(){ vUv = uv; vLY = position.y;
+  mat4 m = modelMatrix;
+  #ifdef USE_INSTANCING
+  m = modelMatrix * instanceMatrix;
+  #endif
+  vec4 wp = m * vec4(position, 1.0);
+  if (uSway > 0.) { float k = uSway * max(wp.y - m[3].y, 0.) * 0.02;
+    wp.x += sin(uTime * 1.4 + m[3].x * 0.3 + wp.y * 0.15) * k; wp.z += cos(uTime * 1.1 + m[3].z * 0.3) * k * 0.7; }
+  vOrigin = m[3].xyz; vWorld = wp.xyz; vN = normalize(mat3(m) * normal); gl_Position = projectionMatrix * viewMatrix * wp; }`;
+
+const STYLE_FS = /* glsl */`${FOG}${SHADOW}${CAMFADE}
+uniform vec3 uBottom, uTop; uniform vec2 uYRange; uniform float uStripes;
+uniform vec3 uLightDir, uShadeColor, uSunTint, uPaintCol; uniform float uShade, uShadeScale, uPaint;
+${TOON}
+uniform sampler2D uMap; uniform float uUseMap, uLocalY, uCamFade, uTintVar, uNight; uniform vec3 uNightGlow;
+varying vec3 vWorld; varying vec3 vN; varying vec2 vUv; varying float vLY; varying vec3 vOrigin;
+void main(){
+  if (uUseMap > 0.5 && texture2D(uMap, vUv).a < 0.5) discard;
+  if (uCamFade > 0.5) camFade(vWorld);
+  lodFade(vOrigin);
+  float t = clamp((mix(vWorld.y, vLY, uLocalY) - uYRange.x) / (uYRange.y - uYRange.x), 0., 1.);
+  vec3 col = mix(uBottom, uTop, t);
+  if (uTintVar > 0.) { float h = fract(sin(dot(vOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453); // per-instance hue drift
+    col *= mix(vec3(1.0), mix(vec3(1.06, 1.03, 0.86), vec3(0.88, 0.98, 1.05), h) * (0.92 + 0.14 * fract(h * 7.3)), uTintVar); }
+  if (uStripes > 0.) col *= 1.0 - 0.16 * smoothstep(0.3, 0.5, abs(fract(vUv.x * uStripes) - 0.5));
+  if (uPaint > 0.) { // weathered diagonal paint marks
+    float band = smoothstep(0.86, 0.9, fract(dot(vWorld, vec3(0.06, 0.09, 0.045))));
+    float rough = fract(sin(dot(floor(vWorld * 2.5), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    col = mix(col, uPaintCol, band * step(0.3, rough) * uPaint);
+  }
+  float s = uShade * uShadeScale;
+  if (s > 0.) {
+    vec3 n = normalize(vN); if (!gl_FrontFacing) n = -n;
+    col = toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.08), s);
+  }
+  // nightGlow: warm light at night (lantern-lit arcades, lit glass), brightest toward the top of the y-range
+  gl_FragColor = vec4(applyFogE(col, uNightGlow * uNight * (0.35 + 0.65 * t), vWorld), 1.0);
+}`;
+
+export function styleMat(bottom, top, y0, y1, { stripes = 0, map = null, shadeScale = 1, side = THREE.FrontSide, sway = 0, paint = null, local = false, camFade = false, tintVar = 0, nightGlow = null } = {}) {
+  return new THREE.ShaderMaterial({
+    vertexShader: VS, fragmentShader: STYLE_FS, side,
+    uniforms: {
+      ...U,
+      uBottom: { value: new THREE.Color(bottom) }, uTop: { value: new THREE.Color(top) },
+      uYRange: { value: new THREE.Vector2(y0, y1) }, uStripes: { value: stripes },
+      uMap: { value: map }, uUseMap: { value: map ? 1 : 0 }, uShadeScale: { value: shadeScale }, uSway: { value: sway },
+      uPaintCol: { value: new THREE.Color(paint ?? '#000') }, uPaint: { value: paint ? 1 : 0 }, uLocalY: { value: local ? 1 : 0 }, uCamFade: { value: camFade ? 1 : 0 }, uLodFade: { value: new THREE.Vector3() }, uTintVar: { value: tintVar }, uNightGlow: { value: new THREE.Color(nightGlow ?? '#000') },
+    },
+  });
+}
+
+// Glowing paper screen: warm core near the floor, saturated vermilion toward the top.
+function screenMat() {
+  return new THREE.ShaderMaterial({
+    vertexShader: VS, side: THREE.DoubleSide, uniforms: { ...U },
+    fragmentShader: /* glsl */`${FOG}
+    uniform vec3 uCenter, uEdge; uniform float uGlowMul;
+    varying vec3 vWorld; varying vec3 vN; varying vec2 vUv;
+    void main(){
+      float hx = abs(vUv.x - 0.5) * 2.0;
+      float k = (1.0 - smoothstep(0.0, 1.05, vUv.y)) * (1.0 - 0.5 * pow(hx, 4.0));
+      vec3 col = mix(uEdge, uCenter, k) * uGlowMul;
+      gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+    }`,
+  });
+}
+
+function skyDome() {
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1200, 32, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, uniforms: { ...U }, vertexShader: VS,
+    fragmentShader: /* glsl */`
+    uniform vec3 uSkyTop, uSkyMid, uHorizon; varying vec3 vWorld;
+    void main(){ float h = normalize(vWorld - cameraPosition).y;
+      vec3 c = mix(uHorizon, uSkyMid, smoothstep(0.0, 0.22, h));
+      c = mix(c, uSkyTop, smoothstep(0.12, 0.65, h));
+      gl_FragColor = vec4(c, 1.0); }`,
+  }));
+  m.renderOrder = -1; m.frustumCulled = false;
+  return m;
+}
+
+// Mirror floor: projected reflection, slight vertical smear, tinted toward
+// the floor color nearby and the horizon color far away.
+const MirrorShader = {
+  uniforms: {
+    color: { value: null }, tDiffuse: { value: null }, textureMatrix: { value: null },
+    uReflect: { value: 0.75 }, uBlur: { value: 0.003 }, uRipple: { value: 0 }, uTime: { value: 0 },
+  },
+  vertexShader: /* glsl */`
+  uniform mat4 textureMatrix; varying vec4 vUvP; varying vec3 vWorld;
+  void main(){ vUvP = textureMatrix * vec4(position, 1.0); vec4 wp = modelMatrix * vec4(position, 1.0);
+    vWorld = wp.xyz; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+  fragmentShader: /* glsl */`${FOG}
+  uniform sampler2D tDiffuse; uniform vec3 uFloor; uniform float uReflect, uBlur, uRipple, uTime;
+  varying vec4 vUvP; varying vec3 vWorld;
+  void main(){
+    vec2 uv = vUvP.xy / vUvP.w; vec3 r = vec3(0.);
+    uv += vec2(sin(vWorld.x * 2.3 + uTime * 1.3) + sin(vWorld.z * 3.1 - uTime * 1.7),
+               cos(vWorld.z * 2.0 + uTime * 1.1) + sin(vWorld.x * 2.9 - uTime * 0.9)) * 0.0022 * uRipple;
+    for (int i = -3; i <= 3; i++) r += texture2D(tDiffuse, uv + vec2(0., float(i) * uBlur)).rgb;
+    r /= 7.0;
+    float f = fogF(vWorld);
+    vec3 base = mix(uFloor, uHorizon, f);
+    gl_FragColor = vec4(mix(base, r, uReflect * (0.6 + 0.4 * f)), 1.0);
+  }`,
+};
+
+export function makeMirror(geometry, { blur = 0.003, ripple = 0, reflect = 0.75 } = {}) {
+  const dpr = Math.min(devicePixelRatio, 2);
+  const m = new Reflector(geometry, {
+    textureWidth: innerWidth * dpr * 0.5, textureHeight: innerHeight * dpr * 0.5, clipBias: 0.003, shader: MirrorShader,
+  });
+  Object.assign(m.material.uniforms, { uHorizon: U.uHorizon, uFogNear: U.uFogNear, uFogFar: U.uFogFar, uFogPow: U.uFogPow, uFloor: U.uFloor, uTime: U.uTime });
+  m.material.uniforms.uBlur.value = blur; m.material.uniforms.uRipple.value = ripple; m.material.uniforms.uReflect.value = reflect;
+  m.rotateX(-Math.PI / 2);
+  addEventListener('resize', () => m.getRenderTarget().setSize(innerWidth * dpr * 0.5, innerHeight * dpr * 0.5));
+  return m;
+}
+
+// Matte floor with painted light pools (from screens) and soft contact shadows.
+function matteFloorMat(pools, shadows) {
+  return new THREE.ShaderMaterial({
+    vertexShader: VS,
+    uniforms: { ...U, uPools: { value: pools }, uShadows: { value: shadows } },
+    fragmentShader: /* glsl */`${FOG}
+    uniform vec3 uFloor, uPoolCol; uniform float uGlowMul;
+    uniform vec3 uPools[8]; uniform vec3 uShadows[16];
+    varying vec3 vWorld; varying vec3 vN; varying vec2 vUv;
+    void main(){
+      vec3 col = uFloor;
+      for (int i = 0; i < 8; i++) { if (uPools[i].y <= 0.) continue;
+        float d = length(vWorld.xz - uPools[i].xz) / uPools[i].y;
+        col += uPoolCol * uGlowMul * 0.32 * exp(-d * d); }
+      for (int i = 0; i < 16; i++) { if (uShadows[i].y <= 0.) continue;
+        float d = length(vWorld.xz - uShadows[i].xz) / uShadows[i].y;
+        col *= 1.0 - 0.45 * exp(-d * d * 2.5); }
+      gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+    }`,
+  });
+}
+
+const PostShader = {
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uGrain: { value: 0.03 }, uVignette: { value: 0.35 }, uPoster: { value: 0 },
+    uShoulder: { value: 0 }, uLift: { value: new THREE.Vector3() }, uGain: { value: new THREE.Vector3() }, uSat: { value: 1 }, uSpeed: { value: 0 } },
+  vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */`
+  uniform sampler2D tDiffuse; uniform float uTime, uGrain, uVignette, uPoster, uShoulder, uSat, uSpeed; uniform vec3 uLift, uGain; varying vec2 vUv;
+  float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+  void main(){
+    vec3 c = texture2D(tDiffuse, vUv).rgb;
+    if (uSpeed > 0.001) { // speed blur: the edges streak in toward the middle, the centre stays sharp (whatever was
+      vec2 d = vUv - 0.5;   // already added to c, like bloom, is kept: only the scene's own detail is smeared)
+      float m = uSpeed * smoothstep(0.234, 0.535, length(d)); // reaches 70% of the way in from the edges it used to
+      if (m > 0.002) {
+        vec3 base = texture2D(tDiffuse, vUv).rgb, sum = vec3(0.);
+        float j = hash(gl_FragCoord.xy); // per-pixel jitter: one smooth smear instead of stepped copies
+        for (int i = 1; i <= 8; i++) sum += texture2D(tDiffuse, vUv - d * ((float(i) - j) * 0.016 * m)).rgb;
+        c += (sum / 8.0 - base) * min(1.0, m * 1.4);
+      }
+    }
+    if (uShoulder > 0.5) { // highlight-only shoulder: palette colours below 0.8 stay exact, the sun/lamps roll off
+      c = mix(c, 0.8 + 0.2 * (1.0 - exp(-(c - 0.8) / 0.2)), step(0.8, c));
+      float l = dot(c, vec3(0.2126, 0.7152, 0.0722));                // tiny 3-way grade: cool lift, warm gain, mid saturation
+      c = c + uLift * (1.0 - l) * (1.0 - l) + uGain * l * l;
+      c = mix(vec3(l), c, mix(1.0, uSat, 4.0 * l * (1.0 - l)));
+    }
+    float n = hash(gl_FragCoord.xy + fract(uTime) * 91.7) - 0.5;
+    if (uPoster > 0.) { // screen-print banding with dithered steps
+      vec3 s = pow(max(c, 0.), vec3(1.0 / 2.2));
+      s = floor(s * uPoster + 0.5 + n * 0.85) / uPoster;
+      c = pow(max(s, 0.), vec3(2.2));
+    }
+    c += n * uGrain;
+    c *= 1.0 - uVignette * smoothstep(0.35, 0.95, length(vUv - 0.5));
+    gl_FragColor = vec4(c, 1.0);
+  }`,
+};
+
+// ---------------------------------------------------------------- geometry helpers
+export function rng(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+const UP = new V3(0, 1, 0);
+export function segGeo(a, b, r1, r2, radial = 7) {
+  const dir = b.clone().sub(a); const len = dir.length();
+  const g = new THREE.CylinderGeometry(r2, r1, len, radial, 1);
+  const m = new THREE.Matrix4().compose(a.clone().add(b).multiplyScalar(0.5),
+    new THREE.Quaternion().setFromUnitVectors(UP, dir.normalize()), new V3(1, 1, 1));
+  return g.applyMatrix4(m);
+}
+export const at = (g, x, y, z, sx = 1, sy = 1, sz = 1, ry = 0) =>
+  g.applyMatrix4(new THREE.Matrix4().compose(new V3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, ry, 0)), new V3(sx, sy, sz)));
+
+function roofGeo(W, D, H, p, up, stripes) {
+  const g = new THREE.PlaneGeometry(W, D, 72, 36); g.rotateX(-Math.PI / 2);
+  const pos = g.attributes.position;
+  const ss = (a, b, x) => { const t = Math.min(Math.max((x - a) / (b - a), 0), 1); return t * t * (3 - 2 * t); };
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), z = pos.getZ(i);
+    const ax = Math.abs(x) / (W / 2), az = Math.abs(z) / (D / 2);
+    const e = Math.min(W / 2 - Math.abs(x), D / 2 - Math.abs(z)) / (Math.min(W, D) / 2);
+    const corner = ss(0.55, 1, ax) * ss(0.55, 1, az);
+    let y = H * Math.pow(Math.min(e, 1), p) + up * corner * corner + up * 0.15 * Math.pow(1 - e, 6);
+    pos.setXYZ(i, x * (1 + 0.035 * corner), y, z * (1 + 0.07 * corner));
+  }
+  g.computeVertexNormals();
+  return g;
+}
+
+// ---------------------------------------------------------------- props
+const COL = {
+  platform: ['#3a1a46', '#7a2e4a'], pillar: ['#9a1622', '#ef3a2c'], beam: ['#b81e24', '#f0442e'],
+  roof: ['#18215e', '#4656a8'], trunk: ['#140f38', '#3a2c66'], leaf: ['#10164a', '#2f3a8c'],
+  wall: ['#1f2d92', '#3346b6'], stone: ['#3b3f8f', '#4c51a0'], mountain: ['#c2a8d4', '#3a44a4'],
+};
+
+function pavilion({ w, d, h, curved }, screens) {
+  const g = new THREE.Group(); const P = 0.35;
+  const inset = curved ? 1.1 : 0.06;
+  const mPlat = styleMat(...COL.platform, 0, P), mPil = styleMat(...COL.pillar, 0, h);
+  const mBeam = styleMat(...COL.beam, h, h + 0.5);
+  const plat = [at(new THREE.BoxGeometry(w + 2.4, P, d + 2.4), 0, P / 2, 0), at(new THREE.BoxGeometry(3.4, P / 2, 1), 0, P / 4, d / 2 + 1.7)];
+  g.add(new THREE.Mesh(mergeGeometries(plat), mPlat));
+
+  const pil = [];
+  const nx = Math.max(2, Math.round(w / 3.4) + 1), nz = Math.max(2, Math.round(d / 3.4) + 1);
+  for (let i = 0; i < nx; i++) for (const s of [-1, 1]) pil.push(at(new THREE.BoxGeometry(0.3, h - P, 0.3), -w / 2 + w * i / (nx - 1), P + (h - P) / 2, s * d / 2));
+  for (let i = 1; i < nz - 1; i++) for (const s of [-1, 1]) pil.push(at(new THREE.BoxGeometry(0.3, h - P, 0.3), s * w / 2, P + (h - P) / 2, -d / 2 + d * i / (nz - 1)));
+  g.add(new THREE.Mesh(mergeGeometries(pil), mPil));
+  g.add(new THREE.Mesh(at(new THREE.BoxGeometry(w + 0.5, 0.45, d + 0.5), 0, h + 0.22, 0), mBeam));
+
+  const sw = w - 2 * inset, sd = d - 2 * inset, sh = h - P;
+  for (const [W, x, z, ry] of [[sw, 0, sd / 2, 0], [sw, 0, -sd / 2, Math.PI], [sd, sw / 2, 0, Math.PI / 2], [sd, -sw / 2, 0, -Math.PI / 2]]) {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(W, sh), screens);
+    s.position.set(x, P + sh / 2, z); s.rotation.y = ry; g.add(s);
+  }
+
+  const H = curved ? 3.2 : 1.15;
+  const roof = new THREE.Mesh(roofGeo(w + (curved ? 3.8 : 3), d + (curved ? 3.8 : 3), H, curved ? 2.0 : 1.25, curved ? 1.0 : 0.15),
+    styleMat(...COL.roof, h + 0.45, h + 0.45 + H, { stripes: curved ? 70 : 0, side: THREE.DoubleSide }));
+  roof.position.y = h + 0.45; g.add(roof);
+  if (curved) {
+    const rl = w - d + 0.6;
+    const ridge = [at(new THREE.BoxGeometry(rl, 0.4, 0.4), 0, H + 0.1, 0),
+      at(new THREE.BoxGeometry(0.35, 1.0, 0.3), rl / 2, H + 0.5, 0), at(new THREE.BoxGeometry(0.35, 1.0, 0.3), -rl / 2, H + 0.5, 0)];
+    const r = new THREE.Mesh(mergeGeometries(ridge), styleMat('#1a2260', '#2b3884', h + H, h + H + 2));
+    r.position.y = h + 0.45; g.add(r);
+  }
+  return { group: g, hw: sw / 2 + 0.15, hd: sd / 2 + 0.15, phw: w / 2 + 1.2, phd: d / 2 + 1.2, ph: P };
+}
+
+function pineMesh(r, s = 1) {
+  const trunk = [], pads = [];
+  const lean = r() * 2 - 1;
+  const pts = []; let p = new V3(); const dir = new V3(lean * 0.4, 1, (r() - 0.5) * 0.3).normalize();
+  for (let i = 0; i <= 6; i++) {
+    pts.push(p.clone());
+    dir.x += (r() - 0.5) * 0.7 + lean * 0.18; dir.z += (r() - 0.5) * 0.5; dir.y = 1; dir.normalize();
+    p = p.clone().addScaledVector(dir, 1.25 * s);
+  }
+  for (let i = 0; i < 6; i++) {
+    trunk.push(segGeo(pts[i], pts[i + 1], 0.55 * s * (1 - i / 7.5), 0.55 * s * (1 - (i + 1) / 7.5)));
+    trunk.push(at(new THREE.SphereGeometry(0.55 * s * (1 - i / 7.5), 8, 6), pts[i].x, pts[i].y, pts[i].z));
+  }
+  trunk.push(at(new THREE.ConeGeometry(1.0 * s, 0.9 * s, 8), 0, 0.45 * s, 0)); // root flare
+  const pad = (c, R) => {
+    for (let k = 0; k < 7; k++) {
+      const a = r() * Math.PI * 2, d = r() * R * 0.75;
+      pads.push(at(new THREE.SphereGeometry(1, 14, 7), c.x + Math.cos(a) * d, c.y + (r() - 0.5) * R * 0.25, c.z + Math.sin(a) * d,
+        R * (0.55 + r() * 0.45), R * (0.2 + r() * 0.1), R * (0.55 + r() * 0.45)));
+    }
+  };
+  for (let i = 2; i <= 6; i++) {
+    const branches = i === 6 ? 2 : 1 + (r() < 0.5 ? 1 : 0);
+    for (let b = 0; b < branches; b++) {
+      const a = r() * Math.PI * 2, len = (1.8 + r() * 2.6) * s;
+      const end = pts[i].clone().add(new V3(Math.cos(a) * len, (0.1 + r() * 0.7) * s, Math.sin(a) * len));
+      trunk.push(segGeo(pts[i], end, 0.2 * s, 0.08 * s, 5));
+      pad(end, (1.3 + r() * 1.1) * s);
+    }
+  }
+  pad(pts[6].clone().add(new V3(0, 0.3 * s, 0)), 2.0 * s);
+  const g = new THREE.Group(); const top = 9 * s;
+  g.add(new THREE.Mesh(mergeGeometries(trunk), styleMat(...COL.trunk, 0, top)));
+  g.add(new THREE.Mesh(mergeGeometries(pads), styleMat(...COL.leaf, 0, top, { side: THREE.DoubleSide })));
+  return g;
+}
+
+// 2D silhouette drawn on a canvas, used as a camera-facing card.
+function pineCard(r, s = 1) {
+  const c = document.createElement('canvas'); c.width = c.height = 512;
+  const x = c.getContext('2d'); x.fillStyle = x.strokeStyle = '#fff'; x.lineCap = 'round';
+  const lean = (r() - 0.5) * 2; let px = 256, py = 512; const pts = [[px, py]];
+  for (let i = 0; i < 6; i++) { px += (r() - 0.5) * 46 + lean * 26; py -= 48; pts.push([px, py]); }
+  for (let i = 0; i < 6; i++) { x.lineWidth = 34 * (1 - i / 6 * 0.7); x.beginPath(); x.moveTo(...pts[i]); x.lineTo(...pts[i + 1]); x.stroke(); }
+  x.beginPath(); x.moveTo(200, 512); x.quadraticCurveTo(256, 470, 312, 512); x.fill();
+  const pad = (cx, cy, R) => {
+    for (let k = 0; k < 8; k++) { x.beginPath(); x.ellipse(cx + (r() - 0.5) * R * 1.3, cy + (r() - 0.5) * R * 0.3, R * (0.45 + r() * 0.35), R * (0.13 + r() * 0.08), 0, 0, 7); x.fill(); }
+    for (let k = 0; k < 60; k++) { const a = r() * 7, d = R * (0.5 + r() * 0.5); x.beginPath(); x.arc(cx + Math.cos(a) * d, cy + Math.sin(a) * d * 0.3, 2 + r() * 4, 0, 7); x.fill(); }
+  };
+  for (let i = 2; i <= 6; i++) {
+    const side = r() < 0.5 ? -1 : 1, len = 60 + r() * 120, [bx, by] = pts[i];
+    const ex = bx + side * len, ey = by - 10 - r() * 40;
+    x.lineWidth = 8; x.beginPath(); x.moveTo(bx, by); x.quadraticCurveTo((bx + ex) / 2, by + 10, ex, ey); x.stroke();
+    pad(ex, ey, 45 + r() * 40);
+  }
+  pad(pts[6][0], pts[6][1] - 10, 85);
+  const tex = new THREE.CanvasTexture(c);
+  const size = 15 * s;
+  const geo = new THREE.PlaneGeometry(size, size); geo.translate(0, size / 2, 0);
+  const m = new THREE.Mesh(geo, styleMat(COL.trunk[0], COL.leaf[1], 0, size, { map: tex, side: THREE.DoubleSide, shadeScale: 0 }));
+  m.userData.billboard = true;
+  return m;
+}
+
+function bareTree(r, s = 1) {
+  const geos = [];
+  const grow = (a, dir, len, rad, depth) => {
+    const b = a.clone().addScaledVector(dir, len);
+    geos.push(segGeo(a, b, rad, rad * 0.7, 5));
+    if (depth === 0) return;
+    for (let k = 0; k < 2 + (r() < 0.4 ? 1 : 0); k++) {
+      const nd = dir.clone().add(new V3((r() - 0.5) * 1.3, 0.3, (r() - 0.5) * 1.3)).normalize();
+      grow(b, nd, len * (0.6 + r() * 0.2), rad * 0.65, depth - 1);
+    }
+  };
+  grow(new V3(), new V3(0, 1, 0), 2.6 * s, 0.18 * s, 4);
+  return new THREE.Mesh(mergeGeometries(geos), styleMat(...COL.trunk, 0, 7 * s));
+}
+
+export function figure(robe, { hat = false } = {}) {
+  const g = new THREE.Group();
+  const body = [at(new THREE.CylinderGeometry(0.19, 0.46, 1.35, 16), 0, 0.68, 0),
+    segGeo(new V3(0.18, 1.3, 0), new V3(0.34, 0.75, 0.08), 0.1, 0.2, 8),
+    segGeo(new V3(-0.18, 1.3, 0), new V3(-0.34, 0.75, 0.08), 0.1, 0.2, 8)];
+  g.add(new THREE.Mesh(mergeGeometries(body), styleMat(robe[0], robe[1], 0, 1.4, { shadeScale: 0.6 })));
+  const head = [at(new THREE.SphereGeometry(0.16, 12, 8), 0, 1.53, 0), at(new THREE.CylinderGeometry(0.29, 0.31, 0.07, 14), 0, 1.0, 0)];
+  if (!hat) head.push(at(new THREE.SphereGeometry(0.1, 10, 6), 0, 1.72, -0.04));
+  g.add(new THREE.Mesh(mergeGeometries(head), styleMat('#141436', '#2a1e48', 0.9, 1.8)));
+  if (hat) { // wide, shallow straw cone (kasa) pulled down to the head's equator
+    const kasa = new THREE.Mesh(at(new THREE.ConeGeometry(0.66, 0.3, 32), 0, 1.68, 0), styleMat('#07071a', '#1c1a33', 1.53, 1.83, { shadeScale: 0.6 }));
+    g.add(kasa);
+  }
+  return g;
+}
+
+function mountainRange(r, R, a0, a1, hMax, cols) {
+  const group = new THREE.Group();
+  const mat = styleMat(cols[0], cols[1], 0, hMax, { side: THREE.DoubleSide, shadeScale: 0 });
+  const n = 8;
+  for (let i = 0; i < n; i++) {
+    const a = a0 + (a1 - a0) * (i + r() * 0.5) / n, W = R * 0.75;
+    const peaks = Array.from({ length: 5 }, () => [(r() - 0.5) * W, hMax * (0.35 + r() * 0.65), W * (0.06 + r() * 0.12)]);
+    const sh = new THREE.Shape(); sh.moveTo(-W / 2, 0);
+    for (let k = 0; k <= 80; k++) {
+      const x = -W / 2 + W * k / 80;
+      let y = 0; for (const [px, ph, pw] of peaks) y = Math.max(y, ph * Math.exp(-(((x - px) / pw) ** 2)));
+      sh.lineTo(x, y * Math.min(1, (W / 2 - Math.abs(x)) / (W * 0.1)));
+    }
+    sh.lineTo(W / 2, 0);
+    const m = new THREE.Mesh(new THREE.ShapeGeometry(sh), mat);
+    m.position.set(Math.sin(a) * R, 0, Math.cos(a) * R); m.lookAt(0, 0, 0);
+    group.add(m);
+  }
+  return group;
+}
+
+// ---------------------------------------------------------------- world
+function buildWorld(scene, cfg) {
+  const r = rng(7);
+  const colliders = [], platforms = [], billboards = [], pools = [], shadows = [], solids = [];
+  const screens = screenMat();
+
+  const pavs = [
+    { w: 16, d: 6, h: 4.2, curved: false, x: 0, z: -6, rot: 0 },
+    { w: 18, d: 8, h: 4.6, curved: true, x: -32, z: 22, rot: 0.5 },
+    { w: 7, d: 7, h: 3.6, curved: true, x: 34, z: 30, rot: -0.4 },
+    { w: 11, d: 5, h: 3.6, curved: false, x: 20, z: -42, rot: 0.25 },
+    { w: 14, d: 7, h: 4.2, curved: true, x: -36, z: -38, rot: -0.3 },
+  ];
+  for (const p of pavs) {
+    const pv = pavilion(p, screens);
+    pv.group.position.set(p.x, 0, p.z); pv.group.rotation.y = p.rot; scene.add(pv.group); solids.push(pv.group);
+    colliders.push({ x: p.x, z: p.z, rot: p.rot, hw: pv.hw, hd: pv.hd });
+    platforms.push({ x: p.x, z: p.z, rot: p.rot, hw: pv.phw, hd: pv.phd, h: pv.ph });
+    pools.push(new V3(p.x, Math.max(p.w, p.d) * 0.75, p.z));
+  }
+
+  const pines = [[4, -1, 1.15], [-15, -16, 1.0], [42, 8, 1.1], [-48, -6, 0.95], [8, 46, 1.3], [-12, 58, 1.0], [56, -26, 1.2], [-20, 30, 0.9], [26, 12, 0.85]];
+  for (const [x, z, s] of pines) {
+    const t = cfg.cards ? pineCard(r, s) : pineMesh(r, s);
+    t.position.set(x, 0, z); if (!cfg.cards) t.rotation.y = r() * 6.28;
+    scene.add(t); if (t.userData.billboard) billboards.push(t); else solids.push(t.children[0]);
+    colliders.push({ x, z, r: 0.7 * s });
+    shadows.push(new V3(x, 3.5 * s, z));
+  }
+  for (const [x, z] of [[-42, 14], [-24, 34], [40, 22]]) {
+    const t = bareTree(r, 0.9 + r() * 0.3); t.position.set(x, 0, z); scene.add(t);
+    colliders.push({ x, z, r: 0.3 }); shadows.push(new V3(x, 1.5, z));
+  }
+
+  const wallMat = styleMat(...COL.wall, 0, 3.4);
+  for (const [x, z, len, rot] of [[-52, 34, 34, 0.5], [50, -6, 26, 1.45], [-6, -60, 40, 0.05]]) {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(len, 3.4, 0.7), wallMat);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(len + 0.6, 0.35, 1.3), styleMat(...COL.roof, 3.4, 3.8));
+    cap.position.y = 1.85; m.add(cap);
+    m.position.set(x, 1.7, z); m.rotation.y = rot; scene.add(m); solids.push(m);
+    colliders.push({ x, z, rot, hw: len / 2, hd: 0.5 });
+  }
+
+  const stoneMat = styleMat(...COL.stone, 0, 0.12);
+  for (let i = 0; i < 7; i++) {
+    const x = -6 + i * 2.2 + (r() - 0.5), z = 16 - i * 2.4, rot = r() * 0.4;
+    const m = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 1.1), stoneMat);
+    m.position.set(x, 0.06, z); m.rotation.y = rot; scene.add(m);
+  }
+
+  const npcRobes = [['#c9c0e2', '#f5eff9'], ['#e2d8c8', '#fbf4ea'], ['#b23434', '#f4e3dc']];
+  for (const [x, z, ry, k] of [[11, -1.2, -1.4, 0], [-29, 24.5, 2.2, 1], [-33.5, 21.6, 0.8, 2], [33, 34.5, -0.3, 1], [-34, -34, 0.6, 0]]) {
+    const f = figure(npcRobes[k]); f.position.set(x, 0, z); f.rotation.y = ry; scene.add(f);
+    f.position.y = groundAt(platforms, x, z);
+    colliders.push({ x, z, r: 0.5 });
+  }
+
+  const mr = rng(3);
+  scene.add(mountainRange(mr, 260, -Math.PI, Math.PI, 70, COL.mountain));
+  scene.add(mountainRange(mr, 360, -Math.PI + 0.3, Math.PI + 0.3, 110, COL.mountain));
+  scene.add(mountainRange(mr, 470, -Math.PI + 0.6, Math.PI + 0.6, 150, COL.mountain));
+
+  while (pools.length < 8) pools.push(new V3());
+  while (shadows.length < 16) shadows.push(new V3());
+  return { colliders, platforms, billboards, pools, shadows, solids };
+}
+
+// ---------------------------------------------------------------- collision
+function toLocal(o, px, pz) {
+  const dx = px - o.x, dz = pz - o.z, c = Math.cos(o.rot), s = Math.sin(o.rot);
+  return [dx * c - dz * s, dx * s + dz * c];
+}
+function groundAt(platforms, px, pz) {
+  let y = -Infinity; // no platform here: terrain height (or the flat floor) decides
+  for (const p of platforms) { const [lx, lz] = toLocal(p, px, pz); if (Math.abs(lx) < p.hw && Math.abs(lz) < p.hd) y = Math.max(y, p.h); }
+  return y;
+}
+function resolve(colliders, pos, rad) {
+  for (const o of colliders) {
+    if (o.r) {
+      const dx = pos.x - o.x, dz = pos.z - o.z, d = Math.hypot(dx, dz), m = o.r + rad;
+      if (d < m && d > 1e-4) { pos.x = o.x + dx / d * m; pos.z = o.z + dz / d * m; }
+      continue;
+    }
+    let [lx, lz] = toLocal(o, pos.x, pos.z);
+    const px = o.hw + rad - Math.abs(lx), pz = o.hd + rad - Math.abs(lz);
+    if (px > 0 && pz > 0) {
+      if (px < pz) lx = Math.sign(lx) * (o.hw + rad); else lz = Math.sign(lz) * (o.hd + rad);
+      const c = Math.cos(o.rot), s = Math.sin(o.rot);
+      pos.x = o.x + lx * c + lz * s; pos.z = o.z - lx * s + lz * c;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- app
+// Cinema diffusion (Pro-Mist style): a wide soft glow screened over the frame, so highlights halate and the
+// image lifts into a gentle haze. The glow is built at 1/8 resolution (downsample, separable Gaussian), so
+// it costs a fraction of a millisecond instead of dozens of full-resolution taps per pixel.
+const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+class DiffusionPass extends Pass {
+  constructor(amount = 0.3) {
+    super();
+    this.uniforms = { uAmount: { value: amount } };
+    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.a = rt(); this.b = rt();
+    const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
+    // uK > 0 (the merged pipeline): the bloom isn't in tSrc yet, so its low-res glow is added here
+    this.down = mat(`uniform sampler2D tSrc, t8, t16; uniform vec2 uPx; uniform float uK; varying vec2 vUv;
+      void main(){ vec3 s = vec3(0.), bl = uK > 0. ? uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb) : vec3(0.);
+        for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) s += min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb + bl, vec3(1.5));
+        gl_FragColor = vec4(s / 16.0, 1.0); }`, { tSrc: { value: null }, t8: { value: null }, t16: { value: null }, uK: { value: 0 }, uPx: { value: new THREE.Vector2() } });
+    this.blur = mat(`uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
+      void main(){ vec3 s = vec3(0.); float w = 0.;
+        for (int i = -7; i <= 7; i++) { float k = exp(-float(i * i) / 18.0); s += texture2D(tSrc, vUv + uDir * float(i) * 2.2).rgb * k; w += k; }
+        gl_FragColor = vec4(s / w, 1.0); }`, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
+    this.mix = mat(`uniform sampler2D tDiffuse, tGlow; uniform float uAmount; varying vec2 vUv;
+      void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb, b = texture2D(tGlow, vUv).rgb;
+        vec3 screen = 1.0 - (1.0 - clamp(c, 0., 1.)) * (1.0 - clamp(b, 0., 1.) * 0.85);
+        gl_FragColor = vec4(mix(c, max(c, screen), uAmount), 1.0); }`, { tDiffuse: { value: null }, tGlow: { value: null }, uAmount: this.uniforms.uAmount });
+    this.quad = new FullScreenQuad();
+  }
+  setSize(w, h) { const sw = Math.max(1, Math.round(w / 8)), sh = Math.max(1, Math.round(h / 8)); this.a.setSize(sw, sh); this.b.setSize(sw, sh); this.res = [sw, sh]; }
+  run(renderer, mat, target) { this.quad.material = mat; renderer.setRenderTarget(target); this.quad.render(renderer); }
+  glow(renderer, src, bloom = null) { // the 1/8-res glow (this.a); bloom: a BloomLitePass whose glow() already ran
+    const [sw, sh] = this.res, d = this.down.uniforms;
+    d.tSrc.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height);
+    d.uK.value = bloom ? bloom.strength : 0; if (bloom) { d.t8.value = bloom.a.texture; d.t16.value = bloom.c.texture; }
+    this.run(renderer, this.down, this.a);
+    this.blur.uniforms.tSrc.value = this.a.texture; this.blur.uniforms.uDir.value.set(1 / sw, 0); this.run(renderer, this.blur, this.b);
+    this.blur.uniforms.tSrc.value = this.b.texture; this.blur.uniforms.uDir.value.set(0, 1 / sh); this.run(renderer, this.blur, this.a);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    this.glow(renderer, readBuffer);
+    this.mix.uniforms.tDiffuse.value = readBuffer.texture; this.mix.uniforms.tGlow.value = this.a.texture;
+    this.run(renderer, this.mix, this.renderToScreen ? null : writeBuffer);
+  }
+}
+
+// Thresholded bloom at 1/8 + 1/16 resolution (BotW's datamined outdoor bloom: threshold ~1, intensity ~0.125,
+// clamp 2; look-research #6). Only HDR highlights (the sun disc, lanterns, lit windows) glow. Far cheaper than
+// UnrealBloom's mip chain: one 16-tap 1/8 downsample, a 4-tap 1/16 one, two tiny separable blurs, an add.
+class BloomLitePass extends Pass {
+  constructor(strength = 0.12, threshold = 0.9) {
+    super();
+    this.strength = strength;
+    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.a = rt(); this.b = rt(); this.c = rt(); this.d = rt();
+    const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
+    this.pre = mat(`uniform sampler2D tSrc; uniform vec2 uPx; uniform float uThr; varying vec2 vUv;
+      void main(){ vec3 s = vec3(0.); for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) {
+          vec3 c = min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb, vec3(4.0)); float l = max(max(c.r, c.g), c.b);
+          s += c * (max(l - uThr, 0.0) / max(l, 1e-4)); }
+        gl_FragColor = vec4(min(s / 16.0 * 1.5, vec3(2.0)), 1.0); }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uThr: { value: threshold } });
+    this.down = mat(`uniform sampler2D tSrc; uniform vec2 uPx; varying vec2 vUv;
+      void main(){ gl_FragColor = vec4((texture2D(tSrc, vUv + uPx * vec2(-0.5, -0.5)).rgb + texture2D(tSrc, vUv + uPx * vec2(0.5, -0.5)).rgb
+        + texture2D(tSrc, vUv + uPx * vec2(-0.5, 0.5)).rgb + texture2D(tSrc, vUv + uPx * vec2(0.5, 0.5)).rgb) * 0.25, 1.0); }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
+    this.blur = mat(`uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
+      void main(){ vec3 s = vec3(0.); float w = 0.;
+        for (int i = -4; i <= 4; i++) { float k = exp(-float(i * i) / 8.0); s += texture2D(tSrc, vUv + uDir * float(i) * 1.5).rgb * k; w += k; }
+        gl_FragColor = vec4(s / w, 1.0); }`, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
+    this.mix = mat(`uniform sampler2D tDiffuse, t8, t16; uniform float uK; varying vec2 vUv;
+      void main(){ gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb + uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb), 1.0); }`,
+      { tDiffuse: { value: null }, t8: { value: null }, t16: { value: null }, uK: { value: 0 } });
+    this.quad = new FullScreenQuad();
+  }
+  setSize(w, h) {
+    const s8 = [Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(h / 8))], s16 = [Math.max(1, Math.round(w / 16)), Math.max(1, Math.round(h / 16))];
+    this.a.setSize(...s8); this.b.setSize(...s8); this.c.setSize(...s16); this.d.setSize(...s16); this.s8 = s8; this.s16 = s16;
+  }
+  run(renderer, mat, target) { this.quad.material = mat; renderer.setRenderTarget(target); this.quad.render(renderer); }
+  glow(renderer, readBuffer) { // the 1/8 (this.a) and 1/16 (this.c) glow levels
+    const [w8, h8] = this.s8, [w16, h16] = this.s16, bl = this.blur.uniforms;
+    this.pre.uniforms.tSrc.value = readBuffer.texture; this.pre.uniforms.uPx.value.set(1 / readBuffer.width, 1 / readBuffer.height); this.run(renderer, this.pre, this.a);
+    bl.tSrc.value = this.a.texture; bl.uDir.value.set(1 / w8, 0); this.run(renderer, this.blur, this.b);
+    bl.tSrc.value = this.b.texture; bl.uDir.value.set(0, 1 / h8); this.run(renderer, this.blur, this.a);
+    this.down.uniforms.tSrc.value = this.a.texture; this.down.uniforms.uPx.value.set(1 / w8, 1 / h8); this.run(renderer, this.down, this.c);
+    bl.tSrc.value = this.c.texture; bl.uDir.value.set(1 / w16, 0); this.run(renderer, this.blur, this.d);
+    bl.tSrc.value = this.d.texture; bl.uDir.value.set(0, 1 / h16); this.run(renderer, this.blur, this.c);
+  }
+  render(renderer, writeBuffer, readBuffer) {
+    this.glow(renderer, readBuffer);
+    const m = this.mix.uniforms; m.tDiffuse.value = readBuffer.texture; m.t8.value = this.a.texture; m.t16.value = this.c.texture; m.uK.value = this.strength;
+    this.run(renderer, this.mix, this.renderToScreen ? null : writeBuffer);
+  }
+}
+
+// The bloomLite scenes' post chain in two full-resolution passes instead of five: the scene renders into one
+// half-float target, bloom and diffusion build their low-res glows from it, and a single pass adds both glows,
+// grades (PostShader) and writes sRGB straight to the canvas. Same look as RenderPass > bloom > diffusion >
+// PostShader > OutputPass, without three extra full-screen read+writes (~46 MB each at 3024x1890).
+// Speaks just enough of EffectComposer's API (setPixelRatio, setSize, render) for createApp.
+class LitePipeline {
+  constructor(renderer, scene, camera, bloom, diffusion, post) {
+    Object.assign(this, { renderer, scene, camera, bloom, diffusion, post, pr: renderer.getPixelRatio(), w: 1, h: 1 });
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const P = post.uniforms;
+    this.mat = new THREE.ShaderMaterial({
+      uniforms: { ...P, tDiffuse: { value: this.rt.texture }, t8: { value: bloom.a.texture }, t16: { value: bloom.c.texture }, uK: { value: 0 },
+        tGlow: { value: diffusion.a.texture }, uAmount: { value: 0 } },
+      vertexShader: QUAD_VS, depthTest: false, depthWrite: false,
+      fragmentShader: PostShader.fragmentShader
+        .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, t8, t16, tGlow; uniform float uK, uAmount;')
+        .replace('vec3 c = texture2D(tDiffuse, vUv).rgb;', `vec3 c = texture2D(tDiffuse, vUv).rgb;
+    if (uK > 0.) c += uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb);  // BloomLitePass mix
+    if (uAmount > 0.) { vec3 b = texture2D(tGlow, vUv).rgb;                            // DiffusionPass mix
+      vec3 screen = 1.0 - (1.0 - clamp(c, 0., 1.)) * (1.0 - clamp(b, 0., 1.) * 0.85); c = mix(c, max(c, screen), uAmount); }`)
+        .replace('gl_FragColor = vec4(c, 1.0);', 'gl_FragColor = linearToOutputTexel(vec4(c, 1.0));'), // OutputPass: sRGB out
+    });
+    this.quad = new FullScreenQuad(this.mat);
+  }
+  setPixelRatio(pr) { this.pr = pr; this.setSize(this.w, this.h); }
+  setSize(w, h) {
+    this.w = w; this.h = h; const W = Math.floor(w * this.pr), H = Math.floor(h * this.pr);
+    this.rt.setSize(W, H); this.bloom.setSize(W, H); this.diffusion.setSize(W, H);
+  }
+  render() {
+    const { renderer, rt, bloom, diffusion, mat } = this, u = mat.uniforms;
+    renderer.setRenderTarget(rt); renderer.render(this.scene, this.camera);
+    const b = bloom.enabled, d = diffusion.enabled;
+    if (b) bloom.glow(renderer, rt);
+    if (d) diffusion.glow(renderer, rt, b ? bloom : null);
+    u.uK.value = b ? bloom.strength : 0; u.uAmount.value = d ? diffusion.uniforms.uAmount.value : 0;
+    renderer.setRenderTarget(null); this.quad.render(renderer);
+  }
+}
+
+// ---------------------------------------------------------------- quality
+// Presets trade resolution, shadow resolution/refresh, post passes and scene detail (grass density, tree and
+// prop draw distance, via world.setDetail). Auto starts on High and steers the pixel ratio to hold ~60 fps,
+// stepping the preset down/up only when resolution alone can't.
+export const QUALITY = {
+  low: { name: 'Low', dpr: 1, shadow: 1024, shadowEvery: 3, post: false, detail: 0.45 },
+  medium: { name: 'Medium', dpr: 1.5, shadow: 2048, shadowEvery: 2, post: true, detail: 0.7 },
+  high: { name: 'High', dpr: 2, shadow: 2048, shadowEvery: 1, post: true, detail: 1 },
+};
+const TIERS = ['low', 'medium', 'high'];
+const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+
+// ---------------------------------------------------------------- app
+// Third-person camera in the style of Ghost of Tsushima / Skyrim:
+// mouse directly drives the camera (pointer lock, no smoothing on rotation),
+// the character turns toward where it walks, the rig sits over one shoulder,
+// pulls in when geometry is in the way, and widens the lens while sprinting.
+const RIGS = [
+  { name: 'Explore', fov: 55, dist: 4.6 },
+  { name: 'Cinematic', fov: 30, dist: 9 },
+  { name: 'Poster', fov: 13, dist: 21 },
+  { name: 'Ultrawide', hfov: 100, dist: 5.2 }, // the default: a wide lens, measured across the screen, so it frames the same on any monitor
+];
+// vertical fov for a rig: fixed, or derived from its horizontal fov and the window shape (clamped, so a portrait
+// window doesn't balloon and a 32:9 monitor doesn't letterbox the world into a slit)
+const rigFov = R => R.hfov ? Math.min(75, Math.max(44, 2 * Math.atan(Math.tan(R.hfov * Math.PI / 360) * innerHeight / innerWidth) * 180 / Math.PI)) : R.fov;
+const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
+const dampAngle = (a, b, rate, dt) => { const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + d * (1 - Math.exp(-rate * dt)); };
+
+export function createApp(cfg) {
+  const dpr = Math.min(devicePixelRatio, 2);
+  // no canvas MSAA: every scene draws into a post target first, so the canvas only ever gets one full-screen quad
+  const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
+  renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight);
+  renderer.toneMapping = THREE.NoToneMapping;
+  document.body.prepend(renderer.domElement);
+  const canvas = renderer.domElement;
+
+  const scene = new THREE.Scene();
+  const savedView = cfg.pauseMenu ? RIGS.findIndex(r => r.name === store.get('triton.view')) : -1;
+  let rig = savedView >= 0 ? savedView : cfg.rig ?? 0;
+  // near 0.3 (the rig keeps >= 0.35 m off walls): 3x the depth precision of 0.1, so bands a few cm proud of a
+  // wall (plinths, cornices) stop z-fighting with it from a few hundred metres away
+  const camera = new THREE.PerspectiveCamera(rigFov(RIGS[rig]), innerWidth / innerHeight, 0.3, 4000);
+
+  U.uFogNear.value = cfg.fogNear ?? 25; U.uFogFar.value = cfg.fogFar ?? 520;
+  U.uShade.value = cfg.shade ?? 0; U.uShadeModel.value = cfg.shadeModel ?? 0;
+  U.uFogPow.value = cfg.fogPow ?? 1;
+  if (cfg.sun) U.uLightDir.value.fromArray(cfg.sun.dir).normalize();
+  if (cfg.wind) U.uWind.value.set(...cfg.wind);
+  applyPalette({ ...PALETTES.dusk, ...cfg.palette });
+  const skyLayer = cfg.tod ? createSky(U, FOG) : null; // painted sky + time of day (sky.js); other scenes keep the gradient
+  const sky = skyLayer?.mesh ?? skyDome(); scene.add(sky);
+  // A scene module can supply its own world; it may add height(x,z), noCast[], update(dt, t, state).
+  const world = { colliders: [], platforms: [], billboards: [], pools: [], shadows: [], solids: [], noCast: [],
+    ...(cfg.build ? cfg.build({ scene, camera, renderer }) : buildWorld(scene, cfg)) };
+  const heightAt = (x, z, y) => world.height ? world.height(x, z, y) : 0; // y: the asker's height, for stepping onto raised surfaces
+  window.triton = { U, scene, camera, world }; // console handle for live tuning
+
+  let mirror = null;
+  if (cfg.floor === 'mirror') {
+    mirror = makeMirror(new THREE.PlaneGeometry(4000, 4000), { blur: cfg.mirrorBlur ?? 0.003 });
+    scene.add(mirror);
+  } else if (cfg.floor === 'matte') {
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(4000, 4000), matteFloorMat(world.pools, world.shadows));
+    floor.rotateX(-Math.PI / 2); scene.add(floor);
+  }
+
+  // ---- input
+  // cfg.avatar === 'student': the Stanford student + bike (player.js); other scenes keep the robed figure
+  const spotProbe = new V3(), spotRay = new THREE.Raycaster(), spotA = new V3(), spotD = new V3();
+  const spotFree = (x, z, from) => { // a bike-sized spot clear of colliders, and not behind a wall from `from`
+    spotProbe.set(x, 0, z); resolve(world.colliders, spotProbe, 0.3); world.collide?.(spotProbe, 0.3);
+    if (Math.hypot(spotProbe.x - x, spotProbe.z - z) > 1e-3) return false;
+    if (!from || !world.solids.length) return true;
+    spotA.set(from.x, from.y + 0.8, from.z); spotD.set(x - from.x, 0, z - from.z); const L = spotD.length();
+    if (L < 1e-3) return true;
+    spotRay.set(spotA, spotD.divideScalar(L)); spotRay.far = L + 0.6;
+    return !spotRay.intersectObjects(world.solids, true).length;
+  };
+  const avatar = cfg.avatar === 'student' ? createAvatar({ scene, seed: cfg.avatarSeed ?? 11, spotFree,
+    ground: (x, z, y) => Math.max(heightAt(x, z, y), groundAt(world.platforms, x, z)) }) : null;
+  const player = avatar ? avatar.body : figure(cfg.robe ?? ['#d8342c', '#f6ece6'], { hat: true });
+  if (!avatar) scene.add(player);
+  const fun = createSettings({ pauseMenu: !!cfg.pauseMenu, resume: () => requestLock() }); // settings.js: the one panel (gear / Esc)
+  window.triton.settings = fun;
+  const keys = {}, taps = new Set(); // taps: codes pressed this frame (edge-triggered abilities)
+  let yaw = cfg.start?.yaw ?? 0, pitch = 0.18, zoom = cfg.zoom ?? 1, side = 1, aiming = false;
+  let firstPerson = false, jumpQueued = false; // V toggles first person; Space jumps (on the bike: a bunny hop)
+  let hookHeld = false; // left mouse (pointer locked) or R held: web-swing
+  const SENS = 0.0022;
+  window.triton.look = (y, p = pitch, r = rig, z = zoom) => { yaw = y; pitch = p; rig = r; zoom = z; }; // console: aim the camera
+  const look = (dx, dy) => { yaw -= dx * SENS; pitch = Math.min(1.15, Math.max(-0.85, pitch + dy * SENS)); };
+
+  const prompt = document.getElementById('play');
+  const reticle = document.getElementById('reticle');
+  const setRig = i => { rig = i; if (cfg.pauseMenu) store.set('triton.view', RIGS[rig].name); fun.refresh(); };
+
+  const locked = () => document.pointerLockElement === canvas;
+  const requestLock = () => {
+    const quiet = r => r?.catch?.(() => {}); // drag-to-look still works if lock is refused
+    try { quiet(canvas.requestPointerLock({ unadjustedMovement: true })?.catch?.(() => quiet(canvas.requestPointerLock()))); }
+    catch { try { quiet(canvas.requestPointerLock()); } catch {} }
+  };
+  prompt?.addEventListener('click', () => { requestLock(); prompt.remove(); }); // first click only; after that Esc opens Settings
+
+  let drag = null; // fallback when pointer lock is unavailable
+  canvas.addEventListener('mousedown', e => {
+    if (e.button === 2) { aiming = true; return; }
+    if (locked()) { keys['Mouse' + e.button] = true; taps.add('Mouse' + e.button); }
+    if (e.button === 0 && locked()) { hookHeld = true; return; }
+    if (!locked()) { requestLock(); drag = [e.clientX, e.clientY]; }
+  });
+  addEventListener('mouseup', e => { keys['Mouse' + e.button] = false; if (e.button === 2) aiming = false; if (e.button === 0) hookHeld = false; drag = null; });
+  canvas.addEventListener('contextmenu', e => e.preventDefault());
+  addEventListener('mousemove', e => {
+    if (locked()) look(e.movementX, e.movementY);
+    else if (drag) { look(e.clientX - drag[0], e.clientY - drag[1]); drag = [e.clientX, e.clientY]; }
+  });
+  canvas.addEventListener('wheel', e => { zoom = Math.min(4, Math.max(0.55, zoom * (1 + e.deltaY * 0.001))); }, { passive: true });
+  addEventListener('keydown', e => {
+    if (e.target?.matches?.('input[type=text],textarea,select')) return; // typing in Settings is not playing
+    keys[e.code] = true; if (!e.repeat) taps.add(e.code);
+    if (e.code === 'Space') e.preventDefault();
+    if (e.repeat) return;
+    if (fun.is('view', e.code)) setRig((rig + 1) % RIGS.length);
+    if (fun.is('shoulder', e.code)) side = -side;
+    if (avatar && fun.is('ride', e.code)) avatar.toggle(); // mount / dismount (within 2 m)
+    if (avatar && fun.is('bike', e.code)) avatar.whistle(); // call the bike to your side
+    if (fun.is('jump', e.code)) jumpQueued = true;
+    if (fun.is('firstperson', e.code)) firstPerson = !firstPerson;
+    if (IS_LOCAL && e.code === 'KeyP') { // bug reports (local only): copy where you stand (x, feet y, z, ground there) to the clipboard
+      const s = `pos ${pos.x.toFixed(1)}, ${pos.y.toFixed(2)}, ${pos.z.toFixed(1)}  ground ${heightAt(pos.x, pos.z).toFixed(2)}  yaw ${yaw.toFixed(2)}`;
+      navigator.clipboard?.writeText(s).catch(() => {}); console.log('[triton]', s);
+      const t = document.createElement('div'); t.textContent = 'copied: ' + s;
+      t.style.cssText = 'position:fixed;left:50%;top:48px;transform:translateX(-50%);z-index:5;font:12px/1 "Inter",system-ui,sans-serif;color:#fff;background:rgba(20,24,40,.6);padding:7px 11px;border-radius:6px;pointer-events:none';
+      document.body.append(t); setTimeout(() => t.remove(), 2500);
+    }
+  });
+  addEventListener('keyup', e => keys[e.code] = false);
+  addEventListener('blur', () => { for (const k in keys) keys[k] = false; aiming = false; });
+
+  // ---- time of day
+  // cfg.tod: a 0-24 h clock (sky.js) driving sun/moon, palette, fog, shadows and uNight. ?t=19.5 in the URL
+  // overrides the start time; the Time keys step 15 min (Shift: 1 h); Settings > Display has a slider and a slow clock.
+  const day = cfg.tod ? timeOfDay({
+    U, sky: skyLayer, base: { near: U.uFogNear.value, far: U.uFogFar.value },
+    hour: +(new URLSearchParams(location.search).get('t') ?? cfg.tod.hour ?? 17.5), azimuth: cfg.tod.azimuth ?? 0,
+    relight: () => world.relight?.(), bloom: () => { try { return bloom; } catch { return null; } }, // (declared below)
+  }) : null;
+  window.triton.tod = day;
+  if (day) addEventListener('keydown', e => {
+    if (e.target?.matches?.('input[type=text]')) return;
+    if (fun.is('earlier', e.code) || fun.is('later', e.code)) day.step((fun.is('earlier', e.code) ? -1 : 1) * (e.shiftKey ? 1 : 0.25));
+  });
+
+  // ---- post
+  const bloom = cfg.bloomLite ? new BloomLitePass(cfg.bloom ?? 0.12, cfg.bloomThreshold ?? 0.9) // HDR-highlight bloom
+    : new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), cfg.bloom ?? 0.55, 0.7, 0.92);
+  const diffusion = new DiffusionPass(cfg.diffusion ?? 0);
+  const post = new ShaderPass(PostShader);
+  post.uniforms.uGrain.value = cfg.grain ?? 0.03; post.uniforms.uPoster.value = cfg.poster ?? 0;
+  post.uniforms.uVignette.value = cfg.vignette ?? 0.35;
+  if (cfg.grade) { const g = post.uniforms; g.uShoulder.value = 1; g.uLift.value.fromArray(cfg.grade.lift ?? [0, 0, 0]); g.uGain.value.fromArray(cfg.grade.gain ?? [0, 0, 0]); g.uSat.value = cfg.grade.sat ?? 1; }
+  let composer;
+  if (cfg.bloomLite) composer = new LitePipeline(renderer, scene, camera, bloom, diffusion, post); // two full-res passes
+  else {
+    composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(diffusion); composer.addPass(post); composer.addPass(new OutputPass());
+  }
+  composer.setPixelRatio(dpr); composer.setSize(innerWidth, innerHeight);
+
+  // the quality, frame cap, FPS and time controls live in Settings > Display (registered below, once setQuality exists)
+  // frame cap: 120 Hz screens would otherwise draw every frame twice as often for no visible gain (and spin the
+  // fans). Idle (no input for 8 s) drops to 30 fps, an unfocused window to 15; any input snaps back.
+  const CAPS = { 30: '30 fps', 60: '60 fps', 0: 'Uncapped' };
+  let fpsCap = +(store.get('triton.fpsCap') ?? 60) || 0, lastInput = performance.now();
+  for (const ev of ['keydown', 'mousemove', 'mousedown', 'wheel', 'pointerlockchange', 'focus']) addEventListener(ev, () => { lastInput = performance.now(); }, { passive: true });
+  const capMs = now => { // the current frame interval target (0: every display frame)
+    if (!document.hasFocus()) return 1000 / 15;
+    if (now - lastInput > 8000 && !locked()) return 1000 / 30;
+    if (now - lastInput > 8000) return Math.max(fpsCap ? 1000 / fpsCap : 0, 1000 / 30);
+    return fpsCap ? 1000 / fpsCap : 0;
+  };
+  day?.set(day.hour); // again, now that the bloom pass exists
+  const fpsEl = document.createElement('div'); fpsEl.className = 'fps hidden'; fpsEl.textContent = 'measuring…'; document.body.append(fpsEl);
+  const showFps = on => { fpsEl.classList.toggle('hidden', !on); store.set('triton.fps', on ? '1' : ''); fun.refresh(); };
+  addEventListener('keydown', e => { if (fun.is('fps', e.code) && !e.repeat && !e.target?.matches?.('input[type=text]')) showFps(fpsEl.classList.contains('hidden')); });
+  showFps(!!store.get('triton.fps'));
+
+  addEventListener('resize', () => {
+    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  });
+
+  // ---- sun shadow map (orthographic light that follows the player)
+  let sun = null;
+  const shadowMap = size => {
+    const S = cfg.sun.extent ?? 90;
+    sun?.rt.dispose(); sun?.rt.depthTexture.dispose();
+    const rt = new THREE.WebGLRenderTarget(size, size);
+    rt.depthTexture = new THREE.DepthTexture(size, size); // compare mode + linear: each lookup is a 2x2 PCF in hardware
+    Object.assign(rt.depthTexture, { compareFunction: THREE.LessEqualCompare, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    U.uShadowMap.value = rt.depthTexture; U.uShadowOn.value = 1; U.uShadowTexel.value.set(1 / size, 1 / size);
+    sun = { ...(sun ?? {
+      cam: new THREE.OrthographicCamera(-S, S, S, -S, 1, 1400),
+      bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),
+      depthMat: new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }),
+    }), rt, size, step: 2 * S / size };
+  };
+  if (cfg.sun) { shadowMap(cfg.sun.size ?? 2048); sun.cam.layers.enable(1); } // layer 1: shadow-only casters (tree canopies)
+
+  // ---- quality: preset + (in Auto) a resolution governor driven by real frame times
+  let Q = null, auto = false, scale = 1, frames = 0, acc = 0, n = 0, calm = 0, fpsShown = 0, raisedAt = -1e9, holdUntil = 0, backoff = 15000;
+  const applyRes = () => {
+    const d = Math.max(0.5, Math.min(dpr, Q.dpr) * scale);
+    renderer.setPixelRatio(d); composer.setPixelRatio(d); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+  };
+  const setTier = tier => {
+    Q = QUALITY[tier];
+    if (sun && sun.size !== Math.min(cfg.sun.size ?? 2048, Q.shadow)) shadowMap(Math.min(cfg.sun.size ?? 2048, Q.shadow));
+    world.setDetail?.(Q.detail);
+    applyRes();
+  };
+  const setQuality = name => {
+    auto = name === 'auto'; scale = 1; store.set('triton.quality', name);
+    setTier(auto ? 'high' : name);
+  };
+  window.triton.setQuality = setQuality;
+  fun.section('display', 'Display', [
+    { type: 'select', label: 'View', options: RIGS.map((r, i) => [i, r.name]), get: () => rig, set: v => setRig(+v) },
+    { type: 'select', label: 'Quality', options: [['auto', 'Auto'], ...TIERS.map(t => [t, QUALITY[t].name])], get: () => store.get('triton.quality') || 'auto', set: setQuality },
+    { type: 'select', label: 'Frame cap', options: Object.entries(CAPS), get: () => fpsCap, set: v => { fpsCap = +v; store.set('triton.fpsCap', String(fpsCap)); } },
+    { type: 'toggle', label: 'Show FPS', get: () => !fpsEl.classList.contains('hidden'), set: showFps },
+    ...(day ? [
+      { type: 'range', label: 'Time of day', min: 0, max: 24, step: 0.25, get: () => day.hour, set: v => day.set(v), fmt: v => day.label(v) },
+      { type: 'toggle', label: 'Running clock', get: () => !!day.clock, set: v => { day.clock = v; } },
+    ] : []),
+  ]);
+  day?.onChange(() => fun.refresh());
+  const govern = (rawDt, cap) => { // called every frame with the real (unclamped) frame time and the cap's interval
+    if (rawDt > 0.25 || document.hidden) return; // tab switches / hitches aren't load
+    acc += rawDt; n++;
+    if (acc < 1) return;
+    const ms = acc / n * 1000; acc = 0; n = 0; fpsShown = 1000 / ms;
+    fpsEl.textContent = `${Math.round(fpsShown)} fps · ${ms.toFixed(1)} ms · ${Q.name}${auto ? ' (auto)' : ''} · ${renderer.getPixelRatio().toFixed(2)}x`;
+    if (!auto) return;
+    const tier = TIERS.indexOf(TIERS.find(t => QUALITY[t] === Q)), now = performance.now();
+    // thresholds follow the cap: holding 60 (or the idle 30) is "calm", falling well behind it is load
+    if (ms > Math.max(19, cap * 1.15)) { // under ~52 fps (or the cap): shed resolution first, then detail
+      calm = 0;
+      if (now - raisedAt < 6000) { holdUntil = now + backoff; backoff = Math.min(240000, backoff * 2); } // the last step up didn't hold: wait longer before retrying
+      if (scale > 0.6) { scale = Math.max(0.6, scale - 0.1); applyRes(); } else if (tier > 0) { scale = 1; setTier(TIERS[tier - 1]); }
+    } else if (ms < Math.max(14.5, cap * 1.06) && ++calm >= 3 && now > holdUntil) { // keeping up for 3 s: give quality back
+      calm = 0; raisedAt = now;
+      if (scale < 1) { scale = Math.min(1, scale + 0.1); applyRes(); } else if (tier < TIERS.length - 1) setTier(TIERS[tier + 1]);
+    }
+  };
+  const renderShadows = center => {
+    const { rt, cam, bias, depthMat, step } = sun;
+    const c = new V3(Math.round(center.x / step) * step, 0, Math.round(center.z / step) * step);
+    cam.position.copy(c).addScaledVector(U.uLightDir.value, 600); cam.lookAt(c); cam.updateMatrixWorld();
+    U.uShadowMatrix.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+    const hidden = [sky, mirror, ...world.noCast].filter(Boolean), was = hidden.map(o => o.visible); // put back as they were (a hidden web stays hidden)
+    for (const o of hidden) o.visible = false;
+    scene.overrideMaterial = depthMat;
+    renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
+    scene.overrideMaterial = null;
+    hidden.forEach((o, i) => { o.visible = was[i]; });
+  };
+
+  // ---- character + camera rig state
+  const pos = new V3(cfg.start?.x ?? 0, 0, cfg.start?.z ?? 20), vel = new V3();
+  pos.y = heightAt(pos.x, pos.z);
+  let facing = avatar ? yaw + Math.PI : Math.PI, walkT = 0, lean = 0, vy = 0, air = false;
+  const JUMP_V = 6.8, GRAVITY = 22; // ~1.05 m apex, ~0.62 s in the air: a snappy, game-feel hop
+  const eye = new V3();
+  // ---- web-swing (after Insomniac's Spider-Man; fun mode): hold to shoot a web at what's inside the aim zone (the
+  // [ ] brackets mid-screen). Webs stick only to real things: the drawn buildings (world.raycast) or the top of a tree
+  // (world.treeTops), with a clear line from the hand. A high point swings you (the rope only pulls, a push carries
+  // you along your heading, and you don't swing back past the top of the arc). A point
+  // that isn't high enough to swing under is a web-zip: arms shoot out, the web connects, one hard yank launches you
+  // at the point and the web lets go, so you fly there rather than being reeled in. One web per second (WEB_CD). A
+  // swing lasts until you let go of the key or jump, and the next web needs a fresh press; held zips chain on the
+  // beat. Shift reels in; Jump lets go with a jump.
+  // A released web stays where it was and fades out.
+  const WEB_CD = 1.0; // s between webs (swing or zip)
+  const SWING = { range: 62, maxSpeed: 38, reel: 1.2, reelFast: 9, clear: 1.4, kick: 4, push: 10, releaseUp: 3.5, jumpUp: 7, zipShoot: 0.16, zipSpeed: 40 };
+  let hook = null, ropeL = 0, ropeMax = 0, fling = false, ropeShow = 0, ghostFade = 0;
+  const hookAt = new V3(), hand = new V3(), rd = new V3(), _up = new V3(0, 1, 0), camF = new V3(), aim = new V3(), wishDir = new V3();
+  const rayO = new V3(), rayD = new V3();
+  const ropeMesh = () => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 1, 5, 1, true).translate(0, 0.5, 0), new THREE.MeshBasicMaterial({ color: '#f4f0e6', fog: false, transparent: true, depthWrite: false }));
+    m.visible = false; m.frustumCulled = false; scene.add(m); world.noCast?.push(m); return m;
+  };
+  const rope = ropeMesh(), ghost = ropeMesh(); // ghost: the web you just let go of, fading where it hung
+  // movement state for fun mode: ground | air | swing | zip | wall | glide | hang | climb
+  const mv = { mode: 'ground', t: 0, jumps: 0, charge: 0, flip: 0, super: 0, land: 0, vert: false, webCD: 0, wallCD: 0, ledgeCD: 0, hand: 1,
+    rollDir: new V3(), rollSpeed: 0, contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
+  const setMode = m => { if (mv.mode !== m) { mv.mode = m; mv.t = 0; } };
+  // Web targets come only from the aim zone (the [ ] brackets mid-screen): rays from the camera through a grid over
+  // the zone find the drawn buildings behind it, then a line from the hand confirms each point is really reachable
+  // (the anchor is wherever that line first touches); tree tops count when they project inside the zone.
+  const _ndc = new V3(), _proj = new V3(), cand = { x: 0, y: 0, z: 0, zip: false, sx: 0, sy: 0 };
+  const pickAnchor = () => {
+    if (!world.raycast) return null;
+    const Z = fun.zoneNDC(), hx = pos.x, hy = pos.y + 1.6, hz = pos.z;
+    let best = -1e9;
+    const consider = (x, y, z, d, u, v, tree) => { // u, v: where it sits in the zone (-1..1)
+      const dh = Math.hypot(x - hx, z - hz), el = Math.atan2(y - hy, dh);
+      if (d < 6 || d > SWING.range || dh < 3) return;
+      const swing = el > 0.22 && y - heightAt(x, z) - SWING.clear - 1.6 >= 5; // high enough to swing under; else zip to it
+      const sc = -Math.abs(u) * 1.4 - Math.abs(d - 26) / 28 + Math.min(y - hy, 40) * 0.012 + (tree ? 0.05 : 0)
+        + (swing ? -Math.abs(el - 0.8) * 1.1 : -0.7 - Math.abs(v) * 0.4 - Math.max(0, d - 35) / 20);
+      if (sc > best) { best = sc; cand.x = x; cand.y = y; cand.z = z; cand.zip = !swing; cand.u = u; cand.v = v; }
+    };
+    const inZone = (x, y, z) => { _proj.set(x, y, z).project(camera); return _proj.z < 1 && Math.abs(_proj.x) <= Z.x && Math.abs(_proj.y) <= Z.y ? _proj : null; };
+    for (let gu = -3; gu <= 3; gu++) for (let gv = -2; gv <= 2; gv++) {
+      const u = gu / 3, v = gv / 2;
+      _ndc.set(u * Z.x, v * Z.y, 0.5).unproject(camera); rayD.subVectors(_ndc, camera.position).normalize();
+      const h = world.raycast(camera.position, rayD, SWING.range + 25); if (!h) continue;
+      rayO.set(hx, hy, hz); rayD.set(h.x - hx, h.y - hy, h.z - hz); const L = rayD.length(); if (L > SWING.range + 2) continue;
+      const g = world.raycast(rayO, rayD.divideScalar(L), L + 0.5); if (!g) continue; // nothing solid along the hand's line
+      const p = inZone(g.x, g.y, g.z); if (p) consider(g.x, g.y, g.z, g.d, p.x / Z.x, p.y / Z.y, false);
+    }
+    for (const [x, y, z] of world.treeTops?.(hx, hz, SWING.range) ?? []) {
+      const p = inZone(x, y, z); if (!p) continue;
+      const u = p.x / Z.x, v = p.y / Z.y, dx = x - hx, dy = y - hy, dz = z - hz, d = Math.hypot(dx, dy, dz);
+      rayO.set(hx, hy, hz); rayD.set(dx / d, dy / d, dz / d); const h = world.raycast(rayO, rayD, d); if (h && h.d < d - 1) continue; // a building in the way
+      consider(x, y, z, d, u, v, true);
+    }
+    return best === -1e9 ? null : cand;
+  };
+  const findAnchor = () => {
+    const c = pickAnchor();
+    if (!c) { window.triton.lastWeb = 'nothing in the zone to stick to'; return false; }
+    camera.getWorldDirection(camF); camF.y = 0; camF.normalize();
+    aim.set(c.x - pos.x, 0, c.z - pos.z); if (aim.lengthSq() < 1e-4) aim.copy(camF); aim.normalize(); // the swing carries you toward what you shot
+    hookAt.set(c.x, c.y, c.z); ropeL = hookAt.distanceTo(rd.set(pos.x, pos.y + 1.6, pos.z));
+    hook = hookAt; ropeShow = 0; fling = false; mv.hand = -mv.hand; ghostFade = Math.min(ghostFade, 0.6);
+    mv.webCD = WEB_CD; // no spamming: the next web is a second away
+    if (c.zip) { setMode('zip'); window.triton.lastWeb = 'zip'; return true; }
+    const floor = heightAt(hookAt.x, hookAt.z) + SWING.clear + 1.6; // lowest the hand may swing to
+    ropeMax = Math.min(ropeL, hookAt.y - floor); // longer than that: zipped in fast
+    window.triton.lastWeb = 'ok'; setMode('swing');
+    if (vy < 5 && pos.y - heightAt(pos.x, pos.z, pos.y) < 0.3) vy = 5;
+    vel.x += aim.x * SWING.kick; vel.z += aim.z * SWING.kick; // throw yourself into the swing
+    return true;
+  };
+  const dropWeb = () => { // the web stays where it hung and fades
+    ghost.position.copy(rope.position); ghost.quaternion.copy(rope.quaternion); ghost.scale.copy(rope.scale); ghostFade = 1;
+    hook = null;
+  };
+  const releaseHook = (jump = false) => {
+    if (!hook) return;
+    const zip = mv.mode === 'zip'; dropWeb(); fling = true; setMode('air');
+    if (!zip) mv.webLatch = true; // a swing is over: the next web needs a fresh press, not just the cooldown
+    if (zip) { if (jump) vy = Math.max(vy, JUMP_V); return; } // let go before the yank: just drop
+    if (jump) vy = Math.max(vy, 0) + SWING.jumpUp; else if (vy > -2) vy += SWING.releaseUp; // let go on the upswing: launch
+    vel.x *= 1.06; vel.z *= 1.06;
+  };
+  // the top of a ledge in front of a wall (n points out of it), if it's within reach of your hands and has headroom
+  const ledgeTop = (x, z, n, y) => {
+    const qx = x - n.x * 0.75, qz = z - n.z * 0.75, h = heightAt(qx, qz, y + 2.0);
+    if (!(h > y + 1.15 && h < y + 2.5)) return null;
+    if (world.ceiling?.(qx, qz, h + 0.05, h + 1.8) != null) return null;
+    return h;
+  };
+  const ROLL_V = 16, ROLL_T = 0.62; // landing faster than this (~6 m drop) rolls out of it, over this long
+  const HANG = 1.9; // (player.js HANG_Y) feet below the ledge while hanging (hands on the edge)
+  const p0 = new V3(), cN = new V3(), gO = new V3(), gD = new V3();
+  // Move from `from` to the integrated pos in steps shorter than the body's radius, so nothing is tunnelled through.
+  // `vert`: also stop on roofs and under ceilings met along the way (a diagonal fall or a rope's pull can cross a
+  // roof edge between where the frame starts and where it ends)
+  const sweep = (from, vert = false) => {
+    const dx = pos.x - from.x, dy = pos.y - from.y, dz = pos.z - from.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2));
+    pos.copy(from); cN.set(0, 0, 0); let hit = false;
+    for (let i = 0; i < n; i++) {
+      const py = pos.y;
+      pos.x += dx / n; pos.y += dy / n; pos.z += dz / n;
+      const p = world.collide?.(pos, 0.45); if (p?.n) { cN.x += p.x; cN.z += p.z; hit = true; }
+      resolve(world.colliders, pos, 0.45);
+      if (vert && pos.y < py) { const g = heightAt(pos.x, pos.z, py); if (pos.y < g) pos.y = g; }
+      else if (vert && pos.y > py) { const c = world.ceiling?.(pos.x, pos.z, py + 1.75, pos.y + 1.8); if (c != null) pos.y = Math.min(pos.y, c - 1.8); }
+    }
+    return hit;
+  };
+  // Last line of defence: whatever moved you this frame (a rope, pushes from two walls at once), the frame never
+  // ends on the far side of a wall. A wall crossed at waist or shoulder height puts you back on the near side.
+  const unCross = from => {
+    if (!world.raycast) return;
+    for (const hh of [0.9, 1.5]) {
+      gD.subVectors(pos, from); const L = gD.length(); if (L < 1e-3) return;
+      gD.divideScalar(L); gO.set(from.x, from.y + hh, from.z);
+      const h = world.raycast(gO, gD, L + 0.3); if (!h || !h.wall) continue;
+      const k = Math.max(0, h.d - 0.45) / L; pos.set(from.x + (pos.x - from.x) * k, from.y + (pos.y - from.y) * k, from.z + (pos.z - from.z) * k);
+      const nl = Math.hypot(h.nx, h.nz) || 1, vn = (vel.x * h.nx + vel.z * h.nz) / nl;
+      if (vn < 0) { vel.x -= h.nx / nl * vn; vel.z -= h.nz / nl * vn; }
+      mv.contactN.set(h.nx / nl, 0, h.nz / nl); mv.contactT = 0;
+    }
+  };
+  const smooth01 = x => x * x * (3 - 2 * x);
+  // one frame on foot: abilities, integration, collision, ground. Returns nothing; updates pos, vel, vy, air, mv.
+  const stepFoot = (dt, moving) => {
+    const has = a => !!fun?.has(a), tapped = a => !!fun && taps.has(fun.code(a));
+    const jumpTap = jumpQueued; jumpQueued = false;
+    if (!fun?.on && (mv.mode === 'hang' || mv.mode === 'wall' || mv.mode === 'glide')) setMode('air');
+    p0.copy(pos);
+    // -- scripted: climbing up over a ledge (no collision: you're going over the wall's top)
+    if (mv.mode === 'climb') {
+      mv.climb = Math.min(1, mv.climb + dt / 0.55);
+      const u = mv.climb, up = smooth01(Math.min(1, u / 0.65)), fw = smooth01(Math.max(0, (u - 0.4) / 0.6));
+      pos.set(mv.from.x + (mv.to.x - mv.from.x) * fw, mv.from.y + (mv.to.y - mv.from.y) * up, mv.from.z + (mv.to.z - mv.from.z) * fw);
+      vel.set(0, 0, 0); vy = 0; air = true;
+      if (u >= 1) { setMode('ground'); air = false; mv.jumps = 0; }
+      return;
+    }
+    // -- landing roll after a big drop: a forward somersault along the way you were going, momentum bleeding off
+    if (mv.mode === 'roll') {
+      const u = Math.min(1, mv.t / ROLL_T), sp = mv.rollSpeed * (1 - 0.65 * u);
+      vel.set(mv.rollDir.x * sp, 0, mv.rollDir.z * sp); vy = 0;
+      pos.x += vel.x * dt; pos.z += vel.z * dt;
+      sweep(p0);
+      const gy = Math.max(heightAt(pos.x, pos.z, p0.y), groundAt(world.platforms, pos.x, pos.z));
+      if (pos.y - gy > 0.6) { setMode('air'); air = true; return; } // rolled off an edge: fall
+      pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); air = false;
+      if (u >= 1) { setMode('ground'); mv.land = 0.2; }
+      return;
+    }
+    // -- hanging from a ledge: Jump climbs, Let go (or pulling away) drops, left/right shimmies along it
+    if (mv.mode === 'hang') {
+      vel.set(0, 0, 0); vy = 0; air = true;
+      const n = mv.wallN;
+      if (jumpTap) { mv.from.copy(pos); mv.to.set(pos.x - n.x * 0.8, mv.ledgeY, pos.z - n.z * 0.8); mv.climb = 0; setMode('climb'); return; }
+      if (tapped('drop') || (moving && (wish.x * n.x + wish.z * n.z) > 0.7 * Math.hypot(wish.x, wish.z))) { setMode('air'); mv.ledgeCD = 0.5; return; }
+      const tx = -n.z, tz = n.x, sd = wish.x * tx + wish.z * tz;
+      if (Math.abs(sd) > 0.5) {
+        const st = Math.sign(sd) * 1.5 * dt, nx = pos.x + tx * st, nz = pos.z + tz * st, top = ledgeTop(nx, nz, n, pos.y);
+        if (top !== null && Math.abs(top - mv.ledgeY) < 0.45) { pos.x = nx; pos.z = nz; mv.ledgeY = top; pos.y = top - HANG; mv.shimmy += st; }
+      }
+      return;
+    }
+    // -- charge jump: crouch while held, launch on release (or on Jump)
+    if (has('charge') && mv.mode === 'ground') {
+      const launch = () => {
+        vy = 9 + 19 * mv.charge; mv.super = mv.charge; setMode('air'); air = true;
+        if (moving) { vel.x += wishDir.x * 6 * mv.charge; vel.z += wishDir.z * 6 * mv.charge; }
+        mv.charge = 0;
+      };
+      if (fun.down('charge', keys) && !jumpTap) mv.charge = Math.min(1, mv.charge + dt / 1.1);
+      else if (mv.charge > 0.12) launch();
+      else mv.charge = 0;
+    } else mv.charge = 0;
+    // -- jump: off the ground, off a web, off a wall, or again in the air
+    if (jumpTap) {
+      if (hook) releaseHook(true);
+      else if (mv.mode === 'wall') {
+        const n = mv.wallN, k = mv.vert ? 7.5 : 8;
+        vel.x = (mv.vert ? 0 : vel.x * 0.75) + n.x * k; vel.z = (mv.vert ? 0 : vel.z * 0.75) + n.z * k; vy = 9;
+        setMode('air'); fling = true; mv.jumps = 0; mv.wallCD = 0.3; mv.flip = mv.vert ? 0.001 : 0;
+      } else if (mv.mode === 'ground') { vy = JUMP_V; setMode('air'); air = true; }
+      else if (has('doublejump') && mv.jumps < 1 && mv.mode !== 'glide') {
+        vy = JUMP_V * 1.18; mv.jumps++; mv.flip = 0.001; setMode('air');
+        if (moving) { const hs = Math.max(Math.hypot(vel.x, vel.z), 5); vel.x = wishDir.x * hs; vel.z = wishDir.z * hs; } // a mid-air change of heading
+      }
+    }
+    // -- glider: open / stow in the air
+    if (tapped('glide') && has('glide')) {
+      if (mv.mode === 'glide') setMode('air');
+      else if (mv.mode === 'air' && !hook) { setMode('glide'); fling = false; }
+    }
+    if (mv.mode === 'glide' && !has('glide')) setMode('air');
+    // -- web
+    const webWant = has('web') && (hookHeld || fun.down('web', keys));
+    if (!webWant) mv.webLatch = false; // the key came up: the next press can fire
+    if (webWant && !hook && !mv.webLatch && mv.webCD <= 0) { if (!findAnchor()) mv.webCD = 0.1; }
+    else if (!webWant && hook && mv.mode !== 'zip') releaseHook(); // a fired zip always gets its yank (a tap is enough)
+    if (!has('web') && hook) releaseHook();
+
+    // -- horizontal velocity
+    const md = mv.mode, ground = md === 'ground';
+    if (md === 'swing' || (md === 'air' && fling)) { // momentum carries, the keys only nudge
+      const wl = Math.hypot(wish.x, wish.z);
+      if (wl > 0) { vel.x += wish.x / wl * (hook ? 9 : 5) * dt; vel.z += wish.z / wl * (hook ? 9 : 5) * dt; }
+      if (hook) { // carry on along your heading: a push forward, sideways drift bled off
+        const along = vel.x * aim.x + vel.z * aim.z, side = vel.x * -aim.z + vel.z * aim.x, k = 1 - Math.exp(-1.6 * dt);
+        if (along < 30) { vel.x += aim.x * SWING.push * dt; vel.z += aim.z * SWING.push * dt; }
+        vel.x -= -aim.z * side * k; vel.z -= aim.x * side * k;
+      }
+      const hs = Math.hypot(vel.x, vel.z); if (hs > SWING.maxSpeed) { vel.x *= SWING.maxSpeed / hs; vel.z *= SWING.maxSpeed / hs; }
+    } else if (md === 'zip') { // arms out while the web flies (you hang, braking), then the yank: a launch that lands you on the point
+      vel.x = damp(vel.x, 0, 6, dt); vel.z = damp(vel.z, 0, 6, dt); vy = damp(vy, 0, 8, dt);
+      if (mv.t >= SWING.zipShoot) {
+        rd.set(hook.x - pos.x, hook.y + 0.3 - pos.y, hook.z - pos.z); // aim the feet just over the point
+        const T = Math.min(1.6, Math.max(0.22, rd.length() / SWING.zipSpeed)); // ballistic: there in T seconds under normal gravity
+        vel.x = rd.x / T; vel.z = rd.z / T; vy = rd.y / T + 0.5 * GRAVITY * T;
+        mv.launchT = T; dropWeb(); fling = true; setMode('launch');
+      }
+    } else if (md === 'launch') { // flying at the point: momentum only
+      if (mv.t > mv.launchT + 0.45) setMode('air');
+    } else if (md === 'glide') { // ~12 m/s along your heading, steered by the movement keys
+      const hs = Math.hypot(vel.x, vel.z); let a = hs > 0.5 ? Math.atan2(vel.x, vel.z) : facing;
+      if (moving) a = dampAngle(a, Math.atan2(wishDir.x, wishDir.z), 2.4, dt);
+      const sp = damp(hs, 12, 1.2, dt); vel.x = Math.sin(a) * sp; vel.z = Math.cos(a) * sp;
+    } else if (md === 'wall') {
+      const n = mv.wallN;
+      if (mv.vert) { vel.x = -n.x * 2; vel.z = -n.z * 2; }
+      else { // along the wall, pressed into it so the collision keeps reporting it
+        const vn = vel.x * n.x + vel.z * n.z; let tx = vel.x - n.x * vn, tz = vel.z - n.z * vn; const tl = Math.hypot(tx, tz) || 1, sp = Math.max(tl, 9);
+        tx /= tl; tz /= tl; vel.x = tx * sp - n.x * 2; vel.z = tz * sp - n.z * 2;
+      }
+    } else {
+      const rate = moving ? 9 : !ground && fun?.on ? 1.2 : 12; // fun: let go of the keys mid-air and you keep your momentum
+      vel.x = damp(vel.x, wish.x, rate, dt); vel.z = damp(vel.z, wish.z, rate, dt);
+    }
+    // -- vertical
+    if (!ground) {
+      let g = GRAVITY;
+      if (md === 'glide') { vy = damp(vy, -2.2, 3, dt); g = 0; }
+      else if (md === 'zip') g = 0;
+      else if (md === 'wall') { if (mv.vert) { vy = Math.max(0, 8 - mv.t * 6); g = 0; } else g = GRAVITY * (mv.t < 0.6 ? 0.1 : 0.45); }
+      vy -= g * dt;
+    }
+    pos.x += vel.x * dt; pos.z += vel.z * dt; if (!ground) pos.y += vy * dt;
+    if (hook && mv.mode === 'swing') { // the rope only pulls: past its length, put the hand back on the sphere and drop the outward speed
+      ropeMax = Math.max(4, ropeMax - (fun.down('sprint', keys) ? SWING.reelFast : SWING.reel) * dt);
+      ropeL = Math.max(ropeMax, ropeL - 22 * dt); // a far anchor pulls you in (web-zip), never snaps
+      rd.set(pos.x - hook.x, pos.y + 1.6 - hook.y, pos.z - hook.z); const len = rd.length();
+      if (len > ropeL) {
+        rd.divideScalar(len); pos.addScaledVector(rd, ropeL - len);
+        const out = vel.x * rd.x + vy * rd.y + vel.z * rd.z;
+        if (out > 0) { vel.x -= rd.x * out; vy -= rd.y * out; vel.z -= rd.z * out; }
+      }
+      // the swing lasts until you let go (or jump); past the top of the forward arc it doesn't carry you back:
+      // speed against your heading bleeds off, so you settle under the anchor instead
+      const back = vel.x * aim.x + vel.z * aim.z;
+      if (back < 0) { const k = 1 - Math.exp(-4 * dt); vel.x -= aim.x * back * k; vel.z -= aim.z * back * k; }
+    }
+    // -- collision: swept, so no speed goes through a wall; hitting one drops the speed into it
+    if (sweep(p0, !ground)) {
+      const l = Math.hypot(cN.x, cN.z);
+      if (l > 1e-5) {
+        mv.contactN.set(cN.x / l, 0, cN.z / l); mv.contactT = 0;
+        const vn = vel.x * mv.contactN.x + vel.z * mv.contactN.z; if (vn < 0) { vel.x -= mv.contactN.x * vn; vel.z -= mv.contactN.z * vn; }
+        if (mv.mode === 'launch') setMode('air'); // launched into a wall: a ledge grab or wall run can take over
+      }
+    }
+    unCross(p0);
+    if (!ground && (vy > 0 || pos.y > p0.y)) { // heads hit ceilings and roofs from below (a jump, or a rope's pull)
+      const c = world.ceiling?.(pos.x, pos.z, p0.y + 1.75, pos.y + 1.8);
+      if (c != null) { pos.y = Math.min(pos.y, c - 1.8); vy = 0; }
+    }
+    // -- ground
+    const gy = Math.max(heightAt(pos.x, pos.z, Math.max(p0.y, pos.y - 0.3)), groundAt(world.platforms, pos.x, pos.z));
+    if (!ground) {
+      if (vy <= 0 && pos.y <= gy) {
+        pos.y = gy;
+        if (!hook && -vy > ROLL_V && mv.super < 0.25) { // a big drop: roll out of it (a charge jump keeps its superhero landing)
+          const hs = Math.hypot(vel.x, vel.z);
+          if (hs > 0.5) mv.rollDir.set(vel.x / hs, 0, vel.z / hs); else mv.rollDir.set(Math.sin(facing), 0, Math.cos(facing));
+          mv.rollSpeed = Math.min(12, Math.max(4.5, hs)); vy = 0; setMode('roll'); fling = false; mv.jumps = 0; mv.super = 0; mv.land = 0;
+        }
+        else if (!hook) { mv.land = Math.max(mv.land, Math.min(1, -vy / 16)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
+        else vy = 0; // on a web: skim it
+      }
+    } else if (pos.y - gy > 0.6) { setMode('air'); vy = 0; } // stepped off a ledge: fall, don't glide down
+    else pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); // feet never lag into a slope
+    air = mv.mode !== 'ground';
+    // -- wall run: in the air, holding the key, against a wall (head-on: run up it)
+    if (has('wallrun') && mv.mode === 'air' && !hook && mv.contactT < 0.1 && fun.down('wallrun', keys) && mv.wallCD <= 0 && vy > -10) {
+      const n = mv.contactN, ix = moving ? wishDir.x : Math.sin(facing), iz = moving ? wishDir.z : Math.cos(facing), into = -(ix * n.x + iz * n.z);
+      mv.wallN.copy(n); mv.vert = into > 0.8; setMode('wall'); fling = false; mv.jumps = 0;
+      if (mv.vert) vy = Math.max(vy, 8);
+      else { const s0 = Math.max(Math.hypot(vel.x, vel.z), 9), tx = ix + n.x * into, tz = iz + n.z * into, tl = Math.hypot(tx, tz) || 1; vel.x = tx / tl * s0; vel.z = tz / tl * s0; vy = Math.max(vy, 3.5); }
+    }
+    if (mv.mode === 'wall' && (!fun.down('wallrun', keys) || mv.contactT > 0.18 || mv.t > (mv.vert ? 0.9 : 1.9) || !has('wallrun'))) { setMode('air'); mv.wallCD = 0.25; }
+    // -- ledge grab: falling (or running up) against a wall whose top is within reach
+    if (has('ledge') && (mv.mode === 'air' || (mv.mode === 'wall' && mv.vert)) && mv.contactT < 0.08 && vy < 3 && mv.ledgeCD <= 0) {
+      const top = ledgeTop(pos.x, pos.z, mv.contactN, pos.y);
+      if (top !== null) { mv.ledgeY = top; pos.y = top - HANG; vel.set(0, 0, 0); vy = 0; mv.wallN.copy(mv.contactN); setMode('hang'); fling = false; }
+    }
+  };
+  const prePos = new V3(), fxState = {}; let aimPrev = null, speedBlur = 0;
+  if (avatar) { // start on foot, the bike parked beside you, kickstand down
+    avatar.attach(pos, facing); avatar.whistle(true);
+    window.triton.player = { mount: avatar.mount, dismount: avatar.dismount, whistle: avatar.whistle, hood: avatar.hood, avatar,
+      jump: () => { jumpQueued = true; }, set web(v) { hookHeld = !!v; }, get swinging() { return !!hook; }, set firstPerson(v) { firstPerson = !!v; }, get firstPerson() { return firstPerson; }, get air() { return air; },
+      fun, mv, keys, rope, ghost, get hook() { return hook; }, get vel() { return vel; }, get pos() { return pos; }, get vy() { return vy; }, set vy(v) { vy = v; }, get facing() { return facing; },
+      get riding() { return avatar.riding; }, get bike() { return avatar.bike; } };
+  }
+  const pivot = pos.clone().add(new V3(0, 1.55, 0));
+  let camDist = RIGS[rig].dist, fov = rigFov(RIGS[rig]), shoulder = 0.55;
+  const ray = new THREE.Raycaster();
+  const fwd = new V3(), right = new V3(), wish = new V3(), back = new V3(), origin = new V3();
+  const clock = new THREE.Clock();
+
+  const frameHooks = []; window.triton.onFrame = fn => frameHooks.push(fn); // per-frame callbacks (net.js)
+  const frame = (_, bench = false) => {
+    const raw = clock.getDelta(), dt = bench ? 1 / 30 : Math.min(raw, 0.05), t = clock.elapsedTime; // stepped (debug) frames advance 1/30 s
+    if (!bench) govern(raw, capMs(performance.now()));
+    frames++;
+    const R = RIGS[rig];
+
+    // movement relative to camera heading
+    const held = { forward: fun.down('forward', keys), back: fun.down('back', keys), left: fun.down('left', keys), right: fun.down('right', keys), sprint: fun.down('sprint', keys) };
+    const f = (held.forward ? 1 : 0) - (held.back ? 1 : 0);
+    const s = (held.right ? 1 : 0) - (held.left ? 1 : 0);
+    fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); right.set(Math.cos(yaw), 0, -Math.sin(yaw));
+    wish.copy(fwd).multiplyScalar(f).addScaledVector(right, s);
+    const riding = !!avatar?.busy; // on the bike (or getting on/off): W/S/A/D drive the bike instead
+    const moving = !riding && wish.lengthSq() > 0;
+    if (moving) wishDir.copy(wish).normalize(); else wishDir.set(0, 0, 0);
+    let sprint = moving && !aiming && held.sprint && mv.charge === 0 && mv.mode !== 'wall';
+    if (moving) wish.normalize().multiplyScalar(aiming ? 2.6 : mv.charge > 0 ? 1.4 : sprint ? cfg.sprintSpeed ?? 9.5 : 4.8);
+    mv.t += dt; mv.contactT += dt; mv.webCD -= dt; mv.wallCD -= dt; mv.ledgeCD -= dt;
+    mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
+    if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either
+      vel.set(0, 0, 0); p0.copy(pos); sprint = avatar.ride(dt, held).sprint; prePos.copy(pos); sweep(p0);
+      air = false; vy = 0; hook = null; fling = false; setMode('ground'); mv.charge = 0;
+    } else { stepFoot(dt, moving); prePos.copy(pos); avatar?.pushOut(pos); }
+    taps.clear();
+    const B = cfg.bounds ?? 140, rr = Math.hypot(pos.x, pos.z); if (rr > B) { pos.x *= B / rr; pos.z *= B / rr; }
+
+    // free-roam: body turns toward travel; aiming: body locks to camera heading and strafes
+    const speed = riding ? avatar.speed : Math.hypot(vel.x, vel.z);
+    const prevFacing = facing, md = mv.mode;
+    if (riding) facing = avatar.yaw;
+    else if (md === 'hang' || md === 'climb' || (md === 'wall' && mv.vert)) facing = dampAngle(facing, Math.atan2(-mv.wallN.x, -mv.wallN.z), 18, dt);
+    else if (md === 'launch') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), 14, dt);
+    else if (md === 'roll') facing = dampAngle(facing, Math.atan2(mv.rollDir.x, mv.rollDir.z), 25, dt);
+    else if (md === 'zip' && hook) facing = dampAngle(facing, Math.atan2(hook.x - pos.x, hook.z - pos.z), 16, dt);
+    else if (md === 'swing') facing = dampAngle(facing, speed > 2 ? Math.atan2(vel.x, vel.z) : Math.atan2(aim.x, aim.z), 8, dt);
+    else if (md === 'wall' || md === 'glide') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), md === 'wall' ? 20 : 6, dt);
+    else if (aiming || firstPerson) facing = dampAngle(facing, yaw + Math.PI, firstPerson ? 30 : 18, dt); // first person: the body faces where you look
+    else if (speed > 0.3) facing = dampAngle(facing, Math.atan2(vel.x, vel.z), sprint ? 7 : 11, dt);
+    else if (mv.charge > 0 && moving) facing = dampAngle(facing, Math.atan2(wishDir.x, wishDir.z), 11, dt);
+    const turnRate = Math.atan2(Math.sin(facing - prevFacing), Math.cos(facing - prevFacing)) / Math.max(dt, 1e-4);
+    lean = damp(lean, Math.max(-0.25, Math.min(0.25, -turnRate * speed * 0.012)), 8, dt);
+    walkT += dt * speed * 1.7;
+    if (!avatar) {
+      player.position.set(pos.x, pos.y + Math.abs(Math.sin(walkT)) * 0.05 * Math.min(1, speed / 4), pos.z);
+      player.rotation.set(sprint ? 0.08 : 0, facing, lean, 'YXZ');
+    }
+    world.shadows[world.shadows.length - 1]?.set(pos.x, 0.6, pos.z);
+    U.uTime.value = t;
+    world.update?.(dt, t, { pos, facing, speed, swept: !!avatar }); // swept: already collided along the way (and climbing passes over walls)
+    // after the world's own collision (walls, trunks): the bike follows pos, bounces off hard hits; pose both
+    if (avatar) { // what the body should be doing (player.js poses it)
+      const fx = fxState; fx.mode = mv.mode; fx.t = mv.t; fx.charge = mv.charge; fx.flip = mv.flip; fx.super = mv.super; fx.land = mv.land;
+      fx.vert = mv.vert; fx.hook = hook; fx.hand = mv.hand; fx.ledgeY = mv.ledgeY; fx.climb = mv.climb; fx.shimmy = mv.shimmy; fx.launch = mv.mode === 'launch' ? Math.min(1, mv.t / (mv.launchT || 1)) : 0;
+      fx.roll = mv.mode === 'roll' ? Math.min(1, mv.t / ROLL_T) : 0;
+      fx.wallSide = mv.mode === 'wall' && !mv.vert ? -Math.sign(mv.wallN.x * Math.cos(facing) - mv.wallN.z * Math.sin(facing)) || 1 : 0;
+      avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx });
+    }
+    const rideK = avatar ? avatar.rideAmount : 0, rideV = avatar?.riding ? avatar.speed / 11 : 0;
+    if (riding) sprint = false; // the riding camera has its own speed response
+
+    // camera rig: pivot follows tightly horizontally, softer vertically (stairs/platforms)
+    pivot.x = damp(pivot.x, pos.x, 20, dt); pivot.z = damp(pivot.z, pos.z, 20, dt);
+    pivot.y = damp(pivot.y, pos.y + 1.55 - 0.2 * rideK, 7, dt); // lower while riding
+    if (avatar) avatar.chest(U.uFocus.value); else U.uFocus.value.set(pos.x, pos.y + 1.2, pos.z);
+    shoulder = damp(shoulder, side * (aiming ? 0.75 : 0.55) * Math.min(1, R.dist / 6 + 0.4), 8, dt);
+    origin.copy(pivot).addScaledVector(right, shoulder);
+
+    back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    // looking up pulls the camera in toward the character (Skyrim-style), aiming tightens
+    let want = R.dist * zoom * (aiming ? 0.62 : 1) * (sprint ? 1.12 : 1) * (1 + rideK * (0.2 + 0.12 * rideV)) * (pitch < 0 ? 1 + pitch * 0.55 : 1);
+    ray.set(origin, back); ray.far = want + 0.3;
+    const hit = ray.intersectObjects(world.solids, true)[0];
+    if (hit) want = Math.max(0.6, hit.distance - 0.35);
+    camDist = want < camDist ? damp(camDist, want, 30, dt) : damp(camDist, want, 4, dt); // snap in, ease out
+    camera.position.copy(origin).addScaledVector(back, camDist);
+    camera.position.y = Math.max(heightAt(camera.position.x, camera.position.z) + 0.4, camera.position.y);
+    camera.lookAt(origin.x - back.x, origin.y - back.y, origin.z - back.z);
+
+    // the web: shoots out over 0.08 s from the raised hand to the anchor
+    rope.visible = !!hook;
+    if (hook) {
+      ropeShow = Math.min(1, ropeShow + dt / 0.08);
+      if (avatar) avatar.hand(hand, mv.hand); else hand.set(pos.x, pos.y + 1.9, pos.z);
+      rd.subVectors(hook, hand); const L = rd.length();
+      rope.position.copy(hand); rope.quaternion.setFromUnitVectors(_up, rd.divideScalar(L)); rope.scale.set(1, L * ropeShow, 1);
+    }
+    ghostFade = Math.max(0, ghostFade - dt / 0.6); // a let-go web hangs there, fading to nothing
+    ghost.visible = ghostFade > 0; ghost.material.opacity = ghostFade * ghostFade;
+    // first person: the eye sits just in front of the head (the body is hidden so it never fills the lens); on the
+    // bike the view drifts back to the handlebars' heading while you ride, so steering stays natural
+    if (avatar) avatar.body.visible = !firstPerson || !!window.triton.freeCam;
+    if (firstPerson) {
+      if (riding && avatar.speed > 1) yaw = dampAngle(yaw, facing - Math.PI, 3, dt);
+      if (avatar) avatar.chest(eye).add(back.set(0, 0.47, 0)); else eye.set(pos.x, pos.y + 1.62, pos.z);
+      back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+      camera.position.copy(eye).addScaledVector(back, -0.12);
+      camera.lookAt(eye.x - back.x, eye.y - back.y, eye.z - back.z);
+    }
+    if (window.triton.freeCam) { const f = window.triton.freeCam; camera.position.set(...f.pos); camera.lookAt(...f.at); } // debug aerial
+
+    // speed blur (PostShader uSpeed): fades in from 15 m/s, full by 30 (swings, launches, long falls)
+    const fast = riding ? avatar.speed : Math.hypot(vel.x, vel.z, vy);
+    speedBlur = damp(speedBlur, Math.min(1, Math.max(0, (fast - 15) / 15)) ** 1.5, 5, dt); post.uniforms.uSpeed.value = speedBlur < 0.003 ? 0 : speedBlur;
+    const flySpeed = hook || fling || mv.mode === 'launch' || mv.mode === 'glide' || mv.mode === 'wall' ? Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.z, vy) - 8) / 22)) : 0; // swinging fast: wider lens
+    const rf = rigFov(R);
+    fov = damp(fov, flySpeed * 14 + (firstPerson ? 72 + (sprint ? 6 : 0) + 8 * rideV : rf * (aiming ? 0.8 : 1) + (sprint ? rf * 0.12 : 0) + rf * rideK * (0.02 + 0.13 * rideV)), 6, dt);
+    if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    reticle?.classList.toggle('on', aiming || firstPerson);
+    if (fun) { // web aim zone: shown while web swing is on; the marker shows where a web goes (or is)
+      const show = fun.has('web') && !riding && !window.triton.freeCam;
+      if (show && !hook && (frames % 4 === 0 || bench)) { const c = pickAnchor(); aimPrev = c ? { x: c.x, y: c.y, z: c.z, zip: c.zip } : null; }
+      const tgt = hook ? { x: hook.x, y: hook.y, z: hook.z, zip: mv.mode === 'zip' } : show ? aimPrev : null;
+      let px = null;
+      if (tgt) { _proj.set(tgt.x, tgt.y, tgt.z).project(camera); if (_proj.z < 1) px = { x: (_proj.x + 1) / 2 * innerWidth, y: (1 - _proj.y) / 2 * innerHeight, zip: tgt.zip }; }
+      fun.aimHUD(show, px, !hook && mv.webCD > 0);
+    }
+
+    for (const b of world.billboards) b.rotation.y = Math.atan2(camera.position.x - b.position.x, camera.position.z - b.position.z);
+    post.uniforms.uTime.value = t;
+    sky.position.copy(camera.position); // the dome travels with the eye, so big worlds never leave it
+    for (const fn of frameHooks) fn(dt, t);
+    world.beforeRender?.(camera, pos); // per-frame view culling (stanford.js: near trees)
+    if (sun && U.uShadowOn.value > 0.01 && (frames % Q.shadowEvery === 0 || bench)) renderShadows(pos); // no depth pass at night (strength 0)
+    bloom.enabled = Q.post && bloom.strength > 0.001;            // skip passes that would draw nothing
+    diffusion.enabled = Q.post && diffusion.uniforms.uAmount.value > 0.001;
+    composer.render();
+  };
+  let lastDraw = 0;
+  const paced = now => { // skip display frames to hold the cap; keeps the phase so 144 Hz still averages 60
+    const iv = capMs(now), el = now - lastDraw;
+    if (iv && el < iv - 1.5) return;
+    lastDraw = iv && el < iv * 2 ? lastDraw + iv : now; // on schedule: stay on the grid; fell behind: restart from now
+    frame();
+  };
+  setQuality(store.get('triton.quality') || 'auto');
+  { const t0 = performance.now(); renderer.compileAsync(scene, camera).then(() => { performance.measure('load:compileAsync', { start: t0, end: performance.now() }); renderer.setAnimationLoop(paced); }); }
+  // Debug: render frames on demand (works even when the tab isn't painting) and post a PNG to the dev server.
+  window.triton.snap = async (name = 'snap', frames = 6) => {
+    for (let i = 0; i < frames; i++) frame(0, true);
+    const blob = await new Promise(r => canvas.toBlob(r, 'image/png'));
+    await fetch(`/__snap/${name}.png`, { method: 'POST', body: blob });
+    return `.snaps/${name}.png`;
+  };
+  window.triton.step = (frames = 1) => { for (let i = 0; i < frames; i++) frame(0, true); }; // debug: advance 1/30 s frames, no PNG
+  // Debug: GPU-synced frame cost (readPixels blocks until the frame is done), plus draw calls/triangles
+  // summed over every pass (shadow, scene, post). Works whether or not the tab is painting.
+  window.triton.renderer = renderer; window.triton.passes = { bloom, diffusion, post };
+  window.triton.bench = (n = 40) => {
+    const gl = renderer.getContext(), px = new Uint8Array(4), ms = [];
+    renderer.info.autoReset = false;
+    for (let i = 0; i < n + 5; i++) {
+      renderer.info.reset();
+      const t0 = performance.now(); frame(0, true); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      if (i >= 5) ms.push(performance.now() - t0);
+    }
+    const { calls, triangles } = renderer.info.render; renderer.info.autoReset = true;
+    ms.sort((a, b) => a - b);
+    return { ms: +ms[n >> 1].toFixed(2), p90: +ms[Math.floor(n * 0.9)].toFixed(2), fps: Math.round(1000 / ms[n >> 1]), calls, mtris: +(triangles / 1e6).toFixed(2),
+      px: [renderer.domElement.width, renderer.domElement.height] };
+  };
+}

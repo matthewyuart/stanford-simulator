@@ -1,10 +1,10 @@
 {
  "v": 1,
- "generated": "2026-10-31 17:44:38",
+ "generated": "2026-11-05 15:18:49",
  "files": {
   "world.json.gz": {
-   "bytes": 221059,
-   "raw": 949487
+   "bytes": 221159,
+   "raw": 948916
   },
   "dtm.tpk.gz": {
    "bytes": 1347098,
@@ -36,7 +36,7 @@
   "styles/core.json": 1793491130,
   "styles/north_west.json": 1793491130,
   "styles/north_west-archetypes.json": 1793491130,
-  "styles/south_east.json": 1793493871,
+  "styles/south_east.json": 1793920476,
   "styles/south_east-archetypes.json": 1793491130
  }
 }
