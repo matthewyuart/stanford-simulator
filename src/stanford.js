@@ -1987,57 +1987,81 @@ function collide(pos, rad = 0.45) {
   return push;
 }
 
-// distance between 2D segments ab and cd
-function segSegDist(ax, az, bx, bz, cx, cz, dx, dz) {
-  const pt = (px, pz, sx, sz, ex, ez) => { const vx = ex - sx, vz = ez - sz, L2 = vx * vx + vz * vz, t = L2 > 0 ? Math.min(1, Math.max(0, ((px - sx) * vx + (pz - sz) * vz) / L2)) : 0; return Math.hypot(px - sx - vx * t, pz - sz - vz * t); };
-  const o = (px, pz, qx, qz, rx, rz) => Math.sign((qx - px) * (rz - pz) - (qz - pz) * (rx - px));
-  if (o(ax, az, bx, bz, cx, cz) * o(ax, az, bx, bz, dx, dz) < 0 && o(cx, cz, dx, dz, ax, az) * o(cx, cz, dx, dz, bx, bz) < 0) return 0;
-  return Math.min(pt(ax, az, cx, cz, dx, dz), pt(bx, bz, cx, cz, dx, dz), pt(cx, cz, ax, az, bx, bz), pt(dx, dz, ax, az, bx, bz));
-}
-
 // ---------------------------------------------------------------- solid index (every drawn building triangle)
 // Steep triangles are walls: height-aware collision (you step over anything under STEP_UP, walk under anything
 // above your head, and a wall only blocks the part of it that's really there). Flat-ish ones are roofs, ledges and
 // stairs you can stand on (and hit your head on). Both answer rays, so a web always lands on real geometry.
 let SOLID = null;
-function solidIndex(meshes) {
-  const C = 4, K = (i, j) => (i + 8192) * 16384 + (j + 8192);
-  const TV = [], kind = [], walls = [], wallCells = new Map(), surfCells = new Map(), SRC = [];
-  const add = (m, k, id) => { const l = m.get(k); if (l) l.push(id); else m.set(k, [id]); };
-  const a = new V3(), b = new V3(), c = new V3(), e1 = new V3(), e2 = new V3(), n = new V3();
-  for (const root of meshes) root.traverse(o => {
-    if (!o.isMesh || o.isInstancedMesh || !o.geometry?.attributes?.position) return;
-    o.updateWorldMatrix(true, false); // parents too: a group placed but not yet rendered (the Dish)
-    const P = o.geometry.attributes.position, I = o.geometry.index, cnt = I ? I.count : P.count, M = o.matrixWorld;
+// The index as flat typed arrays, from plain triangle lists. No references outside itself: it also runs in a worker,
+// from its own source text. jobs: [{ P: positions (xyz), I: index | null, M: 16 matrix elements | null }].
+// Returns { n, V (9 floats a triangle, world space), KIND (0 nothing, 1 wall, 2 surface), SRC (job of each triangle),
+// WI (triangle -> wall record, -1), WALL (10 floats a wall: A.x, A.z, B.x, B.z, then (t along AB, y) of each corner),
+// wall / surf: 4 m cells as { keys, start, ids } (cell s holds ids[start[s] .. start[s + 1]]) }.
+function solidBuild(jobs) {
+  const C = 4;
+  let cap = 0; for (const j of jobs) cap += Math.floor((j.I ? j.I.length : j.P.length / 3) / 3);
+  const V = new Float32Array(cap * 9), KIND = new Int8Array(cap), SRC = jobs.length < 65536 ? new Uint16Array(cap) : new Uint32Array(cap), WI = new Int32Array(cap).fill(-1);
+  let WALL = new Float32Array(Math.max(1024, cap * 6)), nw = 0, n = 0;
+  const cK = [new Float64Array(1 << 18), new Float64Array(1 << 18)], cI = [new Uint32Array(1 << 18), new Uint32Array(1 << 18)], cN = [0, 0];
+  const q = new Float64Array(9);
+  for (let ji = 0; ji < jobs.length; ji++) {
+    const { P, I, M: e } = jobs[ji], cnt = I ? I.length : P.length / 3;
     for (let t = 0; t + 2 < cnt; t += 3) {
-      a.fromBufferAttribute(P, I ? I.getX(t) : t).applyMatrix4(M); b.fromBufferAttribute(P, I ? I.getX(t + 1) : t + 1).applyMatrix4(M);
-      c.fromBufferAttribute(P, I ? I.getX(t + 2) : t + 2).applyMatrix4(M);
-      n.crossVectors(e1.subVectors(b, a), e2.subVectors(c, a)); const L = n.length();
+      for (let c = 0; c < 3; c++) {
+        const v = (I ? I[t + c] : t + c) * 3, x = P[v], y = P[v + 1], z = P[v + 2];
+        if (e) { const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]); q[c * 3] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w; q[c * 3 + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w; q[c * 3 + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w; }
+        else { q[c * 3] = x; q[c * 3 + 1] = y; q[c * 3 + 2] = z; }
+      }
+      const ax = q[0], ay = q[1], az = q[2], bx = q[3], by = q[4], bz = q[5], cx = q[6], cy = q[7], cz = q[8];
+      const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx, L = Math.sqrt(nx * nx + ny * ny + nz * nz);
       if (L < 1e-6) continue;
-      const ny = n.y / L, id = kind.length, wall = Math.abs(ny) < 0.35;
-      TV.push(a.x, a.y, a.z, b.x, b.y, b.z, c.x, c.y, c.z); kind.push(wall ? 1 : 2); SRC.push(o); // flat-ish faces are floors whichever way they're wound (many roofs come out clockwise)
+      const id = n++, wall = Math.abs(ny / L) < 0.35; // flat-ish faces are floors whichever way they're wound (many roofs come out clockwise)
+      V.set(q, id * 9); KIND[id] = wall ? 1 : 2; SRC[id] = ji;
       const pad = wall ? 0.7 : 0;
-      const i0 = Math.floor((Math.min(a.x, b.x, c.x) - pad) / C), i1 = Math.floor((Math.max(a.x, b.x, c.x) + pad) / C);
-      const j0 = Math.floor((Math.min(a.z, b.z, c.z) - pad) / C), j1 = Math.floor((Math.max(a.z, b.z, c.z) + pad) / C);
+      const i0 = Math.floor((Math.min(ax, bx, cx) - pad) / C), i1 = Math.floor((Math.max(ax, bx, cx) + pad) / C);
+      const j0 = Math.floor((Math.min(az, bz, cz) - pad) / C), j1 = Math.floor((Math.max(az, bz, cz) + pad) / C);
       if ((i1 - i0 + 1) * (j1 - j0 + 1) > 4000) continue; // degenerate sliver spanning the map
       if (wall) { // as a vertical segment AB (its two xz-farthest corners) + the triangle in (t along AB, y)
-        const p = [a, b, c], d01 = Math.hypot(a.x - b.x, a.z - b.z), d02 = Math.hypot(a.x - c.x, a.z - c.z), d12 = Math.hypot(b.x - c.x, b.z - c.z);
-        const [A, B] = d01 >= d02 && d01 >= d12 ? [a, b] : d02 >= d12 ? [a, c] : [b, c], ex = B.x - A.x, ez = B.z - A.z, L2 = ex * ex + ez * ez;
-        if (L2 < 1e-4) { kind[id] = 0; } // a sliver seen edge-on: nothing to collide with
+        const d01 = Math.hypot(ax - bx, az - bz), d02 = Math.hypot(ax - cx, az - cz), d12 = Math.hypot(bx - cx, bz - cz);
+        const s = d01 >= d02 && d01 >= d12 ? 0 : d02 >= d12 ? 1 : 2; // AB = ab, ac or bc
+        const Ax = s === 2 ? bx : ax, Az = s === 2 ? bz : az, Bx = s === 0 ? bx : cx, Bz = s === 0 ? bz : cz, ex = Bx - Ax, ez = Bz - Az, L2 = ex * ex + ez * ez;
+        if (L2 < 1e-4) KIND[id] = 0; // a sliver seen edge-on: nothing to collide with
         else {
-          walls[id] = [A.x, A.z, B.x, B.z, ...p.flatMap(q => [((q.x - A.x) * ex + (q.z - A.z) * ez) / L2, q.y])];
+          if ((nw + 1) * 10 > WALL.length) { const g = new Float32Array(WALL.length * 2); g.set(WALL); WALL = g; }
+          const o = nw * 10; WI[id] = nw++;
+          WALL[o] = Ax; WALL[o + 1] = Az; WALL[o + 2] = Bx; WALL[o + 3] = Bz;
+          for (let c = 0; c < 3; c++) { WALL[o + 4 + c * 2] = ((q[c * 3] - Ax) * ex + (q[c * 3 + 2] - Az) * ez) / L2; WALL[o + 5 + c * 2] = q[c * 3 + 1]; }
         }
       }
-      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) add(wall ? wallCells : surfCells, K(i, j), id);
+      const w = wall ? 0 : 1, need = cN[w] + (i1 - i0 + 1) * (j1 - j0 + 1);
+      if (need > cK[w].length) { const len = Math.max(need, cK[w].length * 2), k = new Float64Array(len), d = new Uint32Array(len); k.set(cK[w]); d.set(cI[w]); cK[w] = k; cI[w] = d; }
+      for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { cK[w][cN[w]] = (i + 8192) * 16384 + (j + 8192); cI[w][cN[w]++] = id; }
     }
-  });
-  const V = new Float32Array(TV), KIND = new Int8Array(kind);
-  const stamp = new Uint32Array(KIND.length); let mark = 0;
-  // vertical extent of wall w at parameter t along its AB
-  const span = (w, t, out) => {
+  }
+  const csr = w => { // (cell, id) pairs -> cells, ids in the order they were added
+    const m = new Map(), N = cN[w], K = cK[w], slot = new Uint32Array(N); let nc = 0;
+    for (let i = 0; i < N; i++) { let s = m.get(K[i]); if (s === undefined) m.set(K[i], s = nc++); slot[i] = s; }
+    const start = new Uint32Array(nc + 1); for (let i = 0; i < N; i++) start[slot[i] + 1]++;
+    for (let s = 0; s < nc; s++) start[s + 1] += start[s];
+    const ids = new Uint32Array(N), next = start.slice(0, nc), keys = new Float64Array(nc);
+    for (let i = 0; i < N; i++) ids[next[slot[i]]++] = cI[w][i];
+    for (const [k, s] of m) keys[s] = k;
+    return { keys, start, ids };
+  };
+  return { n, V, KIND, SRC, WI, WALL: WALL.slice(0, nw * 10), wall: csr(0), surf: csr(1) };
+}
+// The queries over solidBuild's arrays (also self-contained: the worker answers topAlong for the collision lines).
+function solidQueries(D, push, STEP_UP, BODY_H) {
+  const C = 4, K = (i, j) => (i + 8192) * 16384 + (j + 8192), { V, KIND, SRC, WI, WALL: W } = D;
+  const stamp = new Uint32Array(D.n); let mark = 0;
+  const cells = c => { const m = new Map(); for (let s = 0; s < c.keys.length; s++) m.set(c.keys[s], s); return m; };
+  const wM = cells(D.wall), wS = D.wall.start, wL = D.wall.ids, sM = cells(D.surf), sS = D.surf.start, sL = D.surf.ids;
+  // vertical extent of the wall at o (in WALL) at parameter t along its AB
+  const span = (o, t, out) => {
     let lo = Infinity, hi = -Infinity;
     for (let e = 0; e < 3; e++) {
-      const t0 = w[4 + e * 2], y0 = w[5 + e * 2], t1 = w[4 + ((e + 1) % 3) * 2], y1 = w[5 + ((e + 1) % 3) * 2];
+      const t0 = W[o + 4 + e * 2], y0 = W[o + 5 + e * 2], t1 = W[o + 4 + ((e + 1) % 3) * 2], y1 = W[o + 5 + ((e + 1) % 3) * 2];
       if ((t < Math.min(t0, t1) - 1e-3) || (t > Math.max(t0, t1) + 1e-3)) continue;
       const y = Math.abs(t1 - t0) < 1e-6 ? null : y0 + (y1 - y0) * (t - t0) / (t1 - t0);
       if (y === null) { lo = Math.min(lo, y0, y1); hi = Math.max(hi, y0, y1); } else { lo = Math.min(lo, y); hi = Math.max(hi, y); }
@@ -2053,12 +2077,20 @@ function solidIndex(meshes) {
     return V[o + 1] + (V[o + 4] - V[o + 1]) * u + (V[o + 7] - V[o + 1]) * v;
   };
   const cellOf = (x, z) => K(Math.floor(x / C), Math.floor(z / C));
-  const S = {
-    tris: KIND.length, tri: id => [...V.subarray(id * 9, id * 9 + 9)], src: id => SRC[id],
+  // distance between 2D segments ab and cd
+  const segPt = (px, pz, sx, sz, ex, ez) => { const vx = ex - sx, vz = ez - sz, L2 = vx * vx + vz * vz, t = L2 > 0 ? Math.min(1, Math.max(0, ((px - sx) * vx + (pz - sz) * vz) / L2)) : 0; return Math.hypot(px - sx - vx * t, pz - sz - vz * t); };
+  const side = (px, pz, qx, qz, rx, rz) => Math.sign((qx - px) * (rz - pz) - (qz - pz) * (rx - px));
+  const segSegDist = (ax, az, bx, bz, cx, cz, dx, dz) => {
+    if (side(ax, az, bx, bz, cx, cz) * side(ax, az, bx, bz, dx, dz) < 0 && side(cx, cz, dx, dz, ax, az) * side(cx, cz, dx, dz, bx, bz) < 0) return 0;
+    return Math.min(segPt(ax, az, cx, cz, dx, dz), segPt(bx, bz, cx, cz, dx, dz), segPt(cx, cz, ax, az, bx, bz), segPt(dx, dz, ax, az, bx, bz));
+  };
+  return {
+    tris: D.n, tri: id => [...V.subarray(id * 9, id * 9 + 9)], srcOf: id => SRC[id],
     collideWalls(pos, rad, y) {
-      for (const id of wallCells.get(cellOf(pos.x, pos.z)) ?? []) {
-        const w = walls[id]; if (!w || KIND[id] !== 1) continue;
-        const ax = w[0], az = w[1], ex = w[2] - ax, ez = w[3] - az, L2 = ex * ex + ez * ez;
+      const c = wM.get(cellOf(pos.x, pos.z)); if (c === undefined) return;
+      for (let p = wS[c], p1 = wS[c + 1]; p < p1; p++) {
+        const id = wL[p]; if (KIND[id] !== 1) continue;
+        const w = WI[id] * 10, ax = W[w], az = W[w + 1], ex = W[w + 2] - ax, ez = W[w + 3] - az, L2 = ex * ex + ez * ez;
         const t = Math.min(1, Math.max(0, ((pos.x - ax) * ex + (pos.z - az) * ez) / L2));
         const dx = pos.x - (ax + ex * t), dz = pos.z - (az + ez * t), d = Math.hypot(dx, dz);
         if (d >= rad || d < 1e-5) continue;
@@ -2068,27 +2100,27 @@ function solidIndex(meshes) {
     },
     // highest roof/ledge/stair at (x, z) no more than a step above y
     surfaceAt(x, z, y) {
-      let best = -Infinity;
-      for (const id of surfCells.get(cellOf(x, z)) ?? []) {
-        if (KIND[id] !== 2) continue;
+      let best = -Infinity; const c = sM.get(cellOf(x, z)); if (c === undefined) return best;
+      for (let p = sS[c], p1 = sS[c + 1]; p < p1; p++) {
+        const id = sL[p]; if (KIND[id] !== 2) continue;
         const h = surf(id, x, z); if (h <= y + STEP_UP && h > best) best = h;
       }
       return best;
     },
     // lowest surface strictly between y0 and y1 (a roof or ceiling above your head), or null
     ceilingAt(x, z, y0, y1) {
-      let best = null;
-      for (const id of surfCells.get(cellOf(x, z)) ?? []) {
-        const h = surf(id, x, z); if (h > y0 && h <= y1 && (best === null || h < best)) best = h;
+      let best = null; const c = sM.get(cellOf(x, z)); if (c === undefined) return best;
+      for (let p = sS[c], p1 = sS[c + 1]; p < p1; p++) {
+        const h = surf(sL[p], x, z); if (h > y0 && h <= y1 && (best === null || h < best)) best = h;
       }
       return best;
     },
     // tallest wall top within r of (x, z) (for landmark collision lines without a height)
     wallTop(x, z, r) {
-      let top = -Infinity;
-      for (const id of wallCells.get(cellOf(x, z)) ?? []) {
-        const w = walls[id]; if (!w || KIND[id] !== 1) continue;
-        const ax = w[0], az = w[1], ex = w[2] - ax, ez = w[3] - az, L2 = ex * ex + ez * ez;
+      let top = -Infinity; const c = wM.get(cellOf(x, z)); if (c === undefined) return top;
+      for (let p = wS[c], p1 = wS[c + 1]; p < p1; p++) {
+        const id = wL[p]; if (KIND[id] !== 1) continue;
+        const w = WI[id] * 10, ax = W[w], az = W[w + 1], ex = W[w + 2] - ax, ez = W[w + 3] - az, L2 = ex * ex + ez * ez;
         const t = Math.min(1, Math.max(0, ((x - ax) * ex + (z - az) * ez) / L2));
         if (Math.hypot(x - ax - ex * t, z - az - ez * t) < r) top = Math.max(top, span(w, t, sp)[1]);
       }
@@ -2100,55 +2132,106 @@ function solidIndex(meshes) {
       let top = -Infinity; mark++;
       const m = r + 0.25, i0 = Math.floor((Math.min(ax, bx) - m) / C), i1 = Math.floor((Math.max(ax, bx) + m) / C);
       const j0 = Math.floor((Math.min(az, bz) - m) / C), j1 = Math.floor((Math.max(az, bz) + m) / C);
-      const pts = [[ax, az], [bx, bz], [(ax + bx) / 2, (az + bz) / 2]];
+      const mx = (ax + bx) / 2, mz = (az + bz) / 2;
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
-        for (const id of wallCells.get(K(i, j)) ?? []) {
-          const w = walls[id]; if (!w || KIND[id] !== 1 || stamp[id] === mark) continue; stamp[id] = mark;
-          if (segSegDist(ax, az, bx, bz, w[0], w[1], w[2], w[3]) < m) top = Math.max(top, w[5], w[7], w[9]);
+        const k = K(i, j), cw = wM.get(k), cs = sM.get(k);
+        if (cw !== undefined) for (let p = wS[cw], p1 = wS[cw + 1]; p < p1; p++) {
+          const id = wL[p]; if (KIND[id] !== 1 || stamp[id] === mark) continue; stamp[id] = mark;
+          const w = WI[id] * 10;
+          if (segSegDist(ax, az, bx, bz, W[w], W[w + 1], W[w + 2], W[w + 3]) < m) top = Math.max(top, W[w + 5], W[w + 7], W[w + 9]);
         }
-        for (const id of surfCells.get(K(i, j)) ?? []) {
-          if (KIND[id] !== 2) continue;
-          for (const [x, z] of pts) { const h = surf(id, x, z); if (h > top) top = h; }
+        if (cs !== undefined) for (let p = sS[cs], p1 = sS[cs + 1]; p < p1; p++) {
+          const id = sL[p]; if (KIND[id] !== 2) continue;
+          let h = surf(id, ax, az); if (h > top) top = h;
+          h = surf(id, bx, bz); if (h > top) top = h;
+          h = surf(id, mx, mz); if (h > top) top = h;
         }
       }
       return top;
     },
     // first triangle hit along a ray (2D DDA over the cells): { x, y, z, nx, ny, nz, d } or null
-    raycast(o, dir, far, only = null) { // only: a Set of source meshes to test (null: all)
+    raycast(o, dir, far, only = null) { // only: a mask over the sources (non-zero: test it), or null for all
       const hx = Math.hypot(dir.x, dir.z);
       let i = Math.floor(o.x / C), j = Math.floor(o.z / C);
       const si = dir.x > 0 ? 1 : -1, sj = dir.z > 0 ? 1 : -1;
       const tdx = Math.abs(dir.x) > 1e-9 ? C / Math.abs(dir.x) : Infinity, tdz = Math.abs(dir.z) > 1e-9 ? C / Math.abs(dir.z) : Infinity;
       let tx = Math.abs(dir.x) > 1e-9 ? ((dir.x > 0 ? (i + 1) * C - o.x : o.x - i * C) / Math.abs(dir.x)) : Infinity;
       let tz = Math.abs(dir.z) > 1e-9 ? ((dir.z > 0 ? (j + 1) * C - o.z : o.z - j * C) / Math.abs(dir.z)) : Infinity;
-      let best = far, hit = -1, t0 = 0; mark++;
+      let best = far, hit = -1; mark++;
       for (let guard = 0; guard < 400; guard++) {
         const k = K(i, j);
-        for (const m of [wallCells, surfCells]) for (const id of m.get(k) ?? []) {
-          if (stamp[id] === mark || KIND[id] === 0 || (only && !only.has(SRC[id]))) continue; stamp[id] = mark;
-          const q = id * 9; // Möller-Trumbore, both sides
-          const e1x = V[q + 3] - V[q], e1y = V[q + 4] - V[q + 1], e1z = V[q + 5] - V[q + 2], e2x = V[q + 6] - V[q], e2y = V[q + 7] - V[q + 1], e2z = V[q + 8] - V[q + 2];
-          const px = dir.y * e2z - dir.z * e2y, py = dir.z * e2x - dir.x * e2z, pz = dir.x * e2y - dir.y * e2x, det = e1x * px + e1y * py + e1z * pz;
-          if (Math.abs(det) < 1e-9) continue;
-          const inv = 1 / det, sx = o.x - V[q], sy = o.y - V[q + 1], sz = o.z - V[q + 2], u = (sx * px + sy * py + sz * pz) * inv;
-          if (u < 0 || u > 1) continue;
-          const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = (dir.x * qx + dir.y * qy + dir.z * qz) * inv;
-          if (v < 0 || u + v > 1) continue;
-          const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
-          if (t > 0.05 && t < best) { best = t; hit = id; }
+        for (let w = 0; w < 2; w++) {
+          const c = (w ? sM : wM).get(k); if (c === undefined) continue;
+          const S = w ? sS : wS, L = w ? sL : wL;
+          for (let p = S[c], p1 = S[c + 1]; p < p1; p++) {
+            const id = L[p];
+            if (stamp[id] === mark || KIND[id] === 0 || (only && !only[SRC[id]])) continue; stamp[id] = mark;
+            const q = id * 9; // Möller-Trumbore, both sides
+            const e1x = V[q + 3] - V[q], e1y = V[q + 4] - V[q + 1], e1z = V[q + 5] - V[q + 2], e2x = V[q + 6] - V[q], e2y = V[q + 7] - V[q + 1], e2z = V[q + 8] - V[q + 2];
+            const px = dir.y * e2z - dir.z * e2y, py = dir.z * e2x - dir.x * e2z, pz = dir.x * e2y - dir.y * e2x, det = e1x * px + e1y * py + e1z * pz;
+            if (Math.abs(det) < 1e-9) continue;
+            const inv = 1 / det, sx = o.x - V[q], sy = o.y - V[q + 1], sz = o.z - V[q + 2], u = (sx * px + sy * py + sz * pz) * inv;
+            if (u < 0 || u > 1) continue;
+            const qx = sy * e1z - sz * e1y, qy = sz * e1x - sx * e1z, qz = sx * e1y - sy * e1x, v = (dir.x * qx + dir.y * qy + dir.z * qz) * inv;
+            if (v < 0 || u + v > 1) continue;
+            const t = (e2x * qx + e2y * qy + e2z * qz) * inv;
+            if (t > 0.05 && t < best) { best = t; hit = id; }
+          }
         }
         const tNext = Math.min(tx, tz);
         if (hit >= 0 && best <= tNext) break;
         if (tNext > far || (hx < 1e-9 && guard > 0)) break;
-        t0 = tNext;
         if (tx < tz) { tx += tdx; i += si; } else { tz += tdz; j += sj; }
       }
       if (hit < 0) return null;
-      const q = hit * 9; e1.set(V[q + 3] - V[q], V[q + 4] - V[q + 1], V[q + 5] - V[q + 2]); e2.set(V[q + 6] - V[q], V[q + 7] - V[q + 1], V[q + 8] - V[q + 2]);
-      n.crossVectors(e1, e2).normalize(); if (n.x * dir.x + n.y * dir.y + n.z * dir.z > 0) n.negate();
-      return { x: o.x + dir.x * best, y: o.y + dir.y * best, z: o.z + dir.z * best, nx: n.x, ny: n.y, nz: n.z, d: best, wall: KIND[hit] === 1, id: hit };
+      const q = hit * 9, e1x = V[q + 3] - V[q], e1y = V[q + 4] - V[q + 1], e1z = V[q + 5] - V[q + 2], e2x = V[q + 6] - V[q], e2y = V[q + 7] - V[q + 1], e2z = V[q + 8] - V[q + 2];
+      let nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x; const l = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+      nx /= l; ny /= l; nz /= l; if (nx * dir.x + ny * dir.y + nz * dir.z > 0) { nx = -nx; ny = -ny; nz = -nz; }
+      return { x: o.x + dir.x * best, y: o.y + dir.y * best, z: o.z + dir.z * best, nx, ny, nz, d: best, wall: KIND[hit] === 1, id: hit };
     },
   };
+}
+// Built off the main thread (about half a second of work, and nothing near the spawn needs it for the first frame):
+// until the worker answers, every query finds nothing. probes: Float64Array of (ax, az, bx, bz, r) lines whose
+// topAlong the worker also answers; onReady(tops) runs once the index is live. No worker: built right here.
+// `?solidsync` in the page URL builds it here too (for comparing).
+function solidIndex(meshes, probes = new Float64Array(0), onReady = null) {
+  const jobs = [], srcs = [], I4 = new THREE.Matrix4();
+  for (const root of meshes) root.traverse(o => {
+    if (!o.isMesh || o.isInstancedMesh || !o.geometry?.attributes?.position) return;
+    o.updateWorldMatrix(true, false); // parents too: a group placed but not yet rendered (the Dish)
+    const pa = o.geometry.attributes.position, I = o.geometry.index;
+    let P = pa.array;
+    if (pa.isInterleavedBufferAttribute || pa.itemSize !== 3 || pa.normalized) { P = new Float32Array(pa.count * 3); for (let i = 0; i < pa.count; i++) { P[i * 3] = pa.getX(i); P[i * 3 + 1] = pa.getY(i); P[i * 3 + 2] = pa.getZ(i); } }
+    jobs.push({ P, I: I ? I.array : null, M: o.matrixWorld.equals(I4) ? null : o.matrixWorld.elements.slice() }); srcs.push(o);
+  });
+  let Q = null; const masks = new WeakMap();
+  const maskOf = only => { let m = masks.get(only); if (!m) { m = new Uint8Array(srcs.length); srcs.forEach((o, i) => { if (only.has(o)) m[i] = 1; }); masks.set(only, m); } return m; };
+  let live; const whenReady = new Promise(r => { live = r; });
+  const S = {
+    get tris() { return Q ? Q.tris : 0; }, ready: false, whenReady,
+    tri: id => Q.tri(id), src: id => srcs[Q.srcOf(id)],
+    collideWalls(pos, rad, y) { if (Q) Q.collideWalls(pos, rad, y); },
+    surfaceAt: (x, z, y) => Q ? Q.surfaceAt(x, z, y) : -Infinity,
+    ceilingAt: (x, z, y0, y1) => Q ? Q.ceilingAt(x, z, y0, y1) : null,
+    wallTop: (x, z, r) => Q ? Q.wallTop(x, z, r) : -Infinity,
+    topAlong: (ax, az, bx, bz, r) => Q ? Q.topAlong(ax, az, bx, bz, r) : -Infinity,
+    raycast: (o, dir, far, only = null) => Q ? Q.raycast(o, dir, far, only && maskOf(only)) : null, // only: a Set of source meshes to test (null: all)
+  };
+  const finish = (D, tops) => { const t0 = performance.now(); Q = solidQueries(D, push, STEP_UP, BODY_H); S.ready = true; onReady?.(tops); performance.measure('load:solidReady', { start: t0, end: performance.now() }); live(S); };
+  const local = () => { const D = solidBuild(jobs), q = solidQueries(D, { x: 0, z: 0, n: 0 }, 0, 0), tops = new Float64Array(probes.length / 5); for (let i = 0; i < tops.length; i++) tops[i] = q.topAlong(probes[i * 5], probes[i * 5 + 1], probes[i * 5 + 2], probes[i * 5 + 3], probes[i * 5 + 4]); finish(D, tops); };
+  if (new URLSearchParams(location.search).has('solidsync')) { local(); return S; }
+  try {
+    const url = URL.createObjectURL(new Blob([`const B = (${solidBuild}), Q = (${solidQueries});
+      onmessage = e => { const D = B(e.data.jobs), q = Q(D, { x: 0, z: 0, n: 0 }, 0, 0), p = e.data.probes, tops = new Float64Array(p.length / 5);
+        for (let i = 0; i < tops.length; i++) tops[i] = q.topAlong(p[i * 5], p[i * 5 + 1], p[i * 5 + 2], p[i * 5 + 3], p[i * 5 + 4]);
+        postMessage({ D, tops }, [D.V, D.KIND, D.SRC, D.WI, D.WALL, D.wall.keys, D.wall.start, D.wall.ids, D.surf.keys, D.surf.start, D.surf.ids, tops].map(a => a.buffer)); };`], { type: 'text/javascript' }));
+    const w = new Worker(url), t0 = performance.now(); let done = false;
+    const end = () => { done = true; w.terminate(); URL.revokeObjectURL(url); };
+    w.onmessage = e => { if (done) return; end(); performance.measure('load:solidWorker', { start: t0, end: performance.now() }); finish(e.data.D, e.data.tops); };
+    w.onerror = e => { if (done) return; end(); console.warn('solid index worker failed, building here', e.message); local(); };
+    w.postMessage({ jobs, probes });
+  } catch (e) { local(); }
   return S;
 }
 
@@ -3112,20 +3195,22 @@ createApp({
     tStage = performance.now(); const walk = walkOverlay([...lmRoots, ...scene.children.slice(odFrom)]); stage('walkOverlay');
     // feet and wheels pass their current height (y): they stand on landmark surfaces within a step of it
     // every drawn building triangle: walls collide by height, roofs/ledges/stairs are walkable, rays find real geometry
-    SOLID = solidIndex([...world.solids.filter(m => m.material === mat), ...lmRoots]); stage('solidIndex');
     // Lines and posts placed without a height (landmark outlines, columns, piers) stop as high as what's drawn on
     // them, a piece at a time: left at Infinity they were invisible walls all the way up into the sky. Nothing
-    // drawn there (a hedge or rail drawn elsewhere): waist height.
-    for (const s of segs.slice()) if (s[5] === Infinity) {
-      const [ax, az, bx, bz, r] = s, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4));
-      for (let k = n - 1; k >= 0; k--) {
-        const x0 = ax + (bx - ax) * k / n, z0 = az + (bz - az) * k / n, x1 = ax + (bx - ax) * (k + 1) / n, z1 = az + (bz - az) * (k + 1) / n;
-        let top = SOLID.topAlong(x0, z0, x1, z1, r);
+    // drawn there (a hedge or rail drawn elsewhere): waist height. (Answered with the index, by its worker.)
+    const openSegs = segs.filter(s => s[5] === Infinity), probes = [];
+    const pieces = (s, fn) => { const [ax, az, bx, bz, r] = s, n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 4));
+      for (let k = n - 1; k >= 0; k--) fn(ax + (bx - ax) * k / n, az + (bz - az) * k / n, ax + (bx - ax) * (k + 1) / n, az + (bz - az) * (k + 1) / n, r, k); };
+    for (const s of openSegs) pieces(s, (x0, z0, x1, z1, r) => probes.push(x0, z0, x1, z1, r));
+    SOLID = solidIndex([...world.solids.filter(m => m.material === mat), ...lmRoots], new Float64Array(probes), tops => {
+      let i = 0;
+      for (const s of openSegs) pieces(s, (x0, z0, x1, z1, r, k) => {
+        let top = tops[i++];
         if (top === -Infinity) top = heightAt((x0 + x1) / 2, (z0 + z1) / 2) + 1.2;
         if (k) addSeg(x0, z0, x1, z1, r, top); else { s[2] = x1; s[3] = z1; s[5] = top; }
-      }
-    }
-    stage('segTops');
+      });
+    });
+    stage('solidIndex');
     world.height = (x, z, y) => { const g = drawnHeightAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y), SOLID.surfaceAt(x, z, y)); };
     world.ceiling = (x, z, y0, y1) => SOLID.ceilingAt(x, z, y0, y1);
     world.raycast = (o, d, far) => SOLID.raycast(o, d, far);
