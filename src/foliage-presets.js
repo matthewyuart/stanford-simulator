@@ -210,36 +210,40 @@ export default {
         1,
         6
       ],
-      "height": 13,
-      "trunkR": 0.5,
-      "flare": 0.3,
-      "lean": 0.03,
-      "relief": 0.6,
-      "knob": 1.55,
-      "knobH": 1.7,
-      "fronds": 90,
-      "frondLen": 5.2,
-      "frondW": 0.95,
-      "rise": 1.25,
-      "spread": 0.35,
+      "height": 9.5,
+      "heightShort": 6,
+      "heightTall": 13,
+      "trunkR": 0.42,
+      "flare": 0.35,
+      "lean": 0.012,
+      "knob": 1.75,
+      "knobH": 2,
+      "fronds": 110,
+      "frondLen": 5,
+      "frondW": 1.3,
+      "rise": 1.4,
+      "spread": 0.45,
       "droop": 1,
-      "fold": 0.55,
-      "planes": 1,
-      "spines": 0.18,
-      "leaflets": 60,
-      "fruit": 6,
-      "sway": 0.8,
+      "fold": 0.45,
+      "fruit": 5,
+      "sway": 1,
       "frond": [
-        "#3e6c2c",
-        "#b2d45e"
+        "#2f5a45",
+        "#4c8748",
+        "#86b04e"
       ],
+      "rachis": "#b9c26a",
       "bark": [
-        "#6e5d4a",
-        "#b39672"
+        "#5e5246",
+        "#8a7862"
+      ],
+      "boss": [
+        "#6f4a2c",
+        "#9a6a3c"
       ],
       "fruitCol": [
-        "#a8501c",
-        "#f09a3a"
+        "#c8641e",
+        "#eda03c"
       ]
     },
     "shrub": {

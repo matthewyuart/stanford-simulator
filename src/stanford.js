@@ -2219,6 +2219,7 @@ function forest(scene, protos, noCast, renderer) {
       for (const it of s.cells?.get((i + 500) * 1000 + j + 500) ?? []) fn(it, Math.hypot(it.x - pos.x, it.z - pos.z));
   };
   const fullR = s => s.bush ? LOD.bush : s.always ? LOD.full * PALM_K : LOD.full; // palms: tall, so their full detail reaches further
+  const impR = s => s.always ? LOD.far : LOD.imp; // palms stay impostors (trunk and crown) all the way out: a canopy blob would be a ball in the air
   const impSets = sets.filter(s => s.imp);
   for (const s of impSets) s.impBack = new Float32Array(s.imp.instanceMatrix.array.length);
   const blobBack = blobs.map(b => new Float32Array(b.instanceMatrix.array.length));
@@ -2226,21 +2227,21 @@ function forest(scene, protos, noCast, renderer) {
     const { pos, k } = farJob, K = impSets.length;
     if (k < K) {
       const s = impSets[k]; let ni = 0;
-      cellsAround(s, pos, LOD.imp + 130, (it, d) => {
-        if (d >= fullR(s) * BAND - 130 && d < LOD.imp + 130 && ni < MAX_IMP) s.impBack.set(it.m, 16 * ni++); // overlap band, padded for travel
+      cellsAround(s, pos, impR(s) + 130, (it, d) => {
+        if (d >= fullR(s) * BAND - 130 && d < impR(s) + 130 && ni < MAX_IMP) s.impBack.set(it.m, 16 * ni++); // overlap band, padded for travel
       });
       s.impN = ni; farJob.k++; return;
     }
     const nb = farJob.nb ??= [0, 0];
     if (k < 2 * K) {
-      cellsAround(impSets[k - K], pos, LOD.far, (it, d) => {
+      if (!impSets[k - K].always) cellsAround(impSets[k - K], pos, LOD.far, (it, d) => {
         if (d >= LOD.imp * IMP_BAND - 130 && d < LOD.far) { const t = d < LOD.imp * 1.25 ? 0 : 1; if (nb[t] < MAX_FAR) blobBack[t].set(it.bm, 16 * nb[t]++); }
       });
       farJob.k++; return;
     }
     for (const s of impSets) {
       s.imp.instanceMatrix.array.set(s.impBack.subarray(0, s.impN * 16)); s.imp.count = s.impN; s.imp.instanceMatrix.needsUpdate = true;
-      s.imp.material.uniforms.uBand.value.set(fullR(s) * BAND, fullR(s), LOD.imp * IMP_BAND, LOD.imp);
+      s.imp.material.uniforms.uBand.value.set(fullR(s) * BAND, fullR(s), impR(s) * (s.always ? 0.95 : IMP_BAND), impR(s));
       for (const im of s.parts) im.material.uniforms.uLodFade.value.set(fullR(s) * BAND, fullR(s), 1); // full trees dissolve out
     }
     blobs.forEach((b, t) => blobCull.set(t, blobBack[t], nb[t], pos, t ? LOD.imp * 1.25 : LOD.imp * IMP_BAND - 130)); // cull() puts the ones in view in the buffer
@@ -2714,6 +2715,11 @@ createApp({
     const T = FOLIAGE.trees, proto = (k, v = 0, o = {}) => ({ ...makeTree(T[k], T[k].seeds[v % T[k].seeds.length], { fadeFar: o.bush ? 160 : LEAF_R }), ...o });
     const protos = [proto('oak'), proto('oakSmall'), proto('eucalyptus'), proto('palm', 0, { always: true }), proto('oak', 1), proto('oakSmall', 1),
       proto('shrub', 0, { bush: true }), proto('shrubOlive', 0, { bush: true }), proto('cedar')]; // 8: deodars at the sculpture garden
+    // Palms: the crown is the same at every age and only the trunk grows, so the one preset is built at three trunk
+    // heights (9 short, 3 medium, 10 tall); each palm takes the nearest and is scaled whole, by at most a fifth.
+    protos.push(...[T.palm.heightShort, T.palm.heightTall].map((height, i) => ({ ...makeTree(T.palm, T.palm.seeds[(i + 1) % T.palm.seeds.length], { height }), always: true })));
+    const PALM_H = 1.15; // scanned palm heights read low (the scan catches few of the thin top fronds): Palm Drive's trunks are taller than the raw numbers
+    const palmFor = h => { const k = [9, 3, 10].reduce((a, b) => Math.abs(protos[b].size[0] - h) < Math.abs(protos[a].size[0] - h) ? b : a); return [k, Math.min(1.2, Math.max(0.8, h / protos[k].size[0]))]; };
     const trees = forest(scene, protos, world.noCast, renderer);
     const lidarTrees = TREES;
     const cellOf = (x, z) => `${Math.floor(x / 10)},${Math.floor(z / 10)}`, byCell = new Map();
@@ -2726,12 +2732,13 @@ createApp({
       let found = false;
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const i of byCell.get(cellOf(px + dx * 10, pz + dz * 10)) ?? [])
         if (Math.hypot(lidarTrees[i][0] - px, lidarTrees[i][1] - pz) < 7) { palmAt.add(i); found = true; }
-      if (!found && !OSM_TREES.some(o => Math.hypot(o[0] - px, o[1] - pz) < 7)) { trees.plant(3, px, pz, 1, 1, r() * 6.28, 17, 5); addSeg(px, pz, px, pz, 0.6, heightAt(px, pz) + 10); } // the map's own palm wins
+      if (!found && !OSM_TREES.some(o => Math.hypot(o[0] - px, o[1] - pz) < 7)) { const [pk, ps] = palmFor(14.5 + 3 * hashOf(px * 7 + pz)); trees.plant(pk, px, pz, ps, ps, r() * 6.28, 17, 5); addSeg(px, pz, px, pz, 0.6, heightAt(px, pz) + 10); } // the map's own palm wins
     }
     lidarTrees.forEach(([x, z, h, crown], i) => {
       const v = hashOf(i + 0.5) < 0.5, k = palmAt.has(i) || PINNED.get(lidarTrees[i]) === 2 ? 3 : PNG_CEDAR(x, z, h) ? 8 : h > 22 && crown / h < 0.3 ? 2 : crown > 5 ? (v ? 0 : 4) : (v ? 1 : 5), [ph, pc] = protos[k].size;
       const sxz = Math.min(3, Math.max(0.4, k === 3 ? 1 : crown / pc)), sy = Math.min(3, Math.max(0.4, h / ph));
-      trees.plant(k, x, z, sxz, sy, hashOf(i) * 6.28, h, Math.max(crown, 1.5));
+      if (k === 3) { const [pk, ps] = palmFor(h * PALM_H); trees.plant(pk, x, z, ps, ps, hashOf(i) * 6.28, h, Math.max(crown, 1.5)); }
+      else trees.plant(k, x, z, sxz, sy, hashOf(i) * 6.28, h, Math.max(crown, 1.5));
       addSeg(x, z, x, z, Math.min(1.2, 0.3 + crown * 0.06), heightAt(x, z) + h * 0.45); // trunk only: swing through the crown
       // undergrowth: none on mown lawns, 0-2 at the canopy edge elsewhere (no continuous shrub layer under trees)
       if (k === 3 || crown < 2.5) return;
@@ -2747,7 +2754,9 @@ createApp({
     // mapped trees the scan missed (often palms, whose narrow crowns the crown finder skips): typical sizes per kind
     OSM_ONLY.forEach(([x, z, kind], i) => {
       const [k, h, crown] = kind === 2 ? [3, 13, 4] : kind === 1 ? [2, 14, 3.2] : [hashOf(i + 0.7) < 0.5 ? 1 : 5, 8, 3.6], [ph, pc] = protos[k].size;
-      trees.plant(k, x, z, k === 3 ? 1 : crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown); addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5, heightAt(x, z) + h * 0.45);
+      if (k === 3) { const [pk, ps] = palmFor(h); trees.plant(pk, x, z, ps, ps, hashOf(i + 0.2) * 6.28, h, crown); }
+      else trees.plant(k, x, z, crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown);
+      addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5, heightAt(x, z) + h * 0.45);
     });
     for (const [x, z, s, a] of stadShrubs(hashOf)) trees.plant(hashOf(x) < 0.6 ? 6 : 7, x, z, s * 1.2, s, a); // the clipped shrubs on the stadium's berm
 
