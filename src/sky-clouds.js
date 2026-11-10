@@ -42,7 +42,7 @@ const BAKE_FS = /* glsl */`precision highp float; precision highp sampler3D;
 varying vec2 vUv;
 uniform sampler3D uNoise3; uniform sampler2D uCloudTex; uniform vec3 uKey; uniform float uCloudCover, uJitter, uWeight;
 ${CLOUD_COVER}
-const float RP = 520000.0, H0 = 1400.0, H1 = 4700.0, SIGMA = 0.045;
+const float RP = 520000.0, H0 = 1800.0, H1 = 5000.0, SIGMA = 0.045;
 float rm(float v, float a, float b){ return clamp((v - a) / (b - a), 0.0, 1.0); }
 // fine: with the erosion detail (the view march); the light march skips it
 float density(vec3 p, float alt, bool fine, out float hf){
@@ -51,14 +51,16 @@ float density(vec3 p, float alt, bool fine, out float hf){
   vec2 w = cloudField(p.xz, 0.0);
   float far = smoothstep(12000.0, 30000.0, length(p.xz));             // a fuller bank toward the horizon
   float cov = cloudCov(w.x, uCloudCover, far * 0.07);
+  cov = (cov - 0.22) / 0.78;                                           // thin cover makes nothing: no stray specks, every cloud a deliberate shape
   if (cov < 0.01) return 0.0;
-  float top = mix(0.34, 1.0, pow(w.y, 0.9) * (0.5 + 0.5 * cov) * (1.0 + 0.35 * far)); // every cell towers to its own height
-  float prof = smoothstep(0.0, 0.05, hf) * (1.0 - smoothstep(top * 0.5, top, hf));      // flat bases, rounded tops
+  float top = mix(0.3, 0.86, pow(w.y, 0.9) * (0.5 + 0.5 * cov) * (1.0 + 0.35 * far)); // every cell towers to its own height
+  float prof = smoothstep(0.0, 0.05, hf) * (1.0 - smoothstep(top * 0.38, top, hf));      // flat bases, rounded tops
   vec3 q = p / 6900.0; q.y *= 1.25;
-  vec4 n = texture(uNoise3, q);
-  float base = rm(n.r * 0.78 + n.b * 0.22, 1.0 - cov * prof * 0.92, 1.0);
+  vec4 n = texture(uNoise3, q), n2 = texture(uNoise3, q * 3.7 + 0.31);   // a second, finer octave: billows that still read from right underneath
+  float base = rm(n.r * 0.62 + n.b * 0.14 + n2.r * 0.24, 1.0 - cov * prof * 0.92, 1.0);
   if (base <= 0.0) return 0.0;
-  if (fine) base = rm(base, n.g * 0.6, 1.0);
+  if (fine) base = rm(base, (n.g * 0.6 + n2.g * 0.4) * 0.5, 1.0);
+  base *= smoothstep(0.0, 0.3, base) * smoothstep(0.0, 0.4, cov);                                 // crumbs at the edge thin out to nothing instead of standing alone
   return base * mix(0.75, 1.25, hf);
 }
 float shellFar(vec3 ro, vec3 rd, float r){ float b = dot(ro, rd), h = b * b - (dot(ro, ro) - r * r); return h < 0.0 ? -1.0 : -b + sqrt(h); }
@@ -77,7 +79,7 @@ void main(){
       if (d > 0.002) {
         float od = 0.0, ls = 70.0, h2; vec3 lp = p;
         for (int j = 0; j < 6; j++) { lp += uKey * ls; od += density(lp, length(lp - C) - RP, false, h2) * ls; ls *= 1.75; }
-        od *= 0.0065; float beer = max(exp(-od), 0.28 * exp(-od * 0.15)); // a soft terminator a few hundred metres deep, and a floor: never grey 
+        od *= 0.009; float beer = max(exp(-od), 0.28 * exp(-od * 0.15)); // a soft terminator a few hundred metres deep, and a floor: never grey 
         float a = 1.0 - exp(-d * SIGMA * dt), w = T * a * exp(-t * 2.6e-5);
         acc += w * vec3(beer, min(hf * 2.2, 1.0), 1.0); // bases sit in their own shade
         T *= 1.0 - a;
@@ -145,7 +147,7 @@ export function createCloudBaker(noiseTex, tier = () => 2) { // tier: 0 Low, 1 M
     const W = [2048, 3072, 4096][q], H = W * 5 / 16, back = front === 0 ? 1 : 0, rt = rts[back];
     if (rt.width !== W) rt.setSize(W, H);
     const steps = low ? 40 : 64; if (mat.defines.STEPS !== steps) { mat.defines.STEPS = steps; mat.needsUpdate = true; }
-    job = { rt, back, H, passes: low ? 1 : 2, cursor: 0, quick, key: key.clone(), cover };
+    job = { rt, back, H, passes: 2, cursor: 0, quick, key: key.clone(), cover };
     job.total = job.passes * STRIPS;
     mat.uniforms.uKey.value.copy(key); mat.uniforms.uCloudCover.value = cover;
     state = 'bake';
@@ -185,7 +187,7 @@ export function createCloudBaker(noiseTex, tier = () => 2) { // tier: 0 Low, 1 M
         if (front < 0) job.first = true;
       }
       if (state === 'bake') {
-        guard(renderer, () => strips(renderer, sync ? 1e9 : job.quick || job.first ? 8 : 1));
+        guard(renderer, () => strips(renderer, sync ? 1e9 : job.quick || job.first ? 4 : 1));
         if (state === 'bake') break;
       }
       if (state === 'fade') {
