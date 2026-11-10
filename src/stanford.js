@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createApp, styleMat, rng, at, segGeo, U, FOG, SHADOW, CAMFADE, TOON, makeMirror } from './kit.js';
 import { grassLayer, birds, NOISE } from './nature.js';
-import { makeTree } from './trees.js';
+import { makeTree, FOLIAGE_GLSL } from './trees.js';
 import { bakeNightLights } from './sky.js';
 import { splitChunks, mergeLoTiles, outerTerrain, blobSectors } from './far-lod.js';
 import FOLIAGE from './foliage-presets.js'; // tree + grass tuning (treelab.html, grasslab.html)
@@ -362,15 +362,19 @@ const heightField = {
 const GX0 = -1200, GZ0 = -1400, GS = 2600; // painted rectangle; beyond it the hills are open field
 // Surface palette from the streetscape research (data/styles/streetscape.json): only watered showpiece
 // lawns stay green; everything unirrigated is California gold; oaks stand in leaf litter, never lawn.
-const FIELD = '#c9a85c', LAWN = '#6e9b45', LITTER = '#8a7350', WOODS = '#97804f', MULCH = '#6b4a32';
-const SURF = ['#cdc6b8', '#55555a', '#c8a678', '#6a6966', '#c9c2b4']; // concrete walk, road, DG path, mall, steps
-// Road/path borders, after Fortnite's: a dusty shoulder strip under the road, then a soft ramp in the grass mask
-// (grey band) that a shared noise threshold breaks into ragged grass/dirt patches, the same for the painted turf
-// (groundMat) and the blades (maskField), so the grass thins out into the shoulder instead of stopping at a line.
-const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)', EDGE_LINE = 'rgba(92,96,58,0.2)'; // walks' edge: a faint damp-soil green (brown here read as a dark smudge along every path on the lawn)
-const TURF_EDGE = /* glsl */`float turfEdge(vec2 p, float m){ // m: mask presence (0..1, soft ramp beside roads)
-  float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
-  return smoothstep(0.32, 0.68, m + (n - 0.5) * 0.5); }`; // (0.5: a wavy turf line, not grass islands out in the dirt)
+const FIELD = '#a89c7c', LAWN = '#8f8c66', LITTER = '#94805c', WOODS = '#9c8e6c', MULCH = '#6b4a32';
+const SURF = ['#cdc6b8', '#62666f', '#c0ae8e', '#6a6966', '#c9c2b4']; // concrete walk, road, DG path, mall, steps
+// FIELD and LAWN are what lies under the grass (bare tan dirt, damp olive soil): the turf itself is drawn by groundMat
+// in the blades' own colours, so these only show where the turf thins out (path edges, bare patches in the dry fields).
+// Edges are not left to magnified paint. A mask texture carries, beside the paint: R = turf presence, a soft ramp
+// (painted at half resolution) that falls to 0.5 at the edge of anything that isn't grass, so blades shorten into an
+// edge and a noise threshold (nature.js turfCover, shared with the blades) leaves a narrow strip of soil; B = surface
+// class as a staircase (0 ground, 0.5 paved, 1 asphalt) that groundMat thresholds with screen-space antialiasing, so
+// walk, curb and carriageway edges stay vector-crisp at any magnification; G (campus texture only) = irrigated vs dry,
+// painted coarse so lawns grade into the dry fields over a few metres (nature.js lushWarp).
+const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)', EDGE_LINE = 'rgba(96,86,54,0.18)';
+const CLS_PAVED = '#000080', CLS_ASPHALT = '#0000ff', ASPHALT = '#62666f';
+const cullOf = R => R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + (R.h ?? R.s) + 40]; // R.h: a strip of a window
 const CURB = '#d6d0c3', QUAD_PAVE = '#8c8074', QUAD_BAND = '#b3a58f', SAND_CURB = '#c9ad84';
 // Inner Quad surfaces (photos, e.g. Commons "Stanford University Quad Memorial Church.JPG"): the court is laid in
 // grey-brown brick pavers; the arcade walks in big square tiles set on the diagonal, pale stone alternating with rose.
@@ -693,7 +697,8 @@ function paintDinkPlaza(c) { // dark asphalt with brick strips: fanning off the 
   for (const d of [-30, -15, 0, 15, 30]) { c.moveTo(-3.2, 370.5 + d * 0.33); c.lineTo(-34, 370.5 + d); } // five, fanning from the foot of the steps (Street View 2011; the Stanford Jazz Workshop photo has them reach the bottom step)
   c.stroke(); c.restore();
 }
-const PAVED = [DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r) }));
+const PAVED = [DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts).map(r => (r.osm = true, r)), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r), osm: !!r.osm }));
+const PAVED_OVER = PAVED.filter(a => !a.osm); // laid by hand, and painted over the mapped roads
 function paintBookstoreApron(c, fine) { // after the roads: interlocking pavers in a staggered bond, darker patches of wear, mulch beds and tree pits
   if (!inView(bbox(BOOK_APRON)) && !inView(bbox(BOOK_LINK))) return;
   c.fillStyle = '#c9c2b4'; trace(c, [BOOK_LINK]); c.fill();
@@ -847,7 +852,7 @@ function paintSternCourts(c) {
   c.restore();
 }
 // surface car parks (OSM amenity=parking): asphalt with a concrete curb, never lawn
-const LOTS = (data.lots ?? []).map(a => { const r = pts(a); return { r, box: bbox(r) }; }), LOT = '#5c5c60';
+const LOTS = (data.lots ?? []).map(a => { const r = pts(a); return { r, box: bbox(r) }; }), LOT = '#62666f';
 
 // ---------------------------------------------------------------- curbs
 // Central-campus streets and car parks are edged the way the real ones are: a 0.35 m concrete gutter pan inside the
@@ -1005,40 +1010,87 @@ function curbLayer(heightFn) {
   return { mesh, update };
 }
 
-// Lane markings on car roads (only in the sharp local window, where 12 cm lines resolve), laid out from each road's
-// OSM cross-section (tools/roadwidth.py): kerb to kerb are parking, bike lane, the backward lanes, the forward lanes,
-// bike lane, parking. Two-way roads get a double yellow centre line, lanes running the same way a dashed white
-// divider, bike lanes a solid white line. Lanes share whatever width is left once bike lanes and parking are taken.
+// Lane markings on car roads are real geometry (thin strips draped on the road), not paint: a 12 cm line cannot live
+// in a 12-25 cm texel. Laid out from each road's OSM cross-section (tools/roadwidth.py): kerb to kerb are parking, bike
+// lane, the backward lanes, the forward lanes, bike lane, parking. Two-way roads get a double yellow centre line, lanes
+// running the same way a dashed white divider, bike lanes a solid white line. Lanes share whatever width is left once
+// bike lanes and parking are taken. The shader keeps a line at least a pixel wide (and fades it by as much), so it
+// neither aliases nor shimmers at distance, and antialiases its own edges.
 const offsetLine = (p, d) => p.map((q, i) => {
   const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
   return [q[0] - dz / l * d, q[1] + dx / l * d];
 });
-function roadMarkings(c) {
-  const line = (p, col, w, dash = null) => {
-    c.strokeStyle = col; c.lineWidth = w; c.setLineDash(dash ?? []);
-    c.beginPath(); c.moveTo(...p[0]); for (const q of p.slice(1)) c.lineTo(...q); c.stroke();
+function laneMarkings(heightFn) {
+  const CELL = 800, STEP = 5, cells = new Map();
+  const cell = (x, z) => { const k = Math.floor(x / CELL) * 100003 + Math.floor(z / CELL); let c = cells.get(k); if (!c) cells.set(k, c = { P: [], N: [], C: [], I: [] }); return c; };
+  const quad = (ax, az, bx, bz, hw, col) => { // one strip segment: both ends carry the across direction and half width
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < 1e-3) return;
+    const c = cell((ax + bx) / 2, (az + bz) / 2), i0 = c.P.length / 3, nx = -dz / l, nz = dx / l;
+    for (const [x, z] of [[ax, az], [bx, bz]]) { const y = heightFn(x, z) + 0.03; for (const sgn of [-1, 1]) { c.P.push(x, y, z); c.N.push(nx, nz, hw, sgn); c.C.push(col); } }
+    c.I.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
   };
-  for (const { w, cls, p, box, lanes: L } of ROADS) {
-    if (cls !== 1 || !L || !inView(box)) continue;
+  const line = (p, hw, col, dash = null) => { // walk the polyline in STEP pieces (so it follows the ground); dash = [on, off] m
+    let s = 0;
+    for (let k = 0; k + 1 < p.length; k++) {
+      const [ax, az] = p[k], [bx, bz] = p[k + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-3) continue;
+      for (let t = 0; t < L;) {
+        let e = Math.min(L, t + STEP), on = true;
+        if (dash) { const ph = (s + t) % (dash[0] + dash[1]); on = ph < dash[0]; e = Math.min(e, t + (on ? dash[0] - ph : dash[0] + dash[1] - ph) + 1e-4); }
+        if (on) quad(ax + (bx - ax) * t / L, az + (bz - az) * t / L, ax + (bx - ax) * e / L, az + (bz - az) * e / L, hw, col);
+        t = e;
+      }
+      s += L;
+    }
+  };
+  for (const { w, cls, p, lanes: L } of ROADS) {
+    if (cls !== 1 || !L) continue;
     const n = L.back + L.fwd, half = w / 2 - 0.3; // 0.3 m gutter each side
     if (!n) continue;
     let x = -half + (L.pl ? 2.2 : 0) + (L.bl ? 1.7 : 0);
     const lw = (half - (L.pr ? 2.2 : 0) - (L.br ? 1.7 : 0) - x) / n;
     if (lw < 2.4) continue; // squeezed by a mapped sidewalk: paint nothing rather than lanes that don't fit
-    if (L.bl) line(offsetLine(p, x), '#c4c1b7', 0.12); // worn paint: at 12.5 cm/px anything brighter or wider blurs into a pale streak down the lane
+    if (L.bl) line(offsetLine(p, x), 0.07, 0);
     for (let k = 1; k < n; k++) {
       x += lw;
-      if (k === L.back) line(offsetLine(p, x), '#d3ad45', 0.24); // the double yellow as one band: two 11 cm lines beat against the 12.5 cm texels into a beaded smear
-      else line(offsetLine(p, x), '#efece2', 0.12, [3, 9]);
+      if (k === L.back) { line(offsetLine(p, x - 0.13), 0.065, 1); line(offsetLine(p, x + 0.13), 0.065, 1); } // double yellow
+      else line(offsetLine(p, x), 0.075, 0, [3, 9]);
     }
-    if (L.br) line(offsetLine(p, x + lw), '#c4c1b7', 0.12);
+    if (L.br) line(offsetLine(p, x + lw), 0.07, 0);
   }
-  c.setLineDash([]);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    uniforms: { ...U },
+    vertexShader: /* glsl */`attribute vec4 aAcross; attribute float aKind; varying vec3 vWorld; varying float vSide, vAlpha, vKind;
+      void main(){ vec3 wp = position; float d = distance(wp, cameraPosition), hw = max(aAcross.z, d * 0.0007); // never thinner than about a pixel
+        wp.xz += aAcross.xy * aAcross.w * hw; wp.y += d * 0.0004; vWorld = wp; vSide = aAcross.w; vKind = aKind;
+        vAlpha = aAcross.z / hw * (1.0 - smoothstep(380.0, 520.0, d)); gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0); }`,
+    fragmentShader: /* glsl */`${FOG}${SHADOW}
+      uniform vec3 uLightDir, uShadeColor, uSunTint; uniform float uShade;
+      varying vec3 vWorld; varying float vSide, vAlpha, vKind;
+      ${LIGHT}
+      ${NOISE}
+      void main(){
+        float a = vAlpha * (1.0 - smoothstep(1.0 - 1.5 * fwidth(vSide), 1.0, abs(vSide)));
+        float wear = vnoise(vWorld.xz * 0.9) * 0.6 + vnoise(vWorld.xz * 3.7 + 4.0) * 0.4; // road paint scuffs thin in soft patches
+        a *= mix(0.72, 0.97, smoothstep(0.3, 0.6, wear));
+        vec3 col = vKind > 0.5 ? vec3(0.86, 0.64, 0.17) : vec3(0.9, 0.89, 0.84);
+        gl_FragColor = vec4(applyFog(light(col, vec3(0.0, 1.0, 0.0), 0.0), vWorld), a);
+      }`,
+  });
+  const group = new THREE.Group(); group.name = 'lane markings';
+  for (const c of cells.values()) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(c.P, 3)); g.setAttribute('aAcross', new THREE.Float32BufferAttribute(c.N, 4)); g.setAttribute('aKind', new THREE.Float32BufferAttribute(c.C, 1));
+    g.setIndex(c.I); g.computeBoundingSphere(); g.boundingSphere.radius += 2;
+    const m = new THREE.Mesh(g, mat); m.renderOrder = 1; group.add(m);
+  }
+  group.userData.update = pos => { for (const m of group.children) { const b = m.geometry.boundingSphere; m.visible = Math.hypot(b.center.x - pos.x, b.center.z - pos.z) < b.radius + 540; } }; // lines fade out by 520 m
+  return group;
 }
 
 const GREEN_FORECOURT = [[272.2, 105.8], [276.4, 89.8], [262.2, 86.1], [259.2, 97.4], [253.8, 96], [251.5, 104.9], [254.5, 105.6], [251.5, 120.6], [246.5, 119.1], [244.8, 125.5], [250.5, 127], [247, 140.4], [251.9, 141.8], [250.7, 145.9], [256.6, 147.5], [257.6, 143.3], [262.6, 144.5], [272.8, 106]]; // OSM's paved area between the Green Library wings
 function paintGroundInto(c, R) {
-  CULL = R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + R.s + 40];
+  CULL = cullOf(R);
   c.fillStyle = FIELD; c.fillRect(R.x0, R.z0, R.s, R.s);
   fillAreas(c, AREAS.wood, WOODS);
   // planted, watered grounds: central campus is irrigated lawn out to ~35 m around its buildings (the dry
@@ -1048,7 +1100,7 @@ function paintGroundInto(c, R) {
   fillAreas(c, AREAS.pitch, '#5f9a46'); fillAreas(c, AREAS.stadium.filter(a => a.rings !== STADIUM_RINGS), '#c8baa0');
   discs(c, litter(), LITTER);
   fillAreas(c, AREAS.water, '#5f93a0');
-  fillAreas(c, LAKE_BED, '#c7a866'); // dry lake bed: bleached grass over clay
+  fillAreas(c, LAKE_BED, '#b3a487'); // dry lake bed: bleached grass over clay
   c.strokeStyle = 'rgba(40,30,20,0.16)'; c.lineWidth = 3.2; for (const { b, box } of BLD) if (inView(box)) { trace(c, [b.rings[0]]); c.stroke(); } // contact AO
   c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
   c.fillStyle = SURF[0]; for (const { r, box } of PAVED) if (inView(box)) { trace(c, [r]); c.fill(); }
@@ -1073,9 +1125,14 @@ function paintGroundInto(c, R) {
   strokeRoads(c, k => k === 0 || k === 3, () => EDGE_LINE, 0.35); // concrete walks: lawn cut to the edge, a thin soil line
   if (inView(bbox(GREEN_FORECOURT))) { c.fillStyle = SURF[0]; trace(c, [GREEN_FORECOURT]); c.fill(); } // ...but no lawn to cut on the Green Library forecourt: the mapped walks crossing it would show as two dark streaks
   for (const k of [2, 0, 4, 3]) strokeRoads(c, cls => cls === k, () => SURF[k]);
+  if (R !== GLOBAL && R.s <= 256) { // concrete walks, underfoot only: a faint expansion joint every 3 m
+    c.beginPath(); c.lineCap = 'butt'; c.strokeStyle = 'rgba(96,88,74,0.3)'; c.lineWidth = 0.05;
+    for (const { w, cls, p, box } of ROADS) { if (cls !== 0 || !inView(box)) continue; let s = 1.5;
+      for (let k = 0; k + 1 < p.length; k++) { const [ax, az] = p[k], [bx, bz] = p[k + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-3) continue; const tx = (bx - ax) / L, tz = (bz - az) / L;
+        for (; s < L; s += 3) { const x = ax + tx * s, z = az + tz * s; c.moveTo(x - tz * w / 2, z + tx * w / 2); c.lineTo(x + tz * w / 2, z - tx * w / 2); } s -= L; } }
+    c.stroke(); c.lineCap = 'round'; }
   strokeRoads(c, (k, r) => r.curb, () => GUTTER); // gutter pans, then the asphalt between them
   strokeRoads(c, k => k === 1, () => SURF[1], r => r.curb ? -2 * GUTTER_W : 0);
-  if (R !== GLOBAL) roadMarkings(c);
   paintSternCourts(c);
   paintFloMoPaving(c, R !== GLOBAL);
   if (inView(bbox(HP_PLAZA))) { // Hewlett/Packard plaza: mauve-grey brick pavers (Commons "Stanford University EE Building", "March 2012 18"), joints on the fine tiles only
@@ -1148,9 +1205,9 @@ function stampNoGrass(p) {
   for (const { path, box } of NO_GRASS) if (inView(box)) { p.fill(path); p.stroke(path); }
   p.restore();
 }
-// Grass mask: R = blades allowed, G = lush (irrigated green) vs dry (golden). Painted as two greyscale layers.
-function paintMaskInto(p, l, R) {
-  CULL = R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + R.s + 40];
+// Turf presence (white = grass may grow), painted at half the mask's resolution: the upscale is the soft ramp.
+function paintPresenceInto(p, R) {
+  CULL = cullOf(R);
   p.fillStyle = '#fff'; p.fillRect(R.x0, R.z0, R.s, R.s);
   for (const k of ['water', 'pitch', 'stadium']) fillAreas(p, AREAS[k], '#000');
   for (const [x, z, r0] of litter()) { const r = r0 * 0.85; if (inView([x - r, z - r, x + r, z + r])) p.drawImage(litterSprite(), x - r, z - r, 2 * r, 2 * r); } // soft: the grass thins out toward the trunk, no hard-edged brown disc
@@ -1159,14 +1216,28 @@ function paintMaskInto(p, l, R) {
   trace(p, [court]); p.fill();
   discs(p, PLANTERS.map(q => [...q, 8.7]), '#fff');
   p.fillStyle = '#000'; for (const { r, box } of [...PAVED, ...LOTS]) if (inView(box)) { trace(p, [r]); p.fill(); }
-  p.globalCompositeOperation = 'darken'; // soft ramp: half-presence beside roads and paths (never lifts a black)
-  strokeRoads(p, (k, r) => k === 1 && !r.curb, () => '#7a7a7a', 3.4); strokeRoads(p, k => k === 2, () => '#8a8a8a', 2.2);
-  strokeRoads(p, k => k === 0 || k === 3 || k === 4, () => '#9a9a9a', 0.7); // mown edge: only a hairline of ragged turf
+  p.globalCompositeOperation = 'darken'; // verges: the turf thins out over a couple of metres beside uncurbed roads and dirt paths (never lifts a black)
+  for (const [extra, v] of [[2.0, '#c4c4c4'], [1.0, '#888888']]) strokeRoads(p, (k, r) => k === 1 && !r.curb, () => v, extra);
+  for (const [extra, v] of [[1.6, '#c4c4c4'], [0.8, '#8c8c8c']]) strokeRoads(p, k => k === 2, () => v, extra);
   p.globalCompositeOperation = 'source-over';
-  strokeRoads(p, () => true, () => '#000', r => r.curb ? 0.75 : r.cls === 1 || r.cls === 2 ? 0.6 : 0.15); // curbed: lawn starts behind the curb
+  strokeRoads(p, () => true, () => '#000', r => r.curb ? 0.75 : r.cls === 1 || r.cls === 2 ? 0.3 : 0.1); // curbed: lawn starts behind the curb
   p.lineWidth = 0.75; for (const { r, box, curb } of LOTS) if (curb && inView(box)) { trace(p, [r]); p.stroke(); }
   stampNoGrass(p);
-  paintLushInto(l, R);
+  CULL = null;
+}
+// Surface class, in the blue channel: ground 0, paved 0.5, asphalt 1. Mirrors what paintGroundInto lays down.
+function paintClassInto(k, R) {
+  CULL = cullOf(R);
+  k.fillStyle = '#000'; k.fillRect(R.x0, R.z0, R.s, R.s);
+  k.fillStyle = CLS_PAVED; for (const { r, box } of PAVED) if (inView(box)) { trace(k, [r]); k.fill(); }
+  strokeRoads(k, c => c === 1, () => CLS_PAVED, r => r.curb ? 0.7 : 0.24); // the curb and its back; uncurbed: a worn margin
+  k.strokeStyle = CLS_PAVED; k.lineWidth = 0.7; for (const { r, box } of LOTS) if (inView(box)) { trace(k, [r]); k.stroke(); }
+  strokeRoads(k, c => c !== 1, () => CLS_PAVED);
+  if (inView(bbox(GREEN_FORECOURT))) { k.fillStyle = CLS_PAVED; trace(k, [GREEN_FORECOURT]); k.fill(); }
+  strokeRoads(k, c => c === 1, () => CLS_ASPHALT, r => r.curb ? -2 * GUTTER_W : -0.1);
+  k.fillStyle = CLS_ASPHALT; for (const { r, box } of LOTS) if (inView(box)) { trace(k, [r]); k.fill(); }
+  k.fillStyle = CLS_PAVED; for (const { r, box } of PAVED_OVER) if (inView(box)) { trace(k, [r]); k.fill(); } // paving painted over the roads
+  if (inView(bbox(court))) { k.strokeStyle = k.fillStyle = CLS_PAVED; k.lineWidth = 2 * ARCADE_W; trace(k, [court]); k.stroke(); k.fill(); discs(k, PLANTERS.map(q => [...q, 8.7]), '#000'); }
   CULL = null;
 }
 function paintLushInto(l, R) { // irrigated (white) vs dry (black)
@@ -1182,22 +1253,25 @@ function splitLitter() { // a tree whose litter would touch watered lawn stands 
   const d = c.getImageData(0, 0, N, N).data, lush = (x, z) => { const i = Math.floor((x - GX0) / GS * N), j = Math.floor((z - GZ0) / GS * N); return i >= 0 && j >= 0 && i < N && j < N && d[(j * N + i) * 4] > 128; };
   DRY_LITTER = LITTER_DISCS.filter(([x, z, r]) => !lush(x, z) && !lush(x + r, z) && !lush(x - r, z) && !lush(x, z + r) && !lush(x, z - r));
 }
-const packMask = (p, l, N, out) => { // presence -> R, lush -> G
-  const P = p.getImageData(0, 0, N, N).data, Lu = l.getImageData(0, 0, N, N).data;
-  for (let i = 0; i < N * N; i++) { out[i * 4] = P[i * 4]; out[i * 4 + 1] = Lu[i * 4]; out[i * 4 + 3] = 255; }
-};
+// presence (a half-resolution canvas) -> the class canvas' red channel; lush (coarser still) -> its green
+const tintCanvas = (c, col) => { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.fillStyle = col; c.fillRect(0, 0, c.canvas.width, c.canvas.height); c.restore(); };
+const addChannel = (k, src, R) => { k.save(); k.globalCompositeOperation = 'lighter'; k.imageSmoothingEnabled = true; k.imageSmoothingQuality = 'high'; k.drawImage(src.canvas, R.x0, R.z0, R.s, R.s); k.restore(); };
 
-// The whole campus is painted once at 0.63 m/px; a 256 m window around the player is repainted at
-// 12.5 cm/px (mask 25 cm/px) as you travel, so path edges and lawn borders stay crisp underfoot, and a 1 km
-// window at 25 cm/px carries them out to the middle distance, where 0.63 m mask texels are
-// 30-40 px tall on screen and lawn borders turn to saw-teeth.
-const GMASK_N = 4096, LOCAL_N = 2048, LOCAL_MN = 1024, MID_N = 4096, MID_MN = 4096; // texture sizes (px)
+// The whole campus is painted once at 0.63 m/px; a 256 m window around the player is repainted at 12.5 cm/px as you
+// travel for the fine paving patterns underfoot, and a 1 km window at 25 cm/px carries paint and mask out to the
+// middle distance. The 1 km window is repainted in strips over several frames (a whole 4096 px canvas in one frame is
+// a visible hitch) and swapped in at once.
+const GMASK_N = 4096, LOCAL_N = 2048, MID_N = 4096, MID_MN = 4096, MID_STRIPS = 4; // texture sizes (px)
 function groundPaint() {
   splitLitter();
   const [gc, g] = canvas(4096); paintGroundInto(g, GLOBAL);
   const gTex = new THREE.CanvasTexture(gc); gTex.colorSpace = THREE.SRGBColorSpace; gTex.flipY = false; gTex.anisotropy = 8;
-  const MN = GMASK_N, [, mp] = canvas(MN), [, ml] = canvas(MN); paintMaskInto(mp, ml, GLOBAL);
-  const mBuf = new Uint8Array(MN * MN * 4); packMask(mp, ml, MN, mBuf);
+  const MN = GMASK_N, [mkc, mk] = canvas(MN), [, mp] = canvas(MN / 2), LUN = 512, [, ml] = canvas(LUN); // 5 m/px: the lawn-to-dry gradient
+  paintLushInto(ml, GLOBAL);
+  const lBuf = ml.getImageData(0, 0, LUN, LUN).data; tintCanvas(ml, '#0f0');
+  const mTex = new THREE.CanvasTexture(mkc); mTex.flipY = false; mTex.magFilter = THREE.LinearFilter; mTex.minFilter = THREE.LinearMipmapLinearFilter; mTex.generateMipmaps = true; // mips: no far shimmer
+  const packGlobal = () => { paintClassInto(mk, GLOBAL); addChannel(mk, mp, GLOBAL); addChannel(mk, ml, GLOBAL); mTex.needsUpdate = true; };
+  paintPresenceInto(mp, GLOBAL); tintCanvas(mp, '#f00'); packGlobal();
   // hard surfaces (buildings, roads, paving, water) for placing shrubs: 1.3 m/px is plenty
   const HN = 2048, [, hc] = canvas(HN); hc.fillStyle = '#fff'; hc.fillRect(GX0, GZ0, GS, GS); hc.fillStyle = hc.strokeStyle = '#000'; hc.lineWidth = 1.5;
   fillAreas(hc, AREAS.water, '#000'); fillAreas(hc, AREAS.pitch, '#000');
@@ -1207,45 +1281,50 @@ function groundPaint() {
   const hBuf = hc.getImageData(0, 0, HN, HN).data;
   const px = (x, z, N) => { const i = Math.floor((x - GX0) / GS * N), j = Math.floor((z - GZ0) / GS * N); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; };
   const soft = (x, z) => { const k = px(x, z, HN); return k < 0 || hBuf[k * 4] > 128; };
-  const lushAt = (x, z) => { const k = px(x, z, MN); return k < 0 ? 0 : mBuf[k * 4 + 1] / 255; };
-  const mTex = new THREE.DataTexture(mBuf, MN, MN); mTex.magFilter = THREE.LinearFilter; mTex.minFilter = THREE.LinearMipmapLinearFilter; mTex.generateMipmaps = true; mTex.needsUpdate = true; // mips: no far shimmer
+  const lushAt = (x, z) => { const k = px(x, z, LUN); return k < 0 ? 0 : lBuf[k * 4] / 255; };
 
-  const LS = 256, LN = LOCAL_N, LM = LOCAL_MN, rectL = new V3(1e6, 1e6, LS);
-  const [lgc, lg] = canvas(LN), [, lp] = canvas(LM), [, ll] = canvas(LM);
+  const LS = 256, LN = LOCAL_N, rectL = new V3(1e6, 1e6, LS);
+  const [lgc, lg] = canvas(LN);
   const lgTex = new THREE.CanvasTexture(lgc); lgTex.colorSpace = THREE.SRGBColorSpace; lgTex.flipY = false; lgTex.anisotropy = 8;
-  // local mask: presence (R) and lush (G) are merged on the canvas itself (multiply each layer to its channel, add),
-  // so the texture uploads straight from the canvas with no getImageData readback; bit-identical to packMask.
-  const lmTex = new THREE.CanvasTexture(lp.canvas); lmTex.flipY = false; lmTex.generateMipmaps = false; lmTex.magFilter = lmTex.minFilter = THREE.LinearFilter;
-  const mergeMask = (p, l, N) => {
-    for (const [c, col] of [[p, '#f00'], [l, '#0f0']]) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.fillStyle = col; c.fillRect(0, 0, N, N); c.restore(); }
-    p.save(); p.setTransform(1, 0, 0, 1, 0, 0); p.globalCompositeOperation = 'lighter'; p.drawImage(l.canvas, 0, 0); p.restore();
-  };
   const MS = 1024, rectM = new V3(1e6, 1e6, MS);
-  const [mgc, mg] = canvas(MID_N), [, mmp] = canvas(MID_MN), [, mml] = canvas(MID_MN);
+  const [mgc, mg] = canvas(MID_N), [mmc, mmk] = canvas(MID_MN), [, mmp] = canvas(MID_MN / 2);
   const mgTex = new THREE.CanvasTexture(mgc); mgTex.colorSpace = THREE.SRGBColorSpace; mgTex.flipY = false; mgTex.anisotropy = 8;
-  const mmTex = new THREE.CanvasTexture(mmp.canvas); mmTex.flipY = false; mmTex.anisotropy = 8; mmTex.minFilter = THREE.LinearMipmapLinearFilter;
+  const mmTex = new THREE.CanvasTexture(mmc); mmTex.flipY = false; mmTex.anisotropy = 8; mmTex.minFilter = THREE.LinearMipmapLinearFilter;
   let mx = 1e9, mz = 1e9, midJob = null;
-  const midStep = () => { // the 1 km window repaints over two frames (colour, then mask) and swaps in at once
-    const R = midJob;
-    if (!R.painted) { frameCanvas(mg, MID_N, R); paintGroundInto(mg, R); R.painted = true; return; }
-    frameCanvas(mmp, MID_MN, R); frameCanvas(mml, MID_MN, R); paintMaskInto(mmp, mml, R); mergeMask(mmp, mml, MID_MN);
-    mgTex.needsUpdate = mmTex.needsUpdate = true; rectM.set(R.x0, R.z0, MS); midJob = null;
+  const strip = (c, N, R, i, paint, n = MID_STRIPS) => { // paint one horizontal strip of a window: clipped, and culled to it
+    const S = { x0: R.x0, z0: R.z0 + R.s * i / n, s: R.s, h: R.s / n };
+    frameCanvas(c, N, R); c.save(); c.beginPath(); c.rect(S.x0, S.z0, S.s, S.h); c.clip(); paint(c, S); c.restore();
   };
-  let cx = 1e9, cz = 1e9;
-  const update = pos => {
-    if (midJob) midStep();
-    else if (Math.hypot(pos.x - mx, pos.z - mz) > 200) { mx = Math.round(pos.x / 64) * 64; mz = Math.round(pos.z / 64) * 64; midJob = { x0: mx - MS / 2, z0: mz - MS / 2, s: MS }; if (rectM.x > 1e5) while (midJob) midStep(); }
-    if (Math.hypot(pos.x - cx, pos.z - cz) < 56) return;
-    cx = Math.round(pos.x / 32) * 32; cz = Math.round(pos.z / 32) * 32;
-    const R = { x0: cx - LS / 2, z0: cz - LS / 2, s: LS };
-    frameCanvas(lg, LN, R); paintGroundInto(lg, R); lgTex.needsUpdate = true;
-    frameCanvas(lp, LM, R); frameCanvas(ll, LM, R); paintMaskInto(lp, ll, R); mergeMask(lp, ll, LM); lmTex.needsUpdate = true;
-    rectL.set(R.x0, R.z0, LS);
+  const T = stanfordPaintTimes;
+  const midStep = () => { // colour strips, then mask strips, then the upload, each in its own frame
+    const R = midJob, i = R.step++, t0 = performance.now();
+    if (i < MID_STRIPS) strip(mg, MID_N, R, i, paintGroundInto);
+    else if (i < 2 * MID_STRIPS) { strip(mmk, MID_MN, R, i - MID_STRIPS, paintClassInto); strip(mmp, MID_MN / 2, R, i - MID_STRIPS, paintPresenceInto); }
+    else if (i === 2 * MID_STRIPS) { tintCanvas(mmp, '#f00'); frameCanvas(mmk, MID_MN, R); addChannel(mmk, mmp, R); mgTex.needsUpdate = true; }
+    else { mmTex.needsUpdate = true; rectM.set(R.x0, R.z0, MS); midJob = null; }
+    T.mid = Math.max(T.mid, performance.now() - t0);
+  };
+  let cx = 1e9, cz = 1e9, localJob = null;
+  const localStep = () => { // the local window: two strips, two frames
+    const R = localJob, i = R.step++, t0 = performance.now();
+    strip(lg, LN, R, i, paintGroundInto, 2);
+    if (i === 1) { lgTex.needsUpdate = true; rectL.set(R.x0, R.z0, LS); localJob = null; }
+    T.local = Math.max(T.local, performance.now() - t0);
+  };
+  const update = pos => { // one paint step a frame at most; the first call paints everything
+    if (localJob) return localStep();
+    if (midJob) return midStep();
+    if (Math.hypot(pos.x - cx, pos.z - cz) >= 56) {
+      cx = Math.round(pos.x / 32) * 32; cz = Math.round(pos.z / 32) * 32; localJob = { x0: cx - LS / 2, z0: cz - LS / 2, s: LS, step: 0 };
+      if (rectL.x > 1e5) while (localJob) localStep(); else return;
+    }
+    if (Math.hypot(pos.x - mx, pos.z - mz) > 200) { mx = Math.round(pos.x / 64) * 64; mz = Math.round(pos.z / 64) * 64; midJob = { x0: mx - MS / 2, z0: mz - MS / 2, s: MS, step: 0 }; if (rectM.x > 1e5) while (midJob) midStep(); }
   };
   // the campus mask is painted before the landmarks exist; the windows repaint later, so only this one needs redoing
-  const noGrass = srcs => { collectNoGrass(srcs); stampNoGrass(mp); packMask(mp, ml, MN, mBuf); mTex.needsUpdate = true; };
-  return { gTex, mTex, lgTex, lmTex, rectL, mgTex, mmTex, rectM, update, soft, lushAt, noGrass };
+  const noGrass = srcs => { collectNoGrass(srcs); stampNoGrass(mp); packGlobal(); };
+  return { gTex, mTex, lgTex, rectL, mgTex, mmTex, rectM, update, soft, lushAt, noGrass };
 }
+const stanfordPaintTimes = { mid: 0, local: 0 }; // worst repaint step (ms), for profiling: stanford.paintTimes
 
 // ---------------------------------------------------------------- materials
 const PAINT_VS = /* glsl */`
@@ -1274,7 +1353,7 @@ function buildingMat() {
     fragmentShader: /* glsl */`${FOG}${SHADOW}
     uniform vec3 uLightDir, uShadeColor, uSunTint, uSkyMid; uniform float uShade, uNight;
     varying vec3 vWorld, vN, vCol, vTrim, vGlass; varying vec4 vWall, vWin, vWin2; varying vec2 vGround;
-    ${LIGHT}
+    ${LIGHT}${HEDGE_GLSL}
     float box(vec2 p, vec2 h){ vec2 q = step(abs(p), h); return q.x * q.y; }
     #ifdef DETAIL_FADE
     uniform vec2 uDetailFar; // far-lod.js: the small parts' meshes dither out with distance
@@ -1284,8 +1363,21 @@ function buildingMat() {
       #ifdef DETAIL_FADE
       if (smoothstep(uDetailFar.x, uDetailFar.y, distance(vWorld, cameraPosition)) > detailBayer(gl_FragCoord.xy)) discard;
       #endif
-      vec3 col = vCol, n = normalize(vN), em = vec3(0.0); float open = 0.0;
+      vec3 col = vCol, n = normalize(vN), em = vec3(0.0); float open = 0.0, drop = 0.0;
       float type = vWin.x, gmode = vGround.x;
+      // Sandstone walls (keyed on the buff hue, so plaster, concrete, timber and planting stay plain): ashlar in
+      // staggered courses, a flat tone per block and a crisp joint line, faded out before it can shimmer.
+      float stone = step(abs(n.y), 0.35) * step(0.3, col.r) * smoothstep(1.45, 1.7, col.r / max(col.b, 0.01)) * step(col.r * 0.58, col.g) * step(col.g, col.r);
+      if (stone > 0.0) {
+        vec2 hn = normalize(n.xz + 1e-5); float su = dot(vWorld.xz, vec2(-hn.y, hn.x)), cy = vWorld.y / 0.42, row = floor(cy);
+        float bu = su / 1.2 + 0.5 * mod(row, 2.0) + fract(row * 0.37) * 0.3, fwv = fwidth(vWorld.y), fwu = fwidth(su);
+        float kd = (1.0 - smoothstep(0.05, 0.19, max(fwv, fwu))) * stone, flatF = step(fwidth(n.x) + fwidth(n.z), 0.01);
+        float bh = fract(sin(dot(vec2(floor(bu), row), vec2(12.9898, 78.233))) * 43758.5453);
+        float dy = (0.5 - abs(fract(cy) - 0.5)) * 0.42, dx = (0.5 - abs(fract(bu) - 0.5)) * 1.2;
+        float joint = max(1.0 - smoothstep(0.011, 0.011 + fwv, dy), flatF * (1.0 - smoothstep(0.011, 0.011 + fwu, dx)));
+        float lip = (1.0 - smoothstep(0.03, 0.05 + fwv, (1.0 - fract(cy)) * 0.42)) * (1.0 - joint); // the block's top arris catches light
+        col *= mix(1.0, (0.975 + 0.05 * bh * flatF + 0.035 * step(0.86, bh) * flatF) * (1.0 - 0.15 * joint) * (1.0 + 0.045 * lip), kd);
+      }
       if (type > 0.5 || gmode > 0.5) {
         float u = vWall.x, v = vWall.y, top = vWall.z, span = vWall.w;
         float ww = vWin.y, wh = vWin.z, sp = vWin.w, sill = vWin2.x, fh = vWin2.y, aspan = vWin2.z, spring = vWin2.w;
@@ -1296,17 +1388,23 @@ function buildingMat() {
         if (gmode > 0.5 && gmode < 1.5) first = max(fh, spring + aspan * 0.5 + 0.7);
         float fl = floor(max(v, 0.0) / fh), fy = v - fl * fh;
         float glass = 0.0, frameM = 0.0, recess = 0.0, arch = 0.0;
+        float sunU = dot(uLightDir.xz, vec2(-n.z, n.x)), sgnU = sunU < 0.0 ? -1.0 : 1.0, revW = 0.05 + 0.16 * min(abs(sunU) * 1.5, 1.0); // the jamb on the sun's side shades the glass beside it
         if (v > first + 0.2 && v > 0.6 && v < top - vGround.y - 0.35) {
           if (type < 1.5 || (type > 4.5 && type < 5.5)) {                 // punched (or gridded) windows
             vec2 p = vec2(cx, fy - sill - wh * 0.5);
             float i = box(p, vec2(ww * 0.5, wh * 0.5)), o = box(p, vec2(ww * 0.5 + 0.1, wh * 0.5 + 0.1));
             if (type > 4.5) i *= (1.0 - box(p, vec2(0.04, wh))) * (1.0 - box(p, vec2(ww, 0.04)));
-            glass = i * inSpan; frameM = (o - i) * inSpan; recess = i * step(wh * 0.5 - 0.22, p.y);
+            float lit = i * step(ww * 0.5 - 0.07, -p.x * sgnU) * step(type, 1.5);
+            float sl = box(p + vec2(0.0, wh * 0.5 + 0.17), vec2(ww * 0.5 + 0.2, 0.07));
+            glass = i * (1.0 - lit) * inSpan; frameM = max(o - i + lit, sl) * inSpan; recess = i * max(step(wh * 0.5 - 0.22, p.y), step(ww * 0.5 - revW, p.x * sgnU));
+            drop = box(p + vec2(0.0, wh * 0.5 + 0.31), vec2(ww * 0.5 + 0.2, 0.07)) * inSpan;
           } else if (type < 2.5) {                                        // round-arched windows
             float r = ww * 0.5, yb = fy - sill, yc = wh - r;
             float i = max(box(vec2(cx, yb - yc * 0.5), vec2(r, yc * 0.5)), step(length(vec2(cx, yb - yc)), r) * step(yc, yb));
             float o = max(box(vec2(cx, yb - yc * 0.5), vec2(r + 0.12, yc * 0.5 + 0.12)), step(length(vec2(cx, yb - yc)), r + 0.12) * step(yc, yb));
-            glass = i * inSpan; frameM = (o - i) * inSpan; recess = i * step(yc + r * 0.35, yb);
+            float sl = box(vec2(cx, yb + 0.17), vec2(r + 0.22, 0.07));
+            glass = i * inSpan; frameM = max(o - i, sl) * inSpan; recess = i * max(step(yc + r * 0.35, yb), step(r - revW, cx * sgnU));
+            drop = box(vec2(cx, yb + 0.31), vec2(r + 0.22, 0.07)) * inSpan;
           } else if (type < 3.5) {                                        // ribbon windows, mullion at each bay
             float yb = fy - sill, i = step(0.0, yb) * step(yb, wh) * inSpan;
             frameM = max(step(abs(cx), 0.06), step(abs(yb - wh), 0.08) + step(abs(yb), 0.08)) * i;
@@ -1331,7 +1429,7 @@ function buildingMat() {
         float avg = type > 3.5 && type < 4.5 ? 0.75 : 0.2;
         glass = mix(avg * step(0.8, v) * step(v, top - vGround.y), glass, detail);
         arch = mix(gmode > 0.5 && gmode < 1.5 ? 0.45 * step(v, spring + 1.0) : 0.0, arch, detail);
-        frameM *= detail; recess *= detail;
+        frameM *= detail; recess *= detail; drop *= detail * (1.0 - frameM);
         if (uNight > 0.0) { // night: a seeded subset of windows lights up, one by one through dusk; shops and arcades glow
           float wid = floor(u / sp) + fl * 37.0 + dot(vCol, vec3(113.0, 271.0, 397.0)) * 7.0 + floor(atan(n.z, n.x) * 2.0 + 4.0) * 11.0;
           float r = fract(sin(wid * 12.9898) * 43758.5453), r2 = fract(r * 91.7);
@@ -1343,20 +1441,33 @@ function buildingMat() {
           em += vec3(1.0, 0.58, 0.26) * arch * 0.13 * uNight * smoothstep(-0.5, spring + 1.0, v);
         }
         if (uGold > 0.0 && glass > 0.0) em += vec3(1.0, 0.64, 0.28) * glass * uGold * 0.9 * pow(max(dot(n, uLightDir), 0.0), 2.0) * shadowAt(vWorld + n * 0.12); // windows catching the low sun
-        vec3 gl = mix(vGlass, uSkyMid, 0.18 + 0.3 * clamp(fy / max(fh, 1.0), 0.0, 1.0)) * (1.0 - 0.28 * recess);
-        col = mix(col, vTrim, frameM);
+        vec3 gl = mix(vGlass, uSkyMid, 0.18 + 0.3 * clamp(fy / max(fh, 1.0), 0.0, 1.0));
+        float fres = 1.0 - abs(dot(normalize(cameraPosition - vWorld), n)); fres *= fres * fres;
+        float streak = step(abs(fract((cx + fy * 0.7) * 0.37 + floor(u / sp) * 0.31) - 0.5), 0.085) * detail;   // a painted diagonal glint of sky
+        gl = (mix(gl, uSkyMid * 1.1, 0.5 * fres) + uSkyMid * 0.09 * streak) * (1.0 - 0.4 * recess);
+        col = mix(col, vTrim, frameM) * (1.0 - 0.2 * drop);
         col = mix(col, gl, glass);
         col = mix(col, mix(uShadeColor * 0.5, vCol * uFill * 0.42, uShadeModel), arch); // deep arcade shadow
         open = max(glass * 0.5, arch * 0.92);
       }
-      if (abs(n.y) < 0.5) col *= mix(0.8, 1.0, smoothstep(-0.2, 1.3, vWall.y)); // contact darkening at wall bases (fake AO)
+      if (abs(n.y) < 0.5) {
+        col *= mix(0.8, 1.0, smoothstep(-0.2, 1.3, vWall.y)); // contact darkening at wall bases (fake AO)
+        if (vWall.z > 0.01) { // walls that know their height: shade gathering under the eave, a lift toward the top, warm light off the ground low down
+          float up = clamp(vWall.y / vWall.z, 0.0, 1.0);
+          col *= mix(0.84, 1.0, smoothstep(0.0, 1.0, vWall.z - vWall.y)) * (0.97 + 0.06 * up);
+          col *= 1.0 + vec3(0.075, 0.045, 0.0) * (1.0 - smoothstep(0.4, 3.4, vWall.y)) * step(0.6, vWall.y + 0.6);
+        }
+      }
       if (n.y > 0.25 && n.y < 0.985 && col.r > col.g * 1.3) { // clay barrel-tile roofs: ridges run downslope, courses along the contour
         vec2 dn = normalize(n.xz + 1e-5), across = vec2(-dn.y, dn.x);
         float tu = dot(vWorld.xz, across) / 0.24, tv = vWorld.y / 0.11;
         float k = 1.0 - smoothstep(0.35, 0.9, max(fwidth(tu), fwidth(tv)));
         float barrel = 0.5 + 0.5 * cos(tu * 6.2831853), course = smoothstep(0.82, 1.0, fract(tv));
-        col *= mix(0.97, 0.84 + 0.2 * barrel - 0.1 * course, k);
+        float th = fract(sin(dot(floor(vec2(tu, tv)), vec2(12.9898, 78.233))) * 43758.5453);            // each tile its own firing
+        float k4 = (1.0 - smoothstep(0.35, 0.9, fwidth(tv) * 0.25)) * (1.0 - k);                          // further off: every fourth course still reads
+        col *= mix(0.97, (0.84 + 0.2 * barrel - 0.1 * course) * (0.94 + 0.12 * th + 0.07 * step(0.9, th)), k) * (1.0 - 0.07 * k4 * smoothstep(0.7, 1.0, fract(tv * 0.25)));
       }
+      if (type < 0.5 && gmode < 0.5) col = hedgeLook(col, n, vWorld); // clipped hedges (vegetation section)
       gl_FragColor = vec4(applyFogE(light(col, n, open), em, vWorld), 1.0);
     }`,
   });
@@ -1383,65 +1494,73 @@ vec4 texCatrom(sampler2D t, vec2 uv, float N){
          + (texture2D(t, vec2(a.x, b.y)) * w0.x + texture2D(t, vec2(b.x, b.y)) * w12.x + texture2D(t, vec2(d.x, b.y)) * w3.x) * w12.y
          + (texture2D(t, vec2(a.x, d.y)) * w0.x + texture2D(t, vec2(b.x, d.y)) * w12.x + texture2D(t, vec2(d.x, d.y)) * w3.x) * w3.y;
   return clamp(r, 0.0, 1.0); }`;
-function groundMat(gp) {
+function groundMat(gp, turfFar) {
+  const C = hex => ({ value: new THREE.Color(hex) }), G = FOLIAGE.grass;
   return new THREE.ShaderMaterial({
-    uniforms: { ...U, uGround: { value: gp.gTex }, uMaskTex: { value: gp.mTex }, uGroundL: { value: gp.lgTex }, uMaskL: { value: gp.lmTex }, uRectL: { value: gp.rectL },
+    uniforms: { ...U, uGround: { value: gp.gTex }, uMaskTex: { value: gp.mTex }, uGroundL: { value: gp.lgTex }, uRectL: { value: gp.rectL },
       uGroundM: { value: gp.mgTex }, uMaskM: { value: gp.mmTex }, uRectM: { value: gp.rectM },
-      uRect: { value: new THREE.Vector3(GX0, GZ0, GS) }, uField: { value: new THREE.Color(FIELD) },
-      uLushA: { value: new THREE.Color(LUSH[0]) }, uLushB: { value: new THREE.Color(LUSH[1]) }, uDryA: { value: new THREE.Color(DRY[0]) }, uDryB: { value: new THREE.Color(DRY[1]) } },
+      uRect: { value: new THREE.Vector3(GX0, GZ0, GS) }, uField: C(FIELD), uAsphalt: C(ASPHALT), uTurfFar: turfFar, uGustK: { value: new THREE.Vector2(G.shared.gust, G.shared.sheen) },
+      uLushA: C(LUSH[0]), uLushB: C(LUSH[1]), uLushS: C(LUSH[2]), uDryA: C(DRY[0]), uDryB: C(DRY[1]), uDryS: C(DRY[2]) },
     vertexShader: /* glsl */`varying vec3 vWorld, vN;
       void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; vN = normal; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */`${FOG}${SHADOW}
-    uniform vec3 uLightDir, uShadeColor, uSunTint, uField, uLushA, uLushB, uDryA, uDryB; uniform float uShade, uTime;
-    uniform sampler2D uGround, uMaskTex, uGroundL, uMaskL, uGroundM, uMaskM; uniform vec3 uRect, uRectL, uRectM; uniform vec2 uWind;
+    uniform vec3 uLightDir, uShadeColor, uSunTint, uField, uAsphalt, uLushA, uLushB, uLushS, uDryA, uDryB, uDryS; uniform float uShade, uTime;
+    uniform sampler2D uGround, uMaskTex, uGroundL, uGroundM, uMaskM; uniform vec3 uRect, uRectL, uRectM, uTurfFar; uniform vec2 uWind, uGustK;
     varying vec3 vWorld, vN;
     ${LIGHT}
     ${LOCAL_W}
     ${CUBIC}
     ${NOISE}
-    ${TURF_EDGE}
     void main(){
-      vec2 uv = (vWorld.xz - uRect.xy) / uRect.z;
+      vec2 p = vWorld.xz, uv = (p - uRect.xy) / uRect.z;
       bool inside = all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
-      float cd = distance(vWorld, cameraPosition); bool near = cd < 70.0;   // cubic only where texels get big on screen
-      vec2 um = (vWorld.xz - uRectM.xy) / uRectM.z; float wm = localW(um);
+      float cd = distance(vWorld, cameraPosition);
+      // paint: the campus texture, the 1 km window over it, the sharp local window over that (B-spline where texels
+      // get big on screen: no texel stairs). mask: campus (lush in G), the 1 km window's presence and class over it.
       vec3 col = inside ? texture2D(uGround, uv).rgb : uField;
-      vec4 m = inside ? (wm < 1.0 && cd < 900.0 ? texBspline(uMaskTex, uv, ${GMASK_N}.0) : texture2D(uMaskTex, uv)) : vec4(1.0, 0.0, 0.0, 1.0);
-      if (wm > 0.0) { col = mix(col, cd < 400.0 ? texBspline(uGroundM, um, ${MID_N}.0).rgb : texture2D(uGroundM, um).rgb, wm); m = mix(m, cd < 600.0 ? texBspline(uMaskM, um, ${MID_MN}.0) : texture2D(uMaskM, um), wm); }
-      vec2 ul = (vWorld.xz - uRectL.xy) / uRectL.z; float wl = localW(ul);
-      if (wl > 0.0) {
-        col = mix(col, near ? texBspline(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl); // B-spline: soft edges, no texel stairs
-        m = mix(m, near ? texBspline(uMaskL, ul, ${LOCAL_MN}.0) : texture2D(uMaskL, ul), wl);
+      vec4 mg = inside ? texture2D(uMaskTex, uv) : vec4(1.0, 0.0, 0.0, 1.0);
+      vec2 mk = mg.rb;
+      vec2 um = (p - uRectM.xy) / uRectM.z, ul = (p - uRectL.xy) / uRectL.z; float wm = localW(um), wl = localW(ul);
+      if (wm > 0.0) {
+        mk = mix(mk, (cd < 140.0 ? texBspline(uMaskM, um, ${MID_MN}.0) : texture2D(uMaskM, um)).rb, wm);
+        if (wl < 1.0) col = mix(col, cd < 200.0 ? texBspline(uGroundM, um, ${MID_N}.0).rgb : texture2D(uGroundM, um).rgb, wm);
       }
-      vec2 wd = normalize(uWind), p = vWorld.xz;
-      // Asphalt (roads, asphalt malls, car parks: the paint's only near-neutral mid-greys) gets a material: fine
-      // aggregate grain where it resolves, broad wear drift, and darker tar-sealed strips, instead of a flat fill.
-      float hi = max(col.r, max(col.g, col.b)), asph = smoothstep(0.03, 0.012, hi - min(col.r, min(col.g, col.b))) * smoothstep(0.05, 0.075, hi) * smoothstep(0.22, 0.17, hi);
-      if (asph > 0.0) {
-        float grain = ((vnoise(p * 13.0) - 0.5) * 0.12 + (vnoise(p * 31.0 + 1.7) - 0.5) * 0.1) * (1.0 - smoothstep(20.0, 55.0, cd));
-        float wear = vnoise(p * 0.16 + 11.0) * 0.6 + vnoise(p * 0.5 + 4.0) * 0.4;
-        float seal = smoothstep(0.6, 0.64, vnoise(p * vec2(0.08, 0.55) + 2.0)) + smoothstep(0.63, 0.67, vnoise(p * vec2(0.5, 0.07) + 8.0));
-        col *= 1.0 + asph * (grain + (wear - 0.5) * 0.16 - 0.07 * min(seal, 1.0));
-        col = mix(col, col * vec3(0.97, 0.99, 1.04), asph); // a touch cool against the warm ground
-      }
+      if (wl > 0.0) col = mix(col, cd < 70.0 ? texBspline(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl);
       // Decomposed granite (the Rodin garden, keyed on its paint colour): crisp fine aggregate with scattered darker pebbles.
       float dg = smoothstep(0.035, 0.015, distance(col, vec3(0.623, 0.597, 0.527)));
       if (dg > 0.0 && cd < 70.0) {
         float fade = 1.0 - smoothstep(25.0, 70.0, cd), peb = smoothstep(0.66, 0.74, vnoise(p * 19.0 + 5.0)) * smoothstep(0.42, 0.58, vnoise(p * 61.0));
         col *= 1.0 + dg * fade * ((vnoise(p * 37.0) - 0.5) * 0.26 + (vnoise(p * 83.0 + 2.3) - 0.5) * 0.2 - 0.24 * peb);
       }
-      // Grassy ground is painted in the blades' own colours, brighter where the clumps are thick and a little
-      // earthier in the clearings between them, so it matches the blades up close and replaces them far away.
-      float clumps = smoothstep(0.25, 0.6, grassPatch(p)), hue = vnoise(p * 0.05 + 3.0);
-      vec2 mow = ovalMow(p, m.g); clumps = mix(clumps, 0.1 * mow.y / 0.35, mow.x); hue = mix(hue, 0.32 + 0.36 * mow.y, mow.x); // the Oval: even turf, a deeper green, mown in stripes (blades: nature.js)
-      float gust = pow(sin(dot(p, wd) * 0.16 - uTime * 0.8 + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5, 3.0);
-      vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.5 + clumps * 0.35 + gust * 0.12, 0.0, 1.0));
-      turf *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), hue);
-      float te = turfEdge(p, m.r);
-      // bare shoulder (the mask's grey ramp, outside the turf): gravelly grain and a darker dusty fringe at the turf line
-      float sh = (1.0 - te) * smoothstep(0.04, 0.3, m.r);
-      col *= 1.0 - sh * (0.16 * vnoise(p * 9.0 + 3.0) + 0.1 * vnoise(p * 23.0) + 0.1 * smoothstep(0.25, 0.0, abs(te - 0.25)));
-      col = mix(col, turf, te);
+      float p120 = vnoise(p / 120.0), p45 = vnoise(p / 45.0 + 7.0), p12 = vnoise(p / 12.0 + 3.0);
+      col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // paint: warm/cool tint drift
+      col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // and value blotches
+      // Surface class, thresholded with a pixel of antialiasing: these edges are vector-crisp however close you stand.
+      float aw = clamp(fwidth(mk.y) * 0.8, 0.003, 0.2);
+      float paved = smoothstep(0.25 - aw, 0.25 + aw, mk.y), asph = smoothstep(0.75 - aw, 0.75 + aw, mk.y);
+      // Turf, in the blades' own colours (nature.js): their root colour under them, their average beyond them.
+      vec2 wd = normalize(uWind), mow;
+      float detail = 1.0 - smoothstep(70.0, 180.0, cd);
+      float lush = lushWarp(p, mg.g, detail), te = turfCover(p, mk.x, lush) * (1.0 - paved);
+      // paved walks: calm, with a faintly darker edge. Bare dirt patches: a darker rim inside their outline, a few pebbles.
+      col *= 1.0 - 0.09 * paved * smoothstep(0.47, 0.3, mk.y);
+      if (lush < 1.0 && paved < 1.0) { float bn = turfBareN(p), peb = smoothstep(0.8, 0.84, vnoise(p * 6.3 + 1.0)) * smoothstep(60.0, 20.0, cd);
+        col *= 1.0 - smoothstep(0.66, 0.68, bn) * (1.0 - lush) * (0.14 * smoothstep(0.72, 0.68, bn) + 0.16 * peb); }
+      if (te > 0.0) {
+        vec3 tint = turfTint(p, lush, mow), root = mix(uDryA, uLushA, lush) * tint;
+        vec3 can = turfCanopy(root, mix(uDryB, uLushB, lush) * tint, mix(uDryS, uLushS, lush), gustAt(p, wd, uTime * uGustK.x), uGustK.y, vWorld, cameraPosition);
+        float far = turfFar(p, uTurfFar, cd);
+        vec3 turf = mix(root, can, far);
+        turf *= 1.0 + far * detail * 0.2 * (vnoise(p * 1.9 + 1.0) * 0.6 + vnoise(p * 4.7) * 0.4 - 0.5); // beyond the blades: a tuft-scale mottle, so a field is not a flat wash
+        turf *= 1.0 - 0.16 * turfRim(p, lush) - 0.22 * lush * smoothstep(0.04, 0.22, mk.y); // darker toward a dirt patch; lawn: a trimmed, darker edge a few cm wide
+        col = mix(col, turf, te);
+      }
+      // Asphalt is a material, not paint: one calm grey with broad soft wear and a paler, worn margin along its edge.
+      if (asph > 0.0) {
+        float wear = vnoise(p * 0.055 + 11.0) * 0.55 + vnoise(p * 0.21 + 4.0) * 0.45;
+        vec3 ac = uAsphalt * (0.93 + 0.14 * wear) * (1.0 + 0.1 * smoothstep(1.0, 0.8, mk.y));
+        col = mix(col, ac, asph);
+      }
       // steep ground (a cut beside a sunken road, a terrace edge): a concrete retaining wall in courses, not a
       // grass slope with paths smeared down it
       float wall = smoothstep(0.86, 0.72, abs(normalize(cross(dFdx(vWorld), dFdy(vWorld))).y)); // the facet's own slope (vertex normals are smoothed)
@@ -1449,9 +1568,6 @@ function groundMat(gp) {
         float course = smoothstep(0.0, 0.04, abs(fract(vWorld.y / 0.6) - 0.5) - 0.44);
         col = mix(col, vec3(0.42, 0.39, 0.33) * (0.92 + 0.1 * vnoise(p * 2.5 + vWorld.y)) * (1.0 - 0.22 * course), wall);
       }
-      float p120 = vnoise(vWorld.xz / 120.0), p45 = vnoise(vWorld.xz / 45.0 + 7.0), p12 = vnoise(vWorld.xz / 12.0 + 3.0);
-      col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // warm/cool tint drift
-      col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // value blotches
       gl_FragColor = vec4(applyFog(light(col, normalize(vN), 0.0), vWorld), 1.0);
     }`,
   });
@@ -2081,7 +2197,6 @@ function theDish(scene) {
 }
 
 // ---------------------------------------------------------------- vegetation
-const OAK = FOLIAGE.trees.oak.leaf; // far canopy blobs
 
 // Trees draw in three tiers, re-picked every 25 m of travel, each handing over with a dithered crossfade:
 //   full Genshin canopies (instanced cards) within LOD.full,
@@ -2089,79 +2204,161 @@ const OAK = FOLIAGE.trees.oak.leaf; // far canopy blobs
 //   one cheap canopy blob each, sized from the LiDAR crown, out to LOD.far.
 // Shrub sets (`bush`) only draw up close, within LOD.bush.
 const stanfordDebugLayers = {}; // named scene layers, for profiling from the console
+// Clipped hedges are plain green boxes in the landmark chunks (buildingMat). There they get a leaf surface: two scales
+// of mottling, a normal broken up so the sun/shade edge runs soft and leafy round the corners, a lighter top.
+const HEDGE_GLSL = /* glsl */`
+float hedgeN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float n = dot(i, vec3(1.0, 57.0, 113.0));
+  vec4 a = fract(sin(vec4(n, n + 1.0, n + 57.0, n + 58.0)) * 43758.5453), b = fract(sin(vec4(n + 113.0, n + 114.0, n + 170.0, n + 171.0)) * 43758.5453);
+  vec4 m = mix(a, b, f.z); vec2 r = mix(m.xy, m.zw, f.y); return mix(r.x, r.y, f.x); }
+vec3 hedgeLook(vec3 col, inout vec3 n, vec3 wp){
+  if (col.r > col.g * 0.8 || col.b > col.g * 0.4) return col; // leaf greens only: painted greens (sage, teal) carry more blue
+  float d = distance(wp, cameraPosition), k = 1.0 - smoothstep(60.0, 140.0, d);
+  float leaf = hedgeN(wp * vec3(17.0, 21.0, 17.0)), clump = hedgeN(wp * 1.6 + 7.1);
+  n = normalize(n + (vec3(hedgeN(wp * 6.0), hedgeN(wp * 6.0 + 19.0), hedgeN(wp * 6.0 + 41.0)) - 0.5) * 0.9 * k + vec3(0.0, 0.3, 0.0));
+  col *= mix(1.0, 0.78 + 0.44 * smoothstep(0.35, 0.65, leaf), k) * (0.92 + 0.16 * clump) * mix(0.84, 1.14, smoothstep(0.3, 0.9, n.y));
+  return col * vec3(1.02, 1.08, 0.94);
+}`;
 const SUN_EXTENT = 150; // half-width of the sun's shadow box (createApp's sun.extent)
 const LOD = { full: 220, imp: 650, far: 1500, bush: 130, props: 1 }, PALM_K = 1.4, BAND = 0.8, IMP_BAND = 0.88, LEAF_R = 340;
-const MAX_INST = 2500, MAX_IMP = 16000, MAX_FAR = 18000, MAX_BUSH = 6000;
+const MAX_INST = 2500, MAX_IMP = 40000, MAX_FAR = 18000, MAX_BUSH = 6000;
 
 // ---- impostor atlas: each prototype rendered from 8 azimuths (horizontal, orthographic) into one row
 const IMP_VIEWS = 8, IMP_CELL = 256;
-// Called again (with the previous target, reused in place) when the time of day moves the sun; lighting only:
-// the night grade, fog and sun shadows are switched off while baking (impostors get them at draw time).
-function bakeImpostors(renderer, protos, rt = null, only = null) { // only: re-bake just that row (spreads the cost)
+// Trees whose materials can write a G-buffer (trees.js crownMaterial / barkMaterial: uBake) are baked unlit: albedo
+// into the colour atlas, the soft crown normal (its length carries the ambient occlusion) and a leaf/bark flag into a
+// half-size second atlas. Their impostors are lit when drawn, with the same light model as the full trees, so they
+// turn with their tree, follow the time of day for free and never need re-baking. Anything else (the palm) is
+// baked lit, as before, and re-baked (rebake) when the time of day moves the sun: the night grade, fog and sun
+// shadows are switched off while baking (impostors get them at draw time).
+function bakeImpostors(renderer, protos, atlas = null, only = null) { // only: re-bake just that row (spreads the cost)
   const baked = protos.map((p, i) => ({ p, i })).filter(({ p }) => !p.bush);
-  if (!rt) {
-    rt = new THREE.WebGLRenderTarget(IMP_VIEWS * IMP_CELL, baked.length * IMP_CELL, { type: THREE.HalfFloatType });
-    rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter; rt.texture.magFilter = THREE.LinearFilter;
+  if (!atlas) {
+    const rt = new THREE.WebGLRenderTarget(IMP_VIEWS * IMP_CELL, baked.length * IMP_CELL, { type: THREE.HalfFloatType });
+    const rtN = new THREE.WebGLRenderTarget(IMP_VIEWS * IMP_CELL / 2, baked.length * IMP_CELL / 2);
+    for (const t of [rt, rtN]) { t.texture.generateMipmaps = true; t.texture.minFilter = THREE.LinearMipmapLinearFilter; t.texture.magFilter = THREE.LinearFilter; }
+    atlas = { tex: rt.texture, texN: rtN.texture, rows: baked.length, info: new Map(), rt, rtN };
   }
+  const { rt, rtN, info } = atlas;
   const saved = ['uGradeAmt', 'uLampAmt', 'uFogNear', 'uFogFar', 'uShadowOn', 'uCloudShadow'].map(k => [k, U[k].value]), fogX = U.uFogExp.value.x;
   U.uGradeAmt.value = 0; U.uLampAmt.value = 0; U.uFogNear.value = 1e6; U.uFogFar.value = 2e6; U.uShadowOn.value = 0; U.uCloudShadow.value = 0; U.uFogExp.value.x = 0;
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   const prevClear = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha(), prevFocus = U.uFocus.value.clone();
-  renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); if (only === null) renderer.clear();
-  const info = new Map();
+  const flat = new THREE.Color().setRGB(0.5, 0.5, 0.5);
+  if (only === null) { renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.setRenderTarget(rtN); renderer.setClearColor(flat, 1); renderer.clear(); }
   baked.forEach(({ p, i }, row) => {
     if (only !== null && row !== only) return;
+    const drawn = p.group.children.filter(m => m.layers.mask & 1), gbuf = drawn.every(m => m.material.uniforms.uBake);
     const box = new THREE.Box3().setFromObject(p.group), leaf = (p.leaves?.material.uniforms.uLeaf.value ?? 0) * Math.sqrt(p.leaves?.material.uniforms.uAspect?.value ?? 1); // elliptical cards reach wider
     const R = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) + leaf, y0 = Math.min(box.min.y, 0) - 0.3, H = box.max.y + leaf - y0;
     const pad = 1.06, D = R * 2 + 30;
     const tints = p.group.children.map(m => m.material.uniforms).map(u => [u, u.uTint?.value, u.uTintVar?.value, u.uLodFade?.value.clone()]);
     for (const [u] of tints) { if (u.uTint) u.uTint.value = 0; if (u.uTintVar) u.uTintVar.value = 0; if (u.uLodFade) u.uLodFade.value.set(0, 0, 0); }
     scene.add(p.group);
-    for (let v = 0; v < IMP_VIEWS; v++) {
-      const th = v / IMP_VIEWS * Math.PI * 2;
-      cam.left = -R * pad; cam.right = R * pad; cam.bottom = y0; cam.top = y0 + H * pad; cam.updateProjectionMatrix();
-      cam.position.set(Math.sin(th) * D, 0, Math.cos(th) * D); cam.lookAt(0, 0, 0);
-      U.uFocus.value.copy(cam.position).multiplyScalar(3); // "character" behind the lens: no camera-clearing fades
-      rt.viewport.set(v * IMP_CELL, row * IMP_CELL, IMP_CELL, IMP_CELL); rt.scissor.copy(rt.viewport); rt.scissorTest = true;
-      renderer.setRenderTarget(rt); if (only !== null) renderer.clear(); renderer.render(scene, cam);
+    for (const [target, mode, k] of gbuf ? [[rt, 1, 1], [rtN, 2, 0.5]] : [[rt, 0, 1]]) {
+      if (gbuf) for (const m of drawn) m.material.uniforms.uBake.value = mode;
+      renderer.setClearColor(...(mode === 2 ? [flat, 1] : [0x000000, 0]));
+      for (let v = 0; v < IMP_VIEWS; v++) {
+        const th = v / IMP_VIEWS * Math.PI * 2;
+        cam.left = -R * pad; cam.right = R * pad; cam.bottom = y0; cam.top = y0 + H * pad; cam.updateProjectionMatrix();
+        cam.position.set(Math.sin(th) * D, 0, Math.cos(th) * D); cam.lookAt(0, 0, 0);
+        U.uFocus.value.copy(cam.position).multiplyScalar(3); // "character" behind the lens: no camera-clearing fades
+        target.viewport.set(v * IMP_CELL * k, row * IMP_CELL * k, IMP_CELL * k, IMP_CELL * k); target.scissor.copy(target.viewport); target.scissorTest = true;
+        renderer.setRenderTarget(target); if (only !== null) renderer.clear(); renderer.render(scene, cam);
+      }
+      target.scissorTest = false; target.viewport.set(0, 0, target.width, target.height);
     }
+    if (gbuf) for (const m of drawn) m.material.uniforms.uBake.value = 0;
     scene.remove(p.group);
     for (const [u, t, tv, lf] of tints) { if (u.uTint) u.uTint.value = t; if (u.uTintVar) u.uTintVar.value = tv; if (lf) u.uLodFade.value.copy(lf); }
-    info.set(i, { row, R: R * pad, y0, H: H * pad });
+    info.set(i, { row, R: R * pad, y0, H: H * pad, gbuf });
   });
-  rt.scissorTest = false; rt.viewport.set(0, 0, rt.width, rt.height);
   renderer.setRenderTarget(null); renderer.setClearColor(prevClear, prevAlpha); U.uFocus.value.copy(prevFocus);
   for (const [k, v] of saved) U[k].value = v; U.uFogExp.value.x = fogX;
-  return { tex: rt.texture, rows: baked.length, info, rt };
+  return atlas;
 }
-// One camera-facing (around Y) quad per tree; blends the two baked views nearest the viewing azimuth, applies
-// the per-tree hue the full trees use, and dithers in/out over the full->impostor and impostor->blob bands.
-function impostorMat(atlas, row, { R, y0, H }) {
+// One camera-facing (around Y) quad per tree; blends the two baked views nearest the viewing azimuth (in the tree's
+// own frame, so the impostor shows the side of the tree you are looking at), lights it like the full tree, applies
+// the per-tree hue, and crossfades in/out over the full->impostor and impostor->blob bands.
+// Every species shares the one mesh (one draw call): the instance carries its atlas row in the unused corner of its
+// matrix (m[3]), and the row looks up its cell size, light tints and crossfade bands.
+function impostorMat(atlas, protos) {
+  const rows = [...atlas.info.entries()].sort((a, b) => a[1].row - b[1].row), one = new V3(1, 1, 1), N = rows.length;
+  const lu = rows.map(([k]) => protos[k].leaves?.material.uniforms);
   return new THREE.ShaderMaterial({
-    uniforms: { ...U, uAtlas: { value: atlas.tex }, uRow: { value: row }, uRows: { value: atlas.rows }, uDim: { value: new THREE.Vector3(R, y0, H) },
-      uBand: { value: new THREE.Vector4() }, uLodFade: { value: new THREE.Vector3() } },
+    uniforms: { ...U, uAtlas: { value: atlas.tex }, uAtlasN: { value: atlas.texN }, uRows: { value: atlas.rows }, uDimA: { value: rows.map(([, f]) => new V3(f.R, f.y0, f.H)) },
+      uBandA: { value: rows.map(() => new THREE.Vector4()) }, uGbufA: { value: rows.map(([, f]) => f.gbuf ? 1 : 0) }, uKSA: { value: lu.map(u => u?.uKS?.value ?? one) }, uKLA: { value: lu.map(u => u?.uKL?.value ?? one) } },
     vertexShader: /* glsl */`
-      uniform vec3 uDim; varying vec2 vUv; varying float vF; varying vec3 vWorld, vOrigin;
+      uniform vec3 uDimA[${N}], uKSA[${N}], uKLA[${N}]; uniform vec4 uBandA[${N}]; uniform float uGbufA[${N}];
+      varying vec2 vUv; varying float vF, uRow, uGbuf; varying vec3 vWorld, vOrigin, vC0, vC2, uKS, uKL; varying vec4 uBand;
       void main(){
+        int row = int(instanceMatrix[0].w + 0.5); vec3 uDim = uDimA[row];
+        uRow = float(row); uGbuf = uGbufA[row]; uKS = uKSA[row]; uKL = uKLA[row]; uBand = uBandA[row];
         vec3 o = instanceMatrix[3].xyz; float sxz = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
         vec2 dh = normalize(cameraPosition.xz - o.xz + 1e-4);
         vec3 wp = o + vec3(dh.y, 0.0, -dh.x) * position.x * uDim.x * sxz + vec3(0.0, (uDim.y + position.y * uDim.z) * sy, 0.0);
-        vF = mod(atan(dh.x, dh.y) / (6.2831853 / ${IMP_VIEWS}.0) + ${IMP_VIEWS}.0, ${IMP_VIEWS}.0);
+        vC0 = uGbuf > 0.5 ? instanceMatrix[0].xyz / sxz : vec3(1.0, 0.0, 0.0); vC2 = uGbuf > 0.5 ? normalize(instanceMatrix[2].xyz) : vec3(0.0, 0.0, 1.0);
+        vec3 d3 = vec3(dh.x, 0.0, dh.y);
+        vF = mod(atan(dot(vC0, d3), dot(vC2, d3)) / (6.2831853 / ${IMP_VIEWS}.0) + ${IMP_VIEWS}.0, ${IMP_VIEWS}.0);
         vUv = vec2(position.x * 0.5 + 0.5, position.y); vWorld = wp; vOrigin = o;
         gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
       }`,
-    fragmentShader: /* glsl */`${FOG}${CAMFADE}
-      uniform sampler2D uAtlas; uniform float uRow, uRows; uniform vec4 uBand;
-      varying vec2 vUv; varying float vF; varying vec3 vWorld, vOrigin;
-      vec4 view(float i){ return texture2D(uAtlas, vec2((mod(i, ${IMP_VIEWS}.0) + clamp(vUv.x, 0.004, 0.996)) / ${IMP_VIEWS}.0, (uRow + clamp(vUv.y, 0.004, 0.996)) / uRows)); }
+    fragmentShader: /* glsl */`${FOG}${SHADOW}${CAMFADE}
+      uniform vec3 uLightDir, uShadeColor, uSunTint; uniform float uShade;
+      ${TOON}${FOLIAGE_GLSL}
+      uniform sampler2D uAtlas, uAtlasN; uniform float uRows;
+      varying vec2 vUv; varying float vF, uRow, uGbuf; varying vec3 vWorld, vOrigin, vC0, vC2, uKS, uKL; varying vec4 uBand;
+      vec2 cell(float i){ return vec2((mod(i, ${IMP_VIEWS}.0) + clamp(vUv.x, 0.004, 0.996)) / ${IMP_VIEWS}.0, (uRow + clamp(vUv.y, 0.004, 0.996)) / uRows); }
       void main(){
-        float i0 = floor(vF), t = vF - i0; vec4 c = mix(view(i0), view(i0 + 1.0), t);
+        float i0 = floor(vF), t = vF - i0; vec2 u0 = cell(i0), u1 = cell(i0 + 1.0);
+        vec4 c = mix(texture2D(uAtlas, u0), texture2D(uAtlas, u1), t);
         if (c.a < 0.4) discard;
-        float d = distance(vOrigin.xz, uFocus.xz), b = bayer4(gl_FragCoord.xy);
-        if (1.0 - smoothstep(uBand.x, uBand.y, d) >= b || smoothstep(uBand.z, uBand.w, d) > b) discard; // in from full trees, out to blobs
+        treeLod(vOrigin, vec3(uBand.xy, -1.0)); treeLod(vOrigin, vec3(uBand.zw, 1.0)); // in from full trees, out to blobs
         vec3 col = c.rgb / c.a;
-        float th = fract(sin(dot(vOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453);
-        col *= mix(vec3(1.06, 1.03, 0.86), vec3(0.88, 0.98, 1.05), th) * (0.92 + 0.14 * fract(th * 7.3));
+        if (uGbuf > 0.5) {
+          vec4 g = mix(texture2D(uAtlasN, u0), texture2D(uAtlasN, u1), t);
+          vec3 nl = g.rgb * 2.0 - 1.0, n = normalize(vC0 * nl.x + vec3(0.0, nl.y, 0.0) + vC2 * nl.z + 1e-5);
+          float sh = cloudShadow(vWorld);
+          vec3 leaf = foliageLight(treeTint(col, vOrigin.xz), uKS, uKL, n, sh, clamp((length(nl) - 0.35) / 0.65, 0.0, 1.0), normalize(vWorld - cameraPosition));
+          vec3 bark = toonShade(col * (0.86 + 0.26 * fHash(vOrigin.xz + 1.3)), n, dot(n, uLightDir), sh, uShade * 0.85);
+          col = mix(bark, leaf, smoothstep(0.25, 0.75, g.a));
+        } else {
+          float th = fract(sin(dot(vOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          col *= mix(vec3(1.06, 1.03, 0.86), vec3(0.88, 0.98, 1.05), th) * (0.92 + 0.14 * fract(th * 7.3));
+        }
+        gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+      }`,
+  });
+}
+// Far canopy: one lumpy ellipsoid per tree, painted as a crown (light top, dark base, soft clumps) by the same light
+// model. Its colour is the species' leaf colour, packed into the unused corner of the instance matrix (m[3]).
+function blobMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...U, uLodFade: { value: new THREE.Vector3() } },
+    vertexShader: /* glsl */`
+      varying vec3 vWorld, vN, vOrigin, vAlb, vLocal;
+      void main(){
+        mat4 M = instanceMatrix; float code = M[0].w; M[0].w = 0.0;
+        vAlb = vec3(floor(code / 65536.0), mod(floor(code / 256.0), 256.0), mod(code, 256.0)) / 255.0;
+        float h = fract(sin(dot(position, vec3(12.9898, 78.233, 37.719)) + M[3].x * 0.37 + M[3].z * 0.11) * 43758.5453);
+        vec3 p = position * (0.84 + 0.3 * h); // lumps: no two crowns the same ball
+        vec3 s2 = vec3(dot(M[0].xyz, M[0].xyz), dot(M[1].xyz, M[1].xyz), dot(M[2].xyz, M[2].xyz));
+        vN = normalize(M[0].xyz * normal.x / s2.x + M[1].xyz * normal.y / s2.y + M[2].xyz * normal.z / s2.z);
+        vec4 wp = modelMatrix * M * vec4(p, 1.0); vOrigin = M[3].xyz; vWorld = wp.xyz; vLocal = position;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */`${FOG}${SHADOW}${CAMFADE}
+      uniform vec3 uLightDir, uShadeColor, uSunTint;
+      ${TOON}${FOLIAGE_GLSL}
+      varying vec3 vWorld, vN, vOrigin, vAlb, vLocal;
+      void main(){
+        treeLod(vOrigin, uLodFade);
+        vec3 q = vLocal * 3.3 + vOrigin.xzx * 0.13;
+        float nz = sin(q.x + sin(q.y * 1.3)) * sin(q.y + sin(q.z * 1.7)) * sin(q.z + sin(q.x * 1.1)); // soft clumps
+        vec3 n = normalize(vN + vec3(0.0, 0.2 + 0.45 * nz, 0.0));
+        float ao = smoothstep(-1.1, 0.25, vLocal.y) * (0.72 + 0.28 * nz);
+        vec3 alb = treeTint(vAlb, vOrigin.xz) * (0.9 + 0.14 * nz);
+        vec3 col = foliageLight(alb, vec3(0.58, 0.7, 0.92), vec3(1.45, 1.3, 1.05), n, cloudShadow(vWorld), ao, normalize(vWorld - cameraPosition));
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
       }`,
   });
@@ -2169,9 +2366,10 @@ function impostorMat(atlas, row, { R, y0, H }) {
 
 function forest(scene, protos, noCast, renderer) {
   const atlas = bakeImpostors(renderer, protos);
-  atlas.rebake = (row = null) => bakeImpostors(renderer, protos, atlas.rt, row); // time of day: same target, same rows
+  const prelit = new Set([...atlas.info.values()].filter(inf => !inf.gbuf).map(inf => inf.row));
+  atlas.rebake = (row = null) => { if (row === null ? prelit.size : prelit.has(row)) bakeImpostors(renderer, protos, atlas, row); }; // time of day: only the rows baked lit (the palm)
   const quad = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0);
-  const sets = protos.map(({ group, leaves, always, bush, size }, k) => {
+  const sets = protos.map(({ group, leaves, always, bush, size, leaf, tall }, k) => {
     const cap = bush ? MAX_BUSH : MAX_INST;
     const parts = group.children.map(m => {
       const im = new THREE.InstancedMesh(m.geometry, m.material, cap);
@@ -2179,21 +2377,16 @@ function forest(scene, protos, noCast, renderer) {
       im.layers.mask = m.layers.mask; // shadow-only canopy casters (trees.js) stay on layer 1
       if (im.isLeaves) im.renderOrder = 2; // alpha-tested cards after all plain opaques (cheaper on tile GPUs)
       (stanfordDebugLayers[bush ? 'bushes' : im.isLeaves ? 'leaves' : 'treeBodies'] ??= []).push(im);
-      if (im.isLeaves || bush) noCast.push(im);
+      if (im.isLeaves || bush || m.userData.noCast) noCast.push(im);
       return im;
     });
-    let imp = null;
-    if (atlas.info.has(k)) {
-      const inf = atlas.info.get(k);
-      imp = new THREE.InstancedMesh(quad, impostorMat(atlas, inf.row, inf), MAX_IMP);
-      imp.frustumCulled = false; imp.count = 0; imp.renderOrder = 1; scene.add(imp); noCast.push(imp);
-      (stanfordDebugLayers.impostors ??= []).push(imp);
-    }
-    return { items: [], always, bush, parts, imp, size, cast: parts.some(im => !noCast.includes(im)), shown: new Int32Array(cap).fill(-1), near: [] };
+    const imp = atlas.info.get(k) ?? null; // its row in the impostor atlas
+    const lc = new THREE.Color(leaf?.[1] ?? '#4f7a3c'), code = Math.round(lc.r * 255) * 65536 + Math.round(lc.g * 255) * 256 + Math.round(lc.b * 255); // far blob colour
+    return { items: [], always, bush, parts, imp, size, code, tall, cast: parts.some(im => !noCast.includes(im)), shown: new Int32Array(cap).fill(-1), near: [] };
   });
   // Canopy blobs with smooth sphere normals: rounder (80 faces) out to MID_R, 20 faces beyond, where they are a
   // few pixels across. Both share one material, so the near/far switch is invisible.
-  const blobMat = styleMat(OAK[1], '#8fb24f', -0.9, 0.7, { shadeScale: 0.55, local: true, tintVar: 1 });
+  const blobMat = blobMaterial();
   const blobMesh = detail => {
     const g = new THREE.IcosahedronGeometry(1, detail), bp = g.attributes.position, bn = g.attributes.normal;
     for (let i = 0; i < bp.count; i++) { const l = Math.hypot(bp.getX(i), bp.getY(i), bp.getZ(i)); bn.setXYZ(i, bp.getX(i) / l, bp.getY(i) / l, bp.getZ(i) / l); }
@@ -2205,7 +2398,8 @@ function forest(scene, protos, noCast, renderer) {
   const plant = (k, x, z, sxz, sy, rot, h = 1, crown = 1) => {
     const y = groundTop(x, z) - 0.2;
     const m = mtx.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(sxz, sy, sxz)).toArray();
-    const vr = Math.min(crown * 0.85, h * 0.33), bm = sets[k].bush ? null : mtx.compose(p.set(x, y + h - vr, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(crown, vr, crown)).toArray(); // blob spans the canopy, not the trunk
+    const vr = sets[k].tall ? h * 0.42 : Math.min(crown * 0.85, h * 0.33), bm = sets[k].bush ? null : mtx.compose(p.set(x, y + h - vr, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(crown, vr, crown)).toArray(); // blob spans the canopy, not the trunk
+    if (bm) bm[3] = sets[k].code;
     const S = sets[k], H = S.size[0] * sy * 0.5, it = { x, z, m, bm, cy: y + H, r: Math.hypot(H, S.size[1] * sxz) + 1 }; S.items.push(it);
     const key = (Math.floor(x / 100) + 500) * 1000 + Math.floor(z / 100) + 500; (S.cells ??= new Map()).has(key) ? S.cells.get(key).push(it) : S.cells.set(key, [it]);
   };
@@ -2219,29 +2413,32 @@ function forest(scene, protos, noCast, renderer) {
       for (const it of s.cells?.get((i + 500) * 1000 + j + 500) ?? []) fn(it, Math.hypot(it.x - pos.x, it.z - pos.z));
   };
   const fullR = s => s.bush ? LOD.bush : s.always ? LOD.full * PALM_K : LOD.full; // palms: tall, so their full detail reaches further
+  const impR = s => s.always ? LOD.far : LOD.imp; // palms stay impostors (trunk and crown) all the way out: a canopy blob would be a ball in the air
   const impSets = sets.filter(s => s.imp);
-  for (const s of impSets) s.impBack = new Float32Array(s.imp.instanceMatrix.array.length);
+  const impMesh = new THREE.InstancedMesh(quad, impostorMat(atlas, protos), MAX_IMP), impBack = new Float32Array(MAX_IMP * 16);
+  impMesh.frustumCulled = false; impMesh.count = 0; impMesh.renderOrder = 1; scene.add(impMesh); noCast.push(impMesh); stanfordDebugLayers.impostors = [impMesh];
   const blobBack = blobs.map(b => new Float32Array(b.instanceMatrix.array.length));
   const farStep = () => { // impostors one set per call, then blobs one set per call, then swap everything in
     const { pos, k } = farJob, K = impSets.length;
     if (k < K) {
-      const s = impSets[k]; let ni = 0;
-      cellsAround(s, pos, LOD.imp + 130, (it, d) => {
-        if (d >= fullR(s) * BAND - 130 && d < LOD.imp + 130 && ni < MAX_IMP) s.impBack.set(it.m, 16 * ni++); // overlap band, padded for travel
+      const s = impSets[k]; let ni = farJob.ni ?? 0;
+      cellsAround(s, pos, impR(s) + 130, (it, d) => {
+        if (d >= fullR(s) * BAND - 130 && d < impR(s) + 130 && ni < MAX_IMP) { impBack.set(it.m, 16 * ni); impBack[16 * ni++ + 3] = s.imp.row; } // overlap band, padded for travel
       });
-      s.impN = ni; farJob.k++; return;
+      farJob.ni = ni; farJob.k++; return;
     }
     const nb = farJob.nb ??= [0, 0];
     if (k < 2 * K) {
-      cellsAround(impSets[k - K], pos, LOD.far, (it, d) => {
+      if (!impSets[k - K].always) cellsAround(impSets[k - K], pos, LOD.far, (it, d) => {
         if (d >= LOD.imp * IMP_BAND - 130 && d < LOD.far) { const t = d < LOD.imp * 1.25 ? 0 : 1; if (nb[t] < MAX_FAR) blobBack[t].set(it.bm, 16 * nb[t]++); }
       });
       farJob.k++; return;
     }
-    for (const s of impSets) {
-      s.imp.instanceMatrix.array.set(s.impBack.subarray(0, s.impN * 16)); s.imp.count = s.impN; s.imp.instanceMatrix.needsUpdate = true;
-      s.imp.material.uniforms.uBand.value.set(fullR(s) * BAND, fullR(s), LOD.imp * IMP_BAND, LOD.imp);
-      for (const im of s.parts) im.material.uniforms.uLodFade.value.set(fullR(s) * BAND, fullR(s), 1); // full trees dissolve out
+    { const n = farJob.ni ?? 0, a = impMesh.instanceMatrix;
+      a.array.set(impBack.subarray(0, n * 16)); impMesh.count = n; a.clearUpdateRanges?.(); a.addUpdateRange?.(0, n * 16); a.needsUpdate = true; }
+    for (const s of sets) {
+      if (s.imp) impMesh.material.uniforms.uBandA.value[s.imp.row].set(fullR(s) * BAND, fullR(s), impR(s) * (s.always ? 0.95 : IMP_BAND), impR(s));
+      for (const im of s.parts) im.material.uniforms.uLodFade.value.set(fullR(s) * BAND, fullR(s), 1); // full trees (and shrubs) dissolve out
     }
     blobs.forEach((b, t) => blobCull.set(t, blobBack[t], nb[t], pos, t ? LOD.imp * 1.25 : LOD.imp * IMP_BAND - 130)); // cull() puts the ones in view in the buffer
     blobMat.uniforms.uLodFade.value.set(LOD.imp * IMP_BAND, LOD.imp, -1); // blobs dissolve in as impostors leave
@@ -2647,11 +2844,13 @@ createApp({
       return geo;
     };
     STADIUM_RINGS = AREAS.stadium[data.areas.stadium.indexOf(stadium)]?.rings ?? null;
-    stage('misc'); const gp = groundPaint(), gm = groundMat(gp), mask = { tex: gp.mTex }; stage('groundPaint');
+    const turfFar = { value: new V3(0, 0, 1e6) }; // nature.js turfFar: where the outer blade ring is
+    stage('misc'); const gp = groundPaint(), gm = groundMat(gp, turfFar), mask = { tex: gp.mTex }; stage('groundPaint');
     stanfordDebugLayers.ground = [];
     const outer = outerTerrain({ THREE, scene, material: gm, geo: terrainMesh(GO, 10, true), hidden: (x, z) => within(GI, x, z, 30) }); // under the campus tiles: dropped, it never shows
     world.noCast.push(...outer.meshes); stanfordDebugLayers.ground.push(...outer.meshes);
     const curbs = curbLayer(drawnHeightAt); scene.add(curbs.mesh); world.noCast.push(curbs.mesh); stanfordDebugLayers.curbs = [curbs.mesh];
+    const lanes = laneMarkings(drawnHeightAt); scene.add(lanes); world.noCast.push(...lanes.children); stanfordDebugLayers.lanes = lanes.children;
     const tiles = [];
     for (let z0 = GI.z0; z0 < GI.z1 - 1; z0 += TILE) for (let x0 = GI.x0; x0 < GI.x1 - 1; x0 += TILE) {
       const hi = new THREE.Mesh(tileGeo(x0, z0, TERRAIN_STEP), gm);
@@ -2713,11 +2912,31 @@ createApp({
 
     // trees: every tree the LiDAR saw (position, height, crown), with Palm Drive's and the inner quad's
     // palms snapped onto their real trunks. Each type is a branching tree generated from foliage-presets.js
-    // (tuned in treelab.html); planting scales it to the scanned height and crown. Slots: 0/4 big oaks,
-    // 1/5 young oaks, 2 eucalyptus, 3 palm, 6/7 undergrowth shrubs (toyon / coyote brush).
+    // (tuned in treelab.html); planting scales it to the scanned height and crown. Slots: 0 coast live oak, 4 valley oak,
+    // 1 young oak, 5 plane / street tree, 2 eucalyptus, 3 palm, 6/7 undergrowth shrubs (toyon / coyote brush), 8 deodar,
+    // 9 redwood / cypress, 10 olive.
     const T = FOLIAGE.trees, proto = (k, v = 0, o = {}) => ({ ...makeTree(T[k], T[k].seeds[v % T[k].seeds.length], { fadeFar: o.bush ? 160 : LEAF_R }), ...o });
-    const protos = [proto('oak'), proto('oakSmall'), proto('eucalyptus'), proto('palm', 0, { always: true }), proto('oak', 1), proto('oakSmall', 1),
-      proto('shrub', 0, { bush: true }), proto('shrubOlive', 0, { bush: true }), proto('cedar')]; // 8: deodars at the sculpture garden
+    const protos = [proto('oak'), proto('oakSmall'), proto('eucalyptus'), proto('palm', 0, { always: true }), proto('valleyOak'), proto('plane'),
+      proto('shrub', 0, { bush: true }), proto('shrubOlive', 0, { bush: true }), proto('cedar'), proto('redwood'), proto('olive')]; // 8: deodars at the sculpture garden
+    // Palms: the crown is the same at every age and only the trunk grows, so the one preset is built at three trunk
+    // heights (11 short, 3 medium, 12 tall); each palm takes the nearest and is scaled whole, by at most a fifth.
+    protos.push(...[T.palm.heightShort, T.palm.heightTall].map((height, i) => ({ ...makeTree(T.palm, T.palm.seeds[(i + 1) % T.palm.seeds.length], { height }), always: true })));
+    const PALM_H = 1.15; // scanned palm heights read low (the scan catches few of the thin top fronds): Palm Drive's trunks are taller than the raw numbers
+    const palmFor = h => { const k = [11, 3, 12].reduce((a, b) => Math.abs(protos[b].size[0] - h) < Math.abs(protos[a].size[0] - h) ? b : a); return [k, Math.min(1.2, Math.max(0.8, h / protos[k].size[0]))]; };
+    // The scan gives each tree a height and a crown, not a species: the shape picks the kind (wide and low: live oak; tall
+    // and slim: eucalyptus or a conifer spire), and a slow noise over the map decides between look-alikes, so species
+    // come in groves and rows the way they were planted, not as salt and pepper.
+    const lat = (i, j) => hashOf(i * 127.1 + j * 311.7 + 0.37), sm = t => t * t * (3 - 2 * t);
+    const grove = (x, z, S) => { const u = x / S, v = z / S, i = Math.floor(u), j = Math.floor(v), a = sm(u - i), b = sm(v - j);
+      return (lat(i, j) * (1 - a) + lat(i + 1, j) * a) * (1 - b) + (lat(i, j + 1) * (1 - a) + lat(i + 1, j + 1) * a) * b; };
+    const speciesOf = (x, z, h, crown, i) => {
+      const slim = crown / h, g = grove(x, z, 170), g2 = grove(x + 900, z - 400, 90), u = hashOf(i + 0.5);
+      if (h > 21 && slim < 0.3) return g < 0.62 ? 2 : 9; // the tall ones: eucalyptus groves, redwood groves
+      if (h > 13 && slim < 0.2) return g < 0.4 ? 2 : 9; // slim spires: cypress, incense cedar, young redwoods
+      if (crown > 5) return slim > 0.62 || g2 + (u - 0.5) * 0.3 < 0.5 ? 0 : 4; // big crowns: live oak, the taller ones valley oak in places
+      if (h < 6.5 && crown > 2 && g2 > 0.62) return 10; // low and round: olives
+      return g2 + (u - 0.5) * 0.35 < 0.5 ? 1 : 5;
+    };
     stage('tuck+chunks');
     const trees = forest(scene, protos, world.noCast, renderer); stage('forest');
     const lidarTrees = TREES;
@@ -2731,12 +2950,13 @@ createApp({
       let found = false;
       for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const i of byCell.get(cellOf(px + dx * 10, pz + dz * 10)) ?? [])
         if (Math.hypot(lidarTrees[i][0] - px, lidarTrees[i][1] - pz) < 7) { palmAt.add(i); found = true; }
-      if (!found && !OSM_TREES.some(o => Math.hypot(o[0] - px, o[1] - pz) < 7)) { trees.plant(3, px, pz, 1, 1, r() * 6.28, 17, 5); addSeg(px, pz, px, pz, 0.6, heightAt(px, pz) + 10); } // the map's own palm wins
+      if (!found && !OSM_TREES.some(o => Math.hypot(o[0] - px, o[1] - pz) < 7)) { const [pk, ps] = palmFor(14.5 + 3 * hashOf(px * 7 + pz)); trees.plant(pk, px, pz, ps, ps, r() * 6.28, 17, 5); addSeg(px, pz, px, pz, 0.6, heightAt(px, pz) + 10); } // the map's own palm wins
     }
     lidarTrees.forEach(([x, z, h, crown], i) => {
-      const v = hashOf(i + 0.5) < 0.5, k = palmAt.has(i) || PINNED.get(lidarTrees[i]) === 2 ? 3 : PNG_CEDAR(x, z, h) ? 8 : h > 22 && crown / h < 0.3 ? 2 : crown > 5 ? (v ? 0 : 4) : (v ? 1 : 5), [ph, pc] = protos[k].size;
+      const v = hashOf(i + 0.5) < 0.5, k = palmAt.has(i) || PINNED.get(lidarTrees[i]) === 2 ? 3 : PNG_CEDAR(x, z, h) ? 8 : speciesOf(x, z, h, crown, i), [ph, pc] = protos[k].size;
       const sxz = Math.min(3, Math.max(0.4, k === 3 ? 1 : crown / pc)), sy = Math.min(3, Math.max(0.4, h / ph));
-      trees.plant(k, x, z, sxz, sy, hashOf(i) * 6.28, h, Math.max(crown, 1.5));
+      if (k === 3) { const [pk, ps] = palmFor(h * PALM_H); trees.plant(pk, x, z, ps, ps, hashOf(i) * 6.28, h, Math.max(crown, 1.5)); }
+      else trees.plant(k, x, z, sxz, sy, hashOf(i) * 6.28, h, Math.max(crown, 1.5));
       addSeg(x, z, x, z, Math.min(1.2, 0.3 + crown * 0.06), heightAt(x, z) + h * 0.45); // trunk only: swing through the crown
       // undergrowth: none on mown lawns, 0-2 at the canopy edge elsewhere (no continuous shrub layer under trees)
       if (k === 3 || crown < 2.5) return;
@@ -2752,7 +2972,9 @@ createApp({
     // mapped trees the scan missed (often palms, whose narrow crowns the crown finder skips): typical sizes per kind
     OSM_ONLY.forEach(([x, z, kind], i) => {
       const [k, h, crown] = kind === 2 ? [3, 13, 4] : kind === 1 ? [2, 14, 3.2] : [hashOf(i + 0.7) < 0.5 ? 1 : 5, 8, 3.6], [ph, pc] = protos[k].size;
-      trees.plant(k, x, z, k === 3 ? 1 : crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown); addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5, heightAt(x, z) + h * 0.45);
+      if (k === 3) { const [pk, ps] = palmFor(h); trees.plant(pk, x, z, ps, ps, hashOf(i + 0.2) * 6.28, h, crown); }
+      else trees.plant(k, x, z, crown / pc, h / ph, hashOf(i + 0.2) * 6.28, h, crown);
+      addSeg(x, z, x, z, k === 3 ? 0.6 : 0.5, heightAt(x, z) + h * 0.45);
     });
     for (const [x, z, s, a] of stadShrubs(hashOf)) trees.plant(hashOf(x) < 0.6 ? 6 : 7, x, z, s * 1.2, s, a); // the clipped shrubs on the stadium's berm
 
@@ -2829,22 +3051,21 @@ createApp({
 
     stage('plant');
     // grass everywhere the map says is open ground: green on irrigated lawns, gold on the hills
-    const maskU = { uMaskTex: { value: gp.mTex }, uMaskRect: { value: new V3(GX0, GZ0, GS) }, uMaskL: { value: gp.lmTex }, uRectL: { value: gp.rectL } };
-    const maskField = {
+    const maskU = { uMaskTex: { value: gp.mTex }, uMaskRect: { value: new V3(GX0, GZ0, GS) }, uMaskM: { value: gp.mmTex }, uRectM: { value: gp.rectM } };
+    const maskField = { // presence: the campus mask, the 1 km window over it; the sample's lush is kept for lushField
       uniforms: maskU,
-      glsl: name => /* glsl */`uniform sampler2D uMaskTex, uMaskL; uniform vec3 uMaskRect, uRectL;
+      glsl: name => /* glsl */`uniform sampler2D uMaskTex, uMaskM; uniform vec3 uMaskRect, uRectM;
         ${LOCAL_W}
-        vec4 maskSample(vec2 p){ vec2 uv = (p - uMaskRect.xy) / uMaskRect.z;
-          vec4 m = any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec4(1.0, 0.0, 0.0, 1.0) : texture2D(uMaskTex, uv);
-          vec2 ul = (p - uRectL.xy) / uRectL.z; float wl = localW(ul);
-          return wl > 0.0 ? mix(m, texture2D(uMaskL, ul), wl) : m; }
-        ${TURF_EDGE}
+        float gLushRaw;
         float ${name}(vec2 p){ // no blades on steep cuts (drawn as retaining walls); terrainH is the height field's, emitted first
+          vec2 uv = (p - uMaskRect.xy) / uMaskRect.z, um = (p - uRectM.xy) / uRectM.z; float wm = localW(um);
+          vec4 m = any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec4(1.0, 0.0, 0.0, 1.0) : texture2D(uMaskTex, uv);
+          gLushRaw = m.g; if (wm > 0.0) m.r = mix(m.r, texture2D(uMaskM, um).r, wm);
           float h = terrainH(p), sl = length(vec2(terrainH(p + vec2(0.6, 0.0)) - h, terrainH(p + vec2(0.0, 0.6)) - h)) / 0.6;
-          return turfEdge(p, maskSample(p).r) * smoothstep(0.95, 0.6, sl); }\n`,
+          return m.r * smoothstep(0.95, 0.6, sl); }\n`,
     };
-    const lushField = { glsl: name => `float ${name}(vec2 p){ return maskSample(p).g; }\n` };
-    const turf = { height: heightField, mask: maskField, lush: lushField };
+    const lushField = { glsl: name => `float ${name}(vec2 p){ return gLushRaw; }\n` };
+    const turf = { height: heightField, mask: maskField, lush: lushField, turfFar };
     // Grass shape, light and density live in foliage-presets.js (tuned in grasslab.html): fanned, curling tufts on a
     // jittered grid, Voronoi clump cells, mown lawns vs meadow, roots coloured like the ground. The dense near ring
     // reaches 18 m; a sparse, wider ring carries the field to ~45 m.
@@ -2930,8 +3151,8 @@ createApp({
       if (!st.swept) collide(st.pos);
       camera.getWorldDirection(look); look.y = 0; look.normalize();
       nearAhead.copy(look).multiplyScalar(6); farAhead.copy(look).multiplyScalar(30); nearC.copy(st.pos).add(nearAhead);
-      blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC);
-      trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos); curbs.update(st.pos, !curbsReady); curbsReady = true;
+      blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC); turfFar.value.set(st.pos.x + farAhead.x, st.pos.z + farAhead.z, FOLIAGE.grass.far.radius);
+      trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos); lanes.userData.update(st.pos); curbs.update(st.pos, !curbsReady); curbsReady = true;
       for (const u of lmUpdates) u(dt, t, st);
     };
     // Everything that reads the chunks whole (tucking, coplanar, grass, collision) is done: split them for drawing (far-lod.js).
@@ -2953,7 +3174,7 @@ createApp({
       if (stanfordDebug.pos) trees.refresh(stanfordDebug.pos, true);
     };
     world.relight = () => { for (let i = 0; i < trees.atlas.rows; i++) setTimeout(() => trees.atlas.rebake(i), i * 20); }; // time of day: impostors re-baked a row at a time when the sun moves
-    const stanfordDebug = window.stanford = { solid: SOLID, segs, collide, layers: stanfordDebugLayers, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, curbs, proj, pos: null, courtC, churchM, DISH, ovalC,
+    const stanfordDebug = window.stanford = { solid: SOLID, segs, collide, layers: stanfordDebugLayers, paintTimes: stanfordPaintTimes, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, curbs, proj, pos: null, courtC, churchM, DISH, ovalC,
       go(lat, lon) { const [x, z] = proj(lat, lon); this.pos.set(x, heightAt(x, z), z); } };
     return world;
   },
