@@ -67,9 +67,11 @@ export const U = {
   // z height-fog falloff 1/m, w height-fog base y; uFogMisc: x max fog, y aerial desaturation
   uFogExp: { value: new THREE.Vector4(0, 0, 0.03, 0) }, uFogMisc: { value: new THREE.Vector2(1, 0) },
   // cloud shadows (SHADOW): the sky's cloud deck projected along uCloudSun onto the world; uCloudShadow = darkening
-  uCloudTex: { value: null }, uCloudShadow: { value: 0 }, uCloudCover: { value: 0.5 }, uCloudH: { value: 1500 },
-  uCloudSun: { value: new V3(0, 1, 0) }, uCloudDrift: { value: new THREE.Vector2() },
+  uCloudTex: { value: null }, uCloudShadow: { value: 0 }, uCloudCover: { value: 0.5 }, uCloudH: { value: 1800 },
+  uCloudSun: { value: new V3(0, 1, 0) }, uCloudDrift: { value: new THREE.Vector2(1, 0) }, // drift: (cos, sin) of the cloud field's turn
 };
+// the fog's view of the sky gradient (FOG airColor): the same colours as uSkyTop / uSkyMid under names no host shader declares
+U.uAirTop = { value: U.uSkyTop.value }; U.uAirMid = { value: U.uSkyMid.value };
 
 function applyPalette(p) {
   U.uSkyTop.value.set(p.skyTop); U.uSkyMid.value.set(p.skyMid);
@@ -173,7 +175,7 @@ vec3 toonShade(vec3 col, vec3 n, float d, float sh, float s){
 // Aerial perspective (look-research #2): exponential distance fog plus analytic height fog (iq), capped at
 // uFogMisc.x so far silhouettes survive, with slight desaturation. uFogExp.x == 0 keeps the legacy linear fog.
 export const FOG = /* glsl */`
-uniform vec3 uHorizon, uSunDir, uFogGlow, uGradeMul; uniform float uFogNear, uFogFar, uFogPow, uGradeAmt, uGradeDesat, uGradeLeaf, uLampAmt, uLampWarm;
+uniform vec3 uHorizon, uSunDir, uFogGlow, uGradeMul, uAirTop, uAirMid; uniform float uFogNear, uFogFar, uFogPow, uGradeAmt, uGradeDesat, uGradeLeaf, uLampAmt, uLampWarm;
 uniform sampler2D uLampTex; uniform vec4 uLampRect; uniform vec2 uLampY;
 uniform vec4 uFogExp; uniform vec2 uFogMisc;
 float fogF(vec3 wp){ vec3 rd = wp - cameraPosition; float d = length(rd);
@@ -182,7 +184,20 @@ float fogF(vec3 wp){ vec3 rd = wp - cameraPosition; float d = length(rd);
   float fh = uFogExp.y * exp(-b * (cameraPosition.y - uFogExp.w)) * (1.0 - exp(-d * ry * b)) / (ry * b);
   return min(1.0 - exp(-d * uFogExp.x - max(fh, 0.0)), uFogMisc.x); }
 vec3 aerial(vec3 c, float f){ return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), f * uFogMisc.y); }
-vec3 fogColor(vec3 v){ float g = max(dot(normalize(vec3(v.x, 0.0, v.z) + 1e-6), uSunDir), 0.0); g *= g; return uHorizon + uFogGlow * g * g * (0.4 + 0.6 * g); }
+// The clear sky in unit direction v at height y = max(v.y, 0): deep zenith -> mid -> a luminous horizon (the thick air,
+// (1-y)^5), the sun-side glow low down, a little darker opposite the sun. The sky dome draws exactly this.
+vec3 airColor(vec3 v, float y){
+  float hz = 1.0 - y; hz *= hz; hz *= hz * (1.0 - y);
+  vec3 c = mix(mix(uAirMid, uAirTop, pow(y, 0.62)), uHorizon, hz);
+  float g = max(dot(normalize(vec3(v.x, 0.0, v.z) + 1e-6), uSunDir), 0.0); g *= g;
+  c += uFogGlow * g * g * (0.4 + 0.6 * g) * (1.0 - smoothstep(0.0, 0.6, y));
+  float o = max(-dot(v, uSunDir), 0.0);
+  return c * (1.0 - 0.14 * o * o * (1.0 - hz)); }
+// Fog in-scatter colour: the sky looking along the ground in that direction, so haze and horizon agree all round
+// (and far terrain sits a shade bluer than the horizon line behind it).
+vec3 fogColor(vec3 v){ v = normalize(v); return airColor(v, max(v.y, 0.0) * 0.5 + 0.08); }
+// Blue-biased extinction: the same fog amount, spent sooner in blue than in red, so distance goes blue before it goes pale.
+vec3 fog3(float f){ return 1.0 - pow(vec3(1.0 - f), vec3(0.66, 1.0, 1.5)); }
 // Low light takes colour before it takes brightness: stone keeps some value while foliage, dry grass and tile, whose
 // colour is most of what they have, drop away (and come back under a lamp).
 vec3 todGrade(vec3 c){ if (uGradeAmt <= 0.0) return c;
@@ -198,8 +213,8 @@ vec3 lampLight(vec3 c, vec3 wp){ if (uLampAmt <= 0.0) return vec3(0.0);
   float Y = dot(c, vec3(0.2126, 0.7152, 0.0722)), hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
   float leaf = max(smoothstep(0.0, 0.3, (c.g - max(c.r, c.b)) / max(Y, 1e-3)), smoothstep(0.66, 0.88, sat));
   return c * mix(vec3(2.6, 1.56, 0.7), vec3(3.4, 1.7, 0.58), uLampWarm) * mix(1.0, 0.4, leaf) * l.r * uLampAmt * (1.0 - smoothstep(reach * 0.55, reach, up)); } // lawns and leaves take the light less than stone
-vec3 applyFog(vec3 c, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f), fogColor(wp - cameraPosition), f); }
-vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f) + e, fogColor(wp - cameraPosition), f); }`;
+vec3 applyFog(vec3 c, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f), fogColor(wp - cameraPosition), fog3(f)); }
+vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f) + e, fogColor(wp - cameraPosition), fog3(f)); }`;
 
 const VS = /* glsl */`
 uniform float uTime, uSway;
@@ -670,11 +685,14 @@ function resolve(colliders, pos, rad) {
 // image lifts into a gentle haze. The glow is built at 1/8 resolution (downsample, separable Gaussian), so
 // it costs a fraction of a millisecond instead of dozens of full-resolution taps per pixel.
 const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+// HDR targets are half-float where the GPU can render to them (createApp checks); otherwise 8-bit: highlights clip
+// before the bloom and the shoulder instead of rolling off, everything else looks the same.
+let RT_TYPE = THREE.HalfFloatType;
 class DiffusionPass extends Pass {
   constructor(amount = 0.3) {
     super();
     this.uniforms = { uAmount: { value: amount } };
-    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE });
     this.a = rt(); this.b = rt();
     const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
     // uK > 0 (the merged pipeline): the bloom isn't in tSrc yet, so its low-res glow is added here
@@ -716,7 +734,7 @@ class BloomLitePass extends Pass {
   constructor(strength = 0.12, threshold = 0.9) {
     super();
     this.strength = strength;
-    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE });
     this.a = rt(); this.b = rt(); this.c = rt(); this.d = rt();
     const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
     this.pre = mat(`uniform sampler2D tSrc; uniform vec2 uPx; uniform float uThr; varying vec2 vUv;
@@ -757,6 +775,41 @@ class BloomLitePass extends Pass {
   }
 }
 
+// God rays at low sun: the bright sky around the sun, smeared away from it at quarter resolution (one 20-tap pass
+// over 1/16 of the pixels), so light streams between palms and towers. Sky-only: the sky dome writes alpha 0, the
+// world alpha 1, so the scene target's alpha is the mask and nothing else is needed. Off when the sun is high,
+// down, or behind the camera.
+class GodRayPass {
+  constructor() {
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE, depthBuffer: false });
+    this.amount = 0; this.sun = new THREE.Vector3();
+    this.mat = new THREE.ShaderMaterial({ vertexShader: QUAD_VS, depthTest: false, depthWrite: false,
+      uniforms: { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uAspect: { value: 1 } },
+      fragmentShader: `uniform sampler2D tSrc; uniform vec2 uSun; uniform float uAspect; varying vec2 vUv;
+      void main(){ vec2 d = uSun - vUv; float far = length(d * vec2(uAspect, 1.0));
+        vec2 st = d * (min(far, 0.55) / max(far, 1e-4)) / 20.0;           // march toward the sun, at most ~half a screen
+        float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), w = 1.0; vec3 s = vec3(0.);
+        for (int i = 0; i < 20; i++) { vec4 t = texture2D(tSrc, vUv + st * (float(i) + j));
+          s += max(min(t.rgb, vec3(2.5)) - 0.55, 0.0) * (1.0 - t.a) * w; w *= 0.93; }
+        gl_FragColor = vec4(s / 20.0 * (1.0 - smoothstep(0.25, 1.1, far)), 1.0); }` });
+    this.quad = new FullScreenQuad(this.mat);
+  }
+  setSize(w, h) { this.rt.setSize(Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(h / 4))); }
+  // sunDir: unit vector to the sun. Returns the strength to add (0: skipped).
+  render(renderer, src, camera, sunDir) {
+    this.amount = 0; if (!sunDir) return 0;
+    const alt = Math.asin(THREE.MathUtils.clamp(sunDir.y, -1, 1)) * 180 / Math.PI, S = THREE.MathUtils.smoothstep;
+    let k = S(alt, -5, 1) * (1 - S(alt, 14, 32)); if (k < 0.01) return 0;
+    const p = this.sun.copy(camera.position).addScaledVector(sunDir, 1000).applyMatrix4(camera.matrixWorldInverse);
+    if (p.z > -1) return 0;                                               // behind the lens
+    p.applyMatrix4(camera.projectionMatrix);
+    k *= 1 - S(Math.max(Math.abs(p.x), Math.abs(p.y)), 1.0, 1.7); if (k < 0.01) return 0; // fades as the sun leaves the frame
+    const u = this.mat.uniforms; u.tSrc.value = src.texture; u.uSun.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5); u.uAspect.value = src.width / src.height;
+    renderer.setRenderTarget(this.rt); this.quad.render(renderer);
+    return (this.amount = k);
+  }
+}
+
 // The bloomLite scenes' post chain in two full-resolution passes instead of five: the scene renders into one
 // half-float target, bloom and diffusion build their low-res glows from it, and a single pass adds both glows,
 // grades (PostShader) and writes sRGB straight to the canvas. Same look as RenderPass > bloom > diffusion >
@@ -765,16 +818,18 @@ class BloomLitePass extends Pass {
 class LitePipeline {
   constructor(renderer, scene, camera, bloom, diffusion, post) {
     Object.assign(this, { renderer, scene, camera, bloom, diffusion, post, pr: renderer.getPixelRatio(), w: 1, h: 1 });
-    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE });
+    this.rays = new GodRayPass(); this.sunDir = null; // sunDir: () => the sun's direction (set by createApp when there is a time of day)
     const P = post.uniforms;
     this.mat = new THREE.ShaderMaterial({
       uniforms: { ...P, tDiffuse: { value: this.rt.texture }, t8: { value: bloom.a.texture }, t16: { value: bloom.c.texture }, uK: { value: 0 },
-        tGlow: { value: diffusion.a.texture }, uAmount: { value: 0 } },
+        tGlow: { value: diffusion.a.texture }, uAmount: { value: 0 }, tRays: { value: this.rays.rt.texture }, uRays: { value: new THREE.Vector3() } },
       vertexShader: QUAD_VS, depthTest: false, depthWrite: false,
       fragmentShader: PostShader.fragmentShader
-        .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, t8, t16, tGlow; uniform float uK, uAmount;')
+        .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, t8, t16, tGlow, tRays; uniform float uK, uAmount; uniform vec3 uRays;')
         .replace('vec3 c = texture2D(tDiffuse, vUv).rgb;', `vec3 c = texture2D(tDiffuse, vUv).rgb;
     if (uK > 0.) c += uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb);  // BloomLitePass mix
+    if (uRays.r > 0.) c += texture2D(tRays, vUv).rgb * uRays;                          // GodRayPass
     if (uAmount > 0.) { vec3 b = texture2D(tGlow, vUv).rgb;                            // DiffusionPass mix
       vec3 screen = 1.0 - (1.0 - clamp(c, 0., 1.)) * (1.0 - clamp(b, 0., 1.) * 0.85); c = mix(c, max(c, screen), uAmount); }`)
         .replace('gl_FragColor = vec4(c, 1.0);', 'gl_FragColor = linearToOutputTexel(vec4(c, 1.0));'), // OutputPass: sRGB out
@@ -784,7 +839,7 @@ class LitePipeline {
   setPixelRatio(pr) { this.pr = pr; this.setSize(this.w, this.h); }
   setSize(w, h) {
     this.w = w; this.h = h; const W = Math.floor(w * this.pr), H = Math.floor(h * this.pr);
-    this.rt.setSize(W, H); this.bloom.setSize(W, H); this.diffusion.setSize(W, H);
+    this.rt.setSize(W, H); this.bloom.setSize(W, H); this.diffusion.setSize(W, H); this.rays.setSize(W, H);
   }
   render() {
     const { renderer, rt, bloom, diffusion, mat } = this, u = mat.uniforms;
@@ -793,6 +848,8 @@ class LitePipeline {
     if (b) bloom.glow(renderer, rt);
     if (d) diffusion.glow(renderer, rt, b ? bloom : null);
     u.uK.value = b ? bloom.strength : 0; u.uAmount.value = d ? diffusion.uniforms.uAmount.value : 0;
+    const r = b && this.sunDir ? this.rays.render(renderer, rt, this.camera, this.sunDir()) : 0; // with the post passes (off on Low)
+    u.uRays.value.set(1.0, 0.86, 0.66).multiplyScalar(r * 0.9);
     renderer.setRenderTarget(null); this.quad.render(renderer);
   }
 }
@@ -955,6 +1012,7 @@ export function createApp(cfg) {
   });
 
   // ---- post
+  if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) RT_TYPE = THREE.UnsignedByteType; // no float targets: 8-bit post
   const bloom = cfg.bloomLite ? new BloomLitePass(cfg.bloom ?? 0.12, cfg.bloomThreshold ?? 0.9) // HDR-highlight bloom
     : new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), cfg.bloom ?? 0.55, 0.7, 0.92);
   const diffusion = new DiffusionPass(cfg.diffusion ?? 0);
@@ -963,7 +1021,7 @@ export function createApp(cfg) {
   post.uniforms.uVignette.value = cfg.vignette ?? 0.35;
   if (cfg.grade) { const g = post.uniforms; g.uShoulder.value = 1; g.uLift.value.fromArray(cfg.grade.lift ?? [0, 0, 0]); g.uGain.value.fromArray(cfg.grade.gain ?? [0, 0, 0]); g.uSat.value = cfg.grade.sat ?? 1; }
   let composer;
-  if (cfg.bloomLite) composer = new LitePipeline(renderer, scene, camera, bloom, diffusion, post); // two full-res passes
+  if (cfg.bloomLite) { composer = new LitePipeline(renderer, scene, camera, bloom, diffusion, post); if (day) composer.sunDir = () => day.sunDir; } // two full-res passes
   else {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(diffusion); composer.addPass(post); composer.addPass(new OutputPass());
