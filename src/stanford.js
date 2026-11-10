@@ -2615,6 +2615,8 @@ createApp({
   build({ scene, camera, renderer }) {
     const r = rng(1891);
     const world = { colliders: [], solids: [], noCast: [], height: drawnHeightAt };
+    let tStage = performance.now(); { const d = performance.getEntriesByName('data:decode').at(-1); performance.measure('load:prep', { start: d ? d.startTime + d.duration : 0, end: tStage }); } // boot stages: performance.getEntriesByType('measure')
+    const stage = n => { const t = performance.now(); performance.measure('load:' + n, { start: tStage, end: t }); tStage = t; };
 
     // ground
     // ground: 300 m tiles over the LiDAR campus grid, each with a 4 m and a 16 m mesh (skirted so LOD seams
@@ -2645,7 +2647,7 @@ createApp({
       return geo;
     };
     STADIUM_RINGS = AREAS.stadium[data.areas.stadium.indexOf(stadium)]?.rings ?? null;
-    const gp = groundPaint(), gm = groundMat(gp), mask = { tex: gp.mTex };
+    stage('misc'); const gp = groundPaint(), gm = groundMat(gp), mask = { tex: gp.mTex }; stage('groundPaint');
     stanfordDebugLayers.ground = [];
     const outer = outerTerrain({ THREE, scene, material: gm, geo: terrainMesh(GO, 10, true), hidden: (x, z) => within(GI, x, z, 30) }); // under the campus tiles: dropped, it never shows
     world.noCast.push(...outer.meshes); stanfordDebugLayers.ground.push(...outer.meshes);
@@ -2660,6 +2662,7 @@ createApp({
     world.noCast.push(...loTiles.meshes); stanfordDebugLayers.ground.push(...loTiles.meshes);
     const terrainLOD = pos => { for (const t of tiles) { const near = Math.hypot(t.cx - pos.x, t.cz - pos.z) < 480; t.hi.visible = near; loTiles.setFar(t, !near); } loTiles.flush(); };
 
+    stage('terrain');
     // buildings from the map, plus the landmarks it can't describe
     B.forEach((b, idx) => b.idx = idx);
     // Landmark modules (landmarks-*.js) model buildings by hand. Each exports `replaces` (OSM ids whose footprints
@@ -2679,12 +2682,13 @@ createApp({
       if (L && !R?.roof?.shape) S.roofShape = L.roof === 'flat' ? 'flat' : S.roofShape === 'flat' && L.roof === 'pitched' ? 'hip' : S.roofShape;
       addBuilding(b.rings, b.k === 4 ? (R?.height_m ?? b.h) : measured ?? R?.height_m ?? b.h, S, { id: b.id, idx: b.idx, ground: b.g, base: b.g - 1.5 });
     }
+    stage('buildings');
     const lmUpdates = [], lmFrom = scene.children.length; // everything added from here to the building chunks is walkable-checked
     for (const m of LANDMARKS) {
       try { const r = m.build(ctx); if (r?.solids) world.solids.push(...r.solids); if (r?.update) lmUpdates.push(r.update); }
       catch (e) { console.error('landmark module failed', m.name, e); }
     }
-    theDish(scene);
+    theDish(scene); stage('landmarks');
     const lmRoots = scene.children.slice(lmFrom);
     const mat = buildingMat();
     // landmark meshes: their roofs count for tucking chunk walls
@@ -2714,7 +2718,8 @@ createApp({
     const T = FOLIAGE.trees, proto = (k, v = 0, o = {}) => ({ ...makeTree(T[k], T[k].seeds[v % T[k].seeds.length], { fadeFar: o.bush ? 160 : LEAF_R }), ...o });
     const protos = [proto('oak'), proto('oakSmall'), proto('eucalyptus'), proto('palm', 0, { always: true }), proto('oak', 1), proto('oakSmall', 1),
       proto('shrub', 0, { bush: true }), proto('shrubOlive', 0, { bush: true }), proto('cedar')]; // 8: deodars at the sculpture garden
-    const trees = forest(scene, protos, world.noCast, renderer);
+    stage('tuck+chunks');
+    const trees = forest(scene, protos, world.noCast, renderer); stage('forest');
     const lidarTrees = TREES;
     const cellOf = (x, z) => `${Math.floor(x / 10)},${Math.floor(z / 10)}`, byCell = new Map();
     lidarTrees.forEach((t, i) => { const k = cellOf(t[0], t[1]); if (!byCell.has(k)) byCell.set(k, []); byCell.get(k).push(i); });
@@ -2822,6 +2827,7 @@ createApp({
       }
     }
 
+    stage('plant');
     // grass everywhere the map says is open ground: green on irrigated lawns, gold on the hills
     const maskU = { uMaskTex: { value: gp.mTex }, uMaskRect: { value: new V3(GX0, GZ0, GS) }, uMaskL: { value: gp.lmTex }, uRectL: { value: gp.rectL } };
     const maskField = {
@@ -2846,8 +2852,9 @@ createApp({
     scene.add(blades, far); world.noCast.push(blades, far);
     stanfordDebugLayers.grass = [blades, far];
 
+    stage('grass');
     const propsUpdate = streetProps(scene);
-    const odFrom = scene.children.length; outdoorLandmarks(scene);
+    const odFrom = scene.children.length; outdoorLandmarks(scene); stage('props');
     { // flat surfaces: building chunks, then every landmark mesh (they win ties)
       const t0 = performance.now(), srcs = stanfordDebugLayers.buildings.map(m => ({ P: m.geometry.attributes.position.array, N: m.geometry.attributes.normal.array, double: true, geo: m.geometry }));
       const meshes = [], uses = new Map();
@@ -2881,10 +2888,10 @@ createApp({
       performance.measure('load:separateCoplanar', { start: t0, end: performance.now(), detail: { prep: t1 - t0 } });
       const t2 = performance.now(); gp.noGrass(srcs); performance.measure('load:noGrass', { start: t2, end: performance.now() });
     }
-    const walk = walkOverlay([...lmRoots, ...scene.children.slice(odFrom)]);
+    tStage = performance.now(); const walk = walkOverlay([...lmRoots, ...scene.children.slice(odFrom)]); stage('walkOverlay');
     // feet and wheels pass their current height (y): they stand on landmark surfaces within a step of it
     // every drawn building triangle: walls collide by height, roofs/ledges/stairs are walkable, rays find real geometry
-    SOLID = solidIndex([...world.solids.filter(m => m.material === mat), ...lmRoots]);
+    SOLID = solidIndex([...world.solids.filter(m => m.material === mat), ...lmRoots]); stage('solidIndex');
     // Lines and posts placed without a height (landmark outlines, columns, piers) stop as high as what's drawn on
     // them, a piece at a time: left at Infinity they were invisible walls all the way up into the sky. Nothing
     // drawn there (a hedge or rail drawn elsewhere): waist height.
@@ -2897,6 +2904,7 @@ createApp({
         if (k) addSeg(x0, z0, x1, z1, r, top); else { s[2] = x1; s[3] = z1; s[5] = top; }
       }
     }
+    stage('segTops');
     world.height = (x, z, y) => { const g = drawnHeightAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y), SOLID.surfaceAt(x, z, y)); };
     world.ceiling = (x, z, y0, y1) => SOLID.ceilingAt(x, z, y0, y1);
     world.raycast = (o, d, far) => SOLID.raycast(o, d, far);
