@@ -347,19 +347,18 @@ export default {
   },
   "grass": {
     "lush": [
-      "#2a7a44",
-      "#a2e04e",
-      "#d6f07e"
+      "#62a342",
+      "#98cc56",
+      "#c8e480"
     ],
     "dry": [
-      "#94783a",
-      "#e6c464",
-      "#fff2b4"
+      "#ad9c66",
+      "#cbbf88",
+      "#e6dcb0"
     ],
     "shared": {
-      "rootMatch": false,
       "gust": 0.8,
-      "sheen": 0.35,
+      "sheen": 0.4,
       "lawn": 0.8,
       "topDown": 1,
       "clump": 0.12,
@@ -368,15 +367,11 @@ export default {
       "spread": 0.06,
       "splay": 0.05,
       "curve": 0.15,
-      "ao": 0.12,
-      "rootLift": 0.85,
-      "tip": 0.4,
-      "hueVar": 1,
-      "bladeVar": 0.8,
-      "facing": 0.4,
-      "backlight": 0.25,
-      "glow": 0.5,
-      "tipNoise": 0.2
+      "ao": 0,
+      "bladeVar": 0.14,
+      "facing": 0.1,
+      "backlight": 0.2,
+      "glow": 0.3
     },
     "near": {
       "segs": 3,
@@ -387,7 +382,6 @@ export default {
       "bladeW": 0.38,
       "lean": 0.03,
       "push": 1.4,
-      "edge": 0,
       "flowers": 0.35,
       "cards": 2
     },
@@ -400,7 +394,6 @@ export default {
       "bladeH": 0.6,
       "bladeW": 0.65,
       "lean": 0.15,
-      "edge": 0,
       "cards": 2
     }
   }
