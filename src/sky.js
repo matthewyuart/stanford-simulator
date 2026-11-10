@@ -86,7 +86,7 @@ const K = (h, o) => ({ h, ...o });
 const NIGHT = { // Stanford at night: deep blue sky, dark grounds, the warm stone and lamps carrying the picture
   skyTop: '#060c2a', skyMid: '#0d1b4e', horizon: '#1f2d62', band: '#3b3a72', bandAmt: 0.45, glow: '#000000',
   sun: '#c4d4ff', shade: '#3a4a92', shadeAmt: 0.55, fill: [0.36, 0.44, 0.66], bounce: [0.05, 0.06, 0.09],
-  cloudLit: '#42558f', cloudShade: '#0e1740', rim: '#6c80b8', cover: 0.3,
+  cloudLit: '#5a70b0', cloudShade: '#141e50', rim: '#8ea2d8', cover: 0.34,
   fog: [0.0021, 0.0012, 1 / 30, 0.96, 0.4], shadow: 0.35, cshadow: 0, grade: 1, gradeMul: '#4c5570', desat: 0.45, leaf: 0.42, lamps: 1, halo: 0, bloom: 0.08, stars: 1,
 };
 const BLUE_DEEP = { // blue hour: the sky still holds light, the ground has already gone
@@ -160,7 +160,7 @@ const KEYS = [
 ];
 for (const k of KEYS) { k.leaf ??= 1; k.lamps ??= 0; k.gold ??= 0; k.warm ??= 0; }
 // The approved daytime look (set with the sky sliders), baked in; it fades out as the keys' own night grade takes over.
-const BAKED = { skyBright: 0.99, skySat: 1.01, skyHue: 2, horizon: 1.08, band: 1.19, glow: 1.02, halo: 1.07, sunWarm: 0.38, sunBright: 1.07, shade: 0.96, clouds: 0.1, cloudBright: 0.95, haze: 1.26, stars: 1.04 };
+const BAKED = { skyBright: 0.99, skySat: 1.01, skyHue: 2, horizon: 1.08, band: 1.19, glow: 1.02, halo: 1.07, sunWarm: 0.38, sunBright: 1.07, shade: 0.96, clouds: 0.1, cloudBright: 0.95, haze: 0.36, stars: 1.04 };
 const COLOR_KEYS = ['skyTop', 'skyMid', 'horizon', 'band', 'glow', 'sun', 'shade', 'cloudLit', 'cloudShade', 'rim', 'gradeMul'];
 const LIN = KEYS.map(k => {
   const o = { ...k };
@@ -231,9 +231,9 @@ function noiseTexture(N = 256) {
 // ---------------------------------------------------------------- sky dome
 // FOG (kit.js) supplies airColor() and fogColor(): the clear-sky gradient is one function, and the fog's in-scatter
 // colour is that function looking along the ground, so terrain melts into the sky whichever way you look.
-export function createSky(U, FOG) {
+export function createSky(U, FOG, tier) { // tier: () => 0 | 1 | 2, the quality preset (panorama size)
   const noise = { value: (U.uCloudTex.value = noiseTexture()) }; // shared with the cloud shadows (kit SHADOW)
-  const clouds = createCloudBaker(noise);
+  const clouds = createCloudBaker(noise, tier);
   const uniforms = {
     ...U, ...clouds.uniforms,
     uNoise: noise,
@@ -305,7 +305,7 @@ export function createSky(U, FOG) {
 
       // the clouds: one lookup into the baked panorama (sky-clouds.js), coloured here from the palette
       vec4 cl = h > -0.01 ? cloudPano(v) : vec4(0.0);
-      cl *= smoothstep(0.02, 0.62, cl.a) / max(cl.a, 1e-3);                 // firm the painted edge up (the panorama is softer than the screen)
+      cl *= smoothstep(0.14, 0.52, cl.a) / max(cl.a, 1e-3);                 // firm the painted edge up (the panorama is softer than the screen)
       float A = cl.a, clear = (1.0 - A) * (1.0 - A);
 
       // sun: an HDR disc the bloom spreads, hidden behind cloud
@@ -330,7 +330,10 @@ export function createSky(U, FOG) {
 
       // aerial perspective: at and below the horizon line the sky is the fog colour
       vec3 fc = fogColor(v);
-      c = mix(fc, c, smoothstep(-0.012, 0.03, h));
+      c = mix(fc, c, smoothstep(-0.004, 0.03, h));
+      // the ridge colour: a desaturated blue from the palette, shared by the hills and the far land under the horizon
+      vec3 rc0 = mix(uAirMid, uShadeColor, 0.45);
+      rc0 = mix(rc0, vec3(dot(rc0, vec3(0.2126, 0.7152, 0.0722))), 0.3);
 
       // Santa Cruz Mountains: the long ridge (Black Mountain, Windy Hill, Skyline, Kings Mountain) 8-15 km off
       // from SSE round to WNW, ~3-4 deg up, with a nearer line of foothills below it; faint East Bay hills toward
@@ -348,19 +351,26 @@ export function createSky(U, FOG) {
       float mprof = max(ridge, bay);
       if (mprof > 0.002 && h < mprof + 0.01) {
         float hill = 1.0 - smoothstep(mprof - mAAh, mprof + mAAh, h);
-        vec3 rc = mix(uAirMid, uShadeColor, 0.45);
-        rc = mix(rc, vec3(dot(rc, vec3(0.2126, 0.7152, 0.0722))), 0.3);
+        vec3 rc = rc0;
         float back = pow(side, 3.0) * (1.0 - smoothstep(0.05, 0.4, uSunDir.y)); // sun low behind the ridge: silhouette
         rc *= mix(1.0, 0.72, back);
         rc += uSunTint * 0.06 * (1.0 - side) * step(0.0, uSunDir.y);
         float woods = smoothstep(0.56, 0.62, textureLod(uNoise, vec2(az * 40.0, h * 22.0 + 0.3), 1.0).g) * smoothstep(0.3, 0.7, h / mprof);
         rc *= 1.0 - 0.12 * woods * (1.0 - far);
-        float k = pow(clamp(h / mprof, 0.0, 1.0), 0.65) * mix(0.72, 0.3, far);
+        float k = mix(0.42, 0.74, pow(clamp(h / mprof, 0.0, 1.0), 0.65)) * mix(1.0, 0.42, far); // paler toward the foot, never down to bare haze
         c = mix(c, mix(fc, rc, k), hill);
         // the foothills in front: lower, a step darker and bluer
         float foot = env * (0.011 + 0.02 * AZTEX(11.0, 0.31).a + 0.006 * n2);
         float fh = 1.0 - smoothstep(foot - mAAh, foot + mAAh, h);
-        c = mix(c, mix(fc, rc * vec3(0.8, 0.86, 0.95), pow(clamp(h / max(foot, 1e-3), 0.0, 1.0), 0.6) * 0.9), fh * (1.0 - far));
+        c = mix(c, mix(fc, rc * vec3(0.8, 0.86, 0.95), mix(0.55, 0.9, pow(clamp(h / max(foot, 1e-3), 0.0, 1.0), 0.6))), fh * (1.0 - far));
+      }
+      // the far land under the horizon line (the valley floor beyond the map's edge): hazy blue with faint tree
+      // masses, so the view from height runs on to the foot of the hills instead of into a blank band
+      if (h < 0.006) {
+        float masses = AZTEX(23.0, 0.47).r * 0.6 + AZTEX(61.0, 0.71).g * 0.4;
+        float depth = smoothstep(0.0, -0.09, h);                                  // nearer (lower) land shows more of itself
+        vec3 land = mix(fc, rc0 * vec3(0.9, 0.9, 0.95), 0.34 + 0.1 * depth + 0.16 * smoothstep(0.42, 0.62, masses) * (0.4 + 0.6 * depth));
+        c = mix(c, land, 1.0 - smoothstep(-mAAh, mAAh, h));
       }
       }
       gl_FragColor = vec4(c, 0.0); // alpha 0 marks sky for the god rays (kit.js GodRayPass); the world writes 1

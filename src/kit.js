@@ -100,7 +100,7 @@ uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex; uniform m
 ${WEATHER}
 float cloudShadow(vec3 wp){
   if (uCloudShadow <= 0.0) return 1.0;
-  return 1.0 - uCloudShadow * cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 0.0).x;
+  return 1.0 - uCloudShadow * smoothstep(0.3, 0.8, cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 0.0).x); // the part of the cover thick enough to be a visible cloud
 }
 float shadowAt(vec3 wp){
   float cs = cloudShadow(wp);
@@ -182,7 +182,7 @@ float fogF(vec3 wp){ vec3 rd = wp - cameraPosition; float d = length(rd);
   if (uFogExp.x <= 0.0) return pow(clamp((d - uFogNear) / (uFogFar - uFogNear), 0., 1.), uFogPow);
   float ry = rd.y / max(d, 1e-3), b = uFogExp.z; ry = abs(ry) < 1e-3 ? 1e-3 : ry;
   float fh = uFogExp.y * exp(-b * (cameraPosition.y - uFogExp.w)) * (1.0 - exp(-d * ry * b)) / (ry * b);
-  return min(1.0 - exp(-d * uFogExp.x - max(fh, 0.0)), uFogMisc.x); }
+  return min(1.0 - exp(-d * uFogExp.x - d * d * 1.45e-7 - max(fh, 0.0)), uFogMisc.x); } // + d^2: thin up close, building in layers past ~1 km
 vec3 aerial(vec3 c, float f){ return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), f * uFogMisc.y); }
 // The clear sky in unit direction v at height y = max(v.y, 0): deep zenith -> mid -> a luminous horizon (the thick air,
 // (1-y)^5), the sun-side glow low down, a little darker opposite the sun. The sky dome draws exactly this.
@@ -195,9 +195,9 @@ vec3 airColor(vec3 v, float y){
   return c * (1.0 - 0.14 * o * o * (1.0 - hz)); }
 // Fog in-scatter colour: the sky looking along the ground in that direction, so haze and horizon agree all round
 // (and far terrain sits a shade bluer than the horizon line behind it).
-vec3 fogColor(vec3 v){ v = normalize(v); return airColor(v, max(v.y, 0.0) * 0.5 + 0.08); }
+vec3 fogColor(vec3 v){ v = normalize(v); return airColor(v, max(v.y, 0.0) * 0.5 + 0.13); }
 // Blue-biased extinction: the same fog amount, spent sooner in blue than in red, so distance goes blue before it goes pale.
-vec3 fog3(float f){ return 1.0 - pow(vec3(1.0 - f), vec3(0.66, 1.0, 1.5)); }
+vec3 fog3(float f){ return 1.0 - pow(vec3(1.0 - f), vec3(0.88, 1.0, 1.4)); }
 // Low light takes colour before it takes brightness: stone keeps some value while foliage, dry grass and tile, whose
 // colour is most of what they have, drop away (and come back under a lamp).
 vec3 todGrade(vec3 c){ if (uGradeAmt <= 0.0) return c;
@@ -906,7 +906,7 @@ export function createApp(cfg) {
   if (cfg.sun) U.uLightDir.value.fromArray(cfg.sun.dir).normalize();
   if (cfg.wind) U.uWind.value.set(...cfg.wind);
   applyPalette({ ...PALETTES.dusk, ...cfg.palette });
-  const skyLayer = cfg.tod ? createSky(U, FOG) : null; // painted sky + time of day (sky.js); other scenes keep the gradient
+  const skyLayer = cfg.tod ? createSky(U, FOG, () => Math.max(0, TIERS.findIndex(t => QUALITY[t] === Q))) : null; // painted sky + time of day (sky.js); other scenes keep the gradient
   const sky = skyLayer?.mesh ?? skyDome(); scene.add(sky);
   // A scene module can supply its own world; it may add height(x,z), noCast[], update(dt, t, state).
   const world = { colliders: [], platforms: [], billboards: [], pools: [], shadows: [], solids: [], noCast: [],
