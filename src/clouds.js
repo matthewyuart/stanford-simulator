@@ -7,13 +7,13 @@
 export const CLOUD_COVER = /* glsl */`
 // p: cloud-frame metres. x: raw cover field (~0.3 .. 0.8), y: an independent ~3 km noise (how high each cell towers)
 vec2 cloudField(vec2 p, float lod){
-  vec2 q = p / 26000.0;
+  vec2 q = p / 15000.0;
   vec4 a = textureLod(uCloudTex, q, lod);
   vec4 b = textureLod(uCloudTex, vec2(q.x * 0.31 - q.y * 0.19, q.x * 0.19 + q.y * 0.31) + 0.37, lod); // a second, turned scale hides the tile
-  return vec2(a.a * 0.58 + b.a * 0.46 + (a.r - 0.45) * 0.3, a.g);
+  return vec2(a.a * 0.5 + b.a * 0.42 + (a.r - 0.4) * 0.46, a.g);
 }
 // cover 0..1 from the field; bias > 0 lets more through (the bank toward the horizon)
-float cloudCov(float m, float cover, float bias){ float t = mix(0.62, 0.36, cover) - bias; return smoothstep(t, t + 0.15, m); }`;
+float cloudCov(float m, float cover, float bias){ float t = mix(0.60, 0.34, cover) - bias; return smoothstep(t, t + 0.15, m); }`;
 
 export const WEATHER = /* glsl */`${CLOUD_COVER}
 vec2 cloudWeather(vec2 p, float lod){

@@ -63,7 +63,7 @@ float density(vec3 p, float alt, bool fine, out float hf){
 }
 float shellFar(vec3 ro, vec3 rd, float r){ float b = dot(ro, rd), h = b * b - (dot(ro, ro) - r * r); return h < 0.0 ? -1.0 : -b + sqrt(h); }
 void main(){
-  float az = (vUv.x - 0.5) * 6.2831853, el = vUv.y * vUv.y * 1.5707963;   // texel -> direction (CLOUD_PANO inverts it)
+  float az = (vUv.x - 0.5) * 6.2831853, el = pow(vUv.y, 1.3333333) * 1.5707963;   // texel -> direction (CLOUD_PANO inverts it)
   vec3 rd = vec3(cos(az) * cos(el), sin(el), sin(az) * cos(el));
   vec3 C = vec3(0.0, -RP, 0.0), ro = vec3(0.0, 40.0, 0.0);
   vec3 acc = vec3(0.0); float T = 1.0;
@@ -86,17 +86,6 @@ void main(){
       t += dt;
     }
   }
-  // cirrus: thin wind-combed ice far above, fully lit
-  float tc = shellFar(ro - C, rd, RP + 9500.0);
-  if (tc > 0.0 && T > 0.02) {
-    vec2 q = (ro + rd * tc).xz / 9000.0; q = mat2(0.82, 0.57, -0.57, 0.82) * q;
-    vec4 wv = texture2D(uCloudTex, q * 0.11);
-    q += (wv.ga - 0.5) * 2.2;
-    float streak = texture2D(uCloudTex, vec2(q.x * 0.1, q.y * 0.62)).g, sheet = texture2D(uCloudTex, q * 0.035 + 0.4).a * (0.55 + 0.9 * texture2D(uCloudTex, q * 0.17 + 0.7).r);
-    float c = smoothstep(0.42, 0.72, streak) * smoothstep(0.42, 0.66, sheet) * 0.5 * (0.5 + uCloudCover) * exp(-tc * 1.3e-5);
-    acc += T * c * exp(-tc * 1.0e-5) * vec3(0.92, 1.0, 1.0);
-    T *= 1.0 - c;
-  }
   float hz = smoothstep(0.0, 0.03, rd.y);                                 // meet the haze cleanly at the horizon line
   gl_FragColor = vec4(acc, 1.0 - T) * hz * uWeight;
 }`;
@@ -106,7 +95,7 @@ void main(){
 export const CLOUD_PANO = /* glsl */`
 uniform sampler2D uPanoA, uPanoB; uniform vec3 uPanoMix;
 vec4 cloudPano(vec3 d){
-  vec2 uv = vec2(atan(d.z, d.x) * 0.15915494 + 0.5 - uPanoMix.z, sqrt(asin(clamp(d.y, 0.0, 1.0)) * 0.63661977));
+  vec2 uv = vec2(atan(d.z, d.x) * 0.15915494 + 0.5 - uPanoMix.z, pow(asin(clamp(d.y, 0.0, 1.0)) * 0.63661977, 0.75)); // v = elevation^0.75: more rows low down, still ~10 texels a degree overhead
   vec2 dx = dFdx(uv), dy = dFdy(uv); dx.x -= floor(dx.x + 0.5); dy.x -= floor(dy.x + 0.5); // no seam at the azimuth wrap
   vec4 c = vec4(0.0);
   if (uPanoMix.x > 0.0) c += uPanoMix.x * textureGrad(uPanoA, uv, dx, dy);
@@ -115,7 +104,7 @@ vec4 cloudPano(vec3 d){
 }`;
 
 // noiseTex: the uniform holding sky.js's 2D noise. Returns { uniforms, update(renderer, key, cover, turn, dt), finish() }.
-export function createCloudBaker(noiseTex) {
+export function createCloudBaker(noiseTex, tier = () => 2) { // tier: 0 Low, 1 Medium, 2 High (kit.js QUALITY)
   const N3 = 96, STRIPS = 32;
   const panoRT = () => {
     const rt = new THREE.WebGLRenderTarget(4, 4, { depthBuffer: false, magFilter: THREE.LinearFilter, minFilter: THREE.LinearMipmapLinearFilter, generateMipmaps: false });
@@ -152,8 +141,8 @@ export function createCloudBaker(noiseTex) {
   };
 
   const start = (renderer, cover, quick) => {
-    const low = renderer.getPixelRatio() < 1.25 || renderer.capabilities.maxTextureSize < 4096; // the Low preset and small GPUs: a quarter of the texels
-    const W = low ? 2048 : 4096, H = W / 4, back = front === 0 ? 1 : 0, rt = rts[back];
+    const q = renderer.capabilities.maxTextureSize < 4096 ? 0 : tier(), low = q < 1;        // the panorama follows the quality preset
+    const W = [2048, 3072, 4096][q], H = W * 5 / 16, back = front === 0 ? 1 : 0, rt = rts[back];
     if (rt.width !== W) rt.setSize(W, H);
     const steps = low ? 40 : 64; if (mat.defines.STEPS !== steps) { mat.defines.STEPS = steps; mat.needsUpdate = true; }
     job = { rt, back, H, passes: low ? 1 : 2, cursor: 0, quick, key: key.clone(), cover };
