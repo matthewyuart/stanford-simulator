@@ -30,22 +30,32 @@ vec2 ovalMow(vec2 p, float lush){ vec2 d = p - vec2(71.3, -295.9); float u = abs
   return vec2(w, smoothstep(-0.14, 0.14, sin(v * 1.5708))); }
 // ---- turf: one description of the grass, shared by the blades (vertex shader) and the ground under and beyond them
 // (stanford.js groundMat), so a blade's root is exactly the ground's colour and the far field is the blades' average.
-// Irrigated lawn -> dry field: the coarse lush mask (0..1, metres wide) is broken up by noise at three scales, so the
-// green frays into olive and straw in drifts and tufts instead of along a line.
-float lushWarp(vec2 p, float l){
-  float n = vnoise(p * 0.085 + 3.0) * 0.42 + vnoise(p * 0.33 + 11.0) * 0.33 + vnoise(p * 1.1 + 5.0) * 0.25;
-  return smoothstep(0.26, 0.74, l + (n - 0.5) * 0.5); }
-// Turf cover (0 bare .. 1 grass) from the presence ramp m: a narrow ragged strip of soil along whatever the grass
-// meets (tidy on mown lawn, looser in the dry), and scattered bare dirt patches out in the dry fields.
+// Irrigated lawn -> dry field. The change is carried by tufts, not by a gradient: the coarse lush mask (0..1, metres
+// wide) only sets what share of 0.3-2 m clumps is green, and each clump is one or the other with a defined edge, so
+// green tufts stand out in the straw and straw tufts in the green. detail (1 near .. 0 far) fades the clump field out
+// where it would alias; the blades pass 1.
+vec2 turfRot(vec2 p){ return vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8); } // off the noise lattice's axes: no boxy outlines
+float lushWarp(vec2 p, float l, float detail){
+  float n = vnoise(p * 0.085 + 3.0) * 0.6 + vnoise(p * 0.33 + 11.0) * 0.4;
+  float lw = smoothstep(0.2, 0.8, l + (n - 0.5) * 0.4);
+  vec2 q = turfRot(p); float thr = 0.5 + (vnoise(q * 0.9 + 5.0) * 0.5 + vnoise(q.yx * 2.7 + 2.0) * 0.5 - 0.5) * 0.9 * detail, w = 0.05 + 0.25 * (1.0 - detail);
+  return smoothstep(-w, w, lw - thr); }
+// Bare dirt patches out in the dry fields: a thresholded noise, so they have a drawn, slightly irregular outline.
+float turfBareN(vec2 p){ vec2 q = turfRot(p); return vnoise(p * 0.05 + 20.0) * 0.5 + vnoise(q * 0.19 + 7.0) * 0.32 + vnoise(q.yx * 0.83 + 3.0) * 0.18; }
+float turfRim(vec2 p, float lush){ return smoothstep(0.6, 0.66, turfBareN(p)) * (1.0 - lush); } // 0..1 over the last ~20 cm before a patch
+// Turf cover (0 bare .. 1 grass) from the presence ramp m (0.5 at the edge of whatever the grass meets). Mown lawn runs
+// clean up to a walk or curb; dry grass thins out raggedly; the bare patches are cut out of the dry fields.
 float turfCover(vec2 p, float m, float lush){
   float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
-  float bare = smoothstep(0.64, 0.8, vnoise(p * 0.043 + 20.0) * 0.55 + vnoise(p * 0.17 + 7.0) * 0.45) * (1.0 - lush);
-  return smoothstep(0.54, 0.66, m - bare * 0.62 + (n - 0.5) * mix(0.44, 0.1, lush)); }
-// Colour drift: large soft patches of value and warm/cool hue (never per-blade noise); the Oval mown deeper, in stripes.
+  float thr = mix(0.5, 0.22, lush), bare = smoothstep(0.66, 0.68, turfBareN(p)) * (1.0 - lush);
+  return smoothstep(thr - 0.05, thr + 0.05, m + (n - 0.5) * mix(0.22, 0.0, lush)) * (1.0 - bare); }
+// Colour drift: large soft patches of value and warm/cool hue (never per-blade noise), broader still in the dry fields
+// (straw, greyer straw, a little green left in the hollows); the Oval mown deeper, in stripes.
 vec3 turfTint(vec2 p, float lush, out vec2 mow){
   mow = ovalMow(p, lush);
-  float a = vnoise(p * 0.026 + 3.0), b = vnoise(p * 0.1 + 31.0);
+  float a = vnoise(p * 0.026 + 3.0), b = vnoise(p * 0.1 + 31.0), c = vnoise(p * 0.016 + 50.0), dry = 1.0 - lush;
   vec3 t = mix(vec3(1.045, 1.0, 0.92), vec3(0.95, 1.0, 1.035), a) * (0.94 + 0.12 * (a * 0.6 + b * 0.4));
+  t *= mix(vec3(1.0), mix(vec3(1.05, 1.0, 0.93), vec3(0.9, 0.97, 0.92), smoothstep(0.3, 0.75, c * 0.65 + b * 0.35)), dry);
   return t * mix(vec3(1.0), vec3(0.84, 0.93, 0.93) * (0.95 + 0.1 * mow.y), mow.x); }
 // Wind: broad bands of lighter grass sweeping downwind.
 float gustAt(vec2 p, vec2 wd, float t){
@@ -164,9 +174,9 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
       float span = 2.0 * uRadius;
       vec2 wxz = aOffset + span * floor((uCenter.xz - aOffset) / span + 0.5);
       float d = length(wxz - uCenter.xz);
-      float m = grassMask(wxz), lu = lushWarp(wxz, grassLush(wxz)); // (mask first: the map's lush field reuses its sample)
+      float m = grassMask(wxz), lu = lushWarp(wxz, grassLush(wxz), 1.0); // (mask first: the map's lush field reuses its sample)
       // height: full in open turf, shrinking to nothing into an edge (the presence ramp) and at the rim of the tile
-      float h = uBladeH * (1.0 + uHeightVar * (aRand.y - 0.5)) * turfCover(wxz, m, lu) * smoothstep(0.58, 0.97, m) * (1.0 - smoothstep(uRadius * 0.62, uRadius * 0.98, d));
+      float h = uBladeH * (1.0 + uHeightVar * (aRand.y - 0.5)) * turfCover(wxz, m, lu) * smoothstep(0.54, 0.92, m) * (1.0 - 0.6 * turfRim(wxz, lu)) * (1.0 - smoothstep(uRadius * 0.62, uRadius * 0.98, d));
       if (uInner > 0.) h *= smoothstep(uInner * 0.85, uInner * 1.15, length(wxz - uHole.xz));
       vec2 mow; vec3 tint = turfTint(wxz, lu, mow); h *= 1.0 - 0.55 * mow.x;
       if (uClump > 0. && uTufted > 0.5 && h > 0.) { // Voronoi clump cells 1.5-4 m: some full, some bare, feathered edges
@@ -219,6 +229,9 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
       }
       float lay = steep * (0.3 + 0.6 * fract(aRand.w * 7.3)); // lie back (radians), tip away from the camera
       wp.xz += fromCam * h * y * sin(lay); wp.y -= h * y * (1.0 - cos(lay));
+      if (m > 0.52 && m < 0.93 && h > 0. && aRand.x > 0.45) { // beside an edge some blades lean out over it (down the presence ramp)
+        vec2 dm = vec2(grassMask(wxz + vec2(0.35, 0.0)), grassMask(wxz + vec2(0.0, 0.35))) - m; float dl = length(dm);
+        if (dl > 0.02) { float k = smoothstep(0.93, 0.7, m) * 0.6; wp.xz -= dm / dl * h * y * k; wp.y -= h * y * k * 0.3; } }
       vSteep = steep;
       vFace = dot(vec2(-side.y, side.x), normalize(uLightDir.xz + 1e-4));
       if (uPush > 0.) { // walk-through: blades lean out of the character's way and flatten a little
