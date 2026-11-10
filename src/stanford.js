@@ -362,15 +362,19 @@ const heightField = {
 const GX0 = -1200, GZ0 = -1400, GS = 2600; // painted rectangle; beyond it the hills are open field
 // Surface palette from the streetscape research (data/styles/streetscape.json): only watered showpiece
 // lawns stay green; everything unirrigated is California gold; oaks stand in leaf litter, never lawn.
-const FIELD = '#c9a85c', LAWN = '#6e9b45', LITTER = '#8a7350', WOODS = '#97804f', MULCH = '#6b4a32';
-const SURF = ['#cdc6b8', '#55555a', '#c8a678', '#6a6966', '#c9c2b4']; // concrete walk, road, DG path, mall, steps
-// Road/path borders, after Fortnite's: a dusty shoulder strip under the road, then a soft ramp in the grass mask
-// (grey band) that a shared noise threshold breaks into ragged grass/dirt patches, the same for the painted turf
-// (groundMat) and the blades (maskField), so the grass thins out into the shoulder instead of stopping at a line.
-const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)', EDGE_LINE = 'rgba(92,96,58,0.2)'; // walks' edge: a faint damp-soil green (brown here read as a dark smudge along every path on the lawn)
-const TURF_EDGE = /* glsl */`float turfEdge(vec2 p, float m){ // m: mask presence (0..1, soft ramp beside roads)
-  float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
-  return smoothstep(0.32, 0.68, m + (n - 0.5) * 0.5); }`; // (0.5: a wavy turf line, not grass islands out in the dirt)
+const FIELD = '#b7ae96', LAWN = '#8f8c66', LITTER = '#8a7350', WOODS = '#97804f', MULCH = '#6b4a32';
+const SURF = ['#cdc6b8', '#62666f', '#c0ae8e', '#6a6966', '#c9c2b4']; // concrete walk, road, DG path, mall, steps
+// FIELD and LAWN are what lies under the grass (bare tan dirt, damp olive soil): the turf itself is drawn by groundMat
+// in the blades' own colours, so these only show where the turf thins out (path edges, bare patches in the dry fields).
+// Edges are not left to magnified paint. A mask texture carries, beside the paint: R = turf presence, a soft ramp
+// (painted at half resolution) that falls to 0.5 at the edge of anything that isn't grass, so blades shorten into an
+// edge and a noise threshold (nature.js turfCover, shared with the blades) leaves a narrow strip of soil; B = surface
+// class as a staircase (0 ground, 0.5 paved, 1 asphalt) that groundMat thresholds with screen-space antialiasing, so
+// walk, curb and carriageway edges stay vector-crisp at any magnification; G (campus texture only) = irrigated vs dry,
+// painted coarse so lawns grade into the dry fields over a few metres (nature.js lushWarp).
+const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)', EDGE_LINE = 'rgba(96,86,54,0.18)';
+const CLS_PAVED = '#000080', CLS_ASPHALT = '#0000ff', ASPHALT = '#62666f';
+const cullOf = R => R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + (R.h ?? R.s) + 40]; // R.h: a strip of a window
 const CURB = '#d6d0c3', QUAD_PAVE = '#8c8074', QUAD_BAND = '#b3a58f', SAND_CURB = '#c9ad84';
 // Inner Quad surfaces (photos, e.g. Commons "Stanford University Quad Memorial Church.JPG"): the court is laid in
 // grey-brown brick pavers; the arcade walks in big square tiles set on the diagonal, pale stone alternating with rose.
@@ -693,7 +697,8 @@ function paintDinkPlaza(c) { // dark asphalt with brick strips: fanning off the 
   for (const d of [-30, -15, 0, 15, 30]) { c.moveTo(-3.2, 370.5 + d * 0.33); c.lineTo(-34, 370.5 + d); } // five, fanning from the foot of the steps (Street View 2011; the Stanford Jazz Workshop photo has them reach the bottom step)
   c.stroke(); c.restore();
 }
-const PAVED = [DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r) }));
+const PAVED = [DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts).map(r => (r.osm = true, r)), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r), osm: !!r.osm }));
+const PAVED_OVER = PAVED.filter(a => !a.osm); // laid by hand, and painted over the mapped roads
 function paintBookstoreApron(c, fine) { // after the roads: interlocking pavers in a staggered bond, darker patches of wear, mulch beds and tree pits
   if (!inView(bbox(BOOK_APRON)) && !inView(bbox(BOOK_LINK))) return;
   c.fillStyle = '#c9c2b4'; trace(c, [BOOK_LINK]); c.fill();
@@ -847,7 +852,7 @@ function paintSternCourts(c) {
   c.restore();
 }
 // surface car parks (OSM amenity=parking): asphalt with a concrete curb, never lawn
-const LOTS = (data.lots ?? []).map(a => { const r = pts(a); return { r, box: bbox(r) }; }), LOT = '#5c5c60';
+const LOTS = (data.lots ?? []).map(a => { const r = pts(a); return { r, box: bbox(r) }; }), LOT = '#62666f';
 
 // ---------------------------------------------------------------- curbs
 // Central-campus streets and car parks are edged the way the real ones are: a 0.35 m concrete gutter pan inside the
@@ -1005,40 +1010,87 @@ function curbLayer(heightFn) {
   return { mesh, update };
 }
 
-// Lane markings on car roads (only in the sharp local window, where 12 cm lines resolve), laid out from each road's
-// OSM cross-section (tools/roadwidth.py): kerb to kerb are parking, bike lane, the backward lanes, the forward lanes,
-// bike lane, parking. Two-way roads get a double yellow centre line, lanes running the same way a dashed white
-// divider, bike lanes a solid white line. Lanes share whatever width is left once bike lanes and parking are taken.
+// Lane markings on car roads are real geometry (thin strips draped on the road), not paint: a 12 cm line cannot live
+// in a 12-25 cm texel. Laid out from each road's OSM cross-section (tools/roadwidth.py): kerb to kerb are parking, bike
+// lane, the backward lanes, the forward lanes, bike lane, parking. Two-way roads get a double yellow centre line, lanes
+// running the same way a dashed white divider, bike lanes a solid white line. Lanes share whatever width is left once
+// bike lanes and parking are taken. The shader keeps a line at least a pixel wide (and fades it by as much), so it
+// neither aliases nor shimmers at distance, and antialiases its own edges.
 const offsetLine = (p, d) => p.map((q, i) => {
   const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1;
   return [q[0] - dz / l * d, q[1] + dx / l * d];
 });
-function roadMarkings(c) {
-  const line = (p, col, w, dash = null) => {
-    c.strokeStyle = col; c.lineWidth = w; c.setLineDash(dash ?? []);
-    c.beginPath(); c.moveTo(...p[0]); for (const q of p.slice(1)) c.lineTo(...q); c.stroke();
+function laneMarkings(heightFn) {
+  const CELL = 800, STEP = 5, cells = new Map();
+  const cell = (x, z) => { const k = Math.floor(x / CELL) * 100003 + Math.floor(z / CELL); let c = cells.get(k); if (!c) cells.set(k, c = { P: [], N: [], C: [], I: [] }); return c; };
+  const quad = (ax, az, bx, bz, hw, col) => { // one strip segment: both ends carry the across direction and half width
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz); if (l < 1e-3) return;
+    const c = cell((ax + bx) / 2, (az + bz) / 2), i0 = c.P.length / 3, nx = -dz / l, nz = dx / l;
+    for (const [x, z] of [[ax, az], [bx, bz]]) { const y = heightFn(x, z) + 0.03; for (const sgn of [-1, 1]) { c.P.push(x, y, z); c.N.push(nx, nz, hw, sgn); c.C.push(col); } }
+    c.I.push(i0, i0 + 1, i0 + 2, i0 + 1, i0 + 3, i0 + 2);
   };
-  for (const { w, cls, p, box, lanes: L } of ROADS) {
-    if (cls !== 1 || !L || !inView(box)) continue;
+  const line = (p, hw, col, dash = null) => { // walk the polyline in STEP pieces (so it follows the ground); dash = [on, off] m
+    let s = 0;
+    for (let k = 0; k + 1 < p.length; k++) {
+      const [ax, az] = p[k], [bx, bz] = p[k + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-3) continue;
+      for (let t = 0; t < L;) {
+        let e = Math.min(L, t + STEP), on = true;
+        if (dash) { const ph = (s + t) % (dash[0] + dash[1]); on = ph < dash[0]; e = Math.min(e, t + (on ? dash[0] - ph : dash[0] + dash[1] - ph) + 1e-4); }
+        if (on) quad(ax + (bx - ax) * t / L, az + (bz - az) * t / L, ax + (bx - ax) * e / L, az + (bz - az) * e / L, hw, col);
+        t = e;
+      }
+      s += L;
+    }
+  };
+  for (const { w, cls, p, lanes: L } of ROADS) {
+    if (cls !== 1 || !L) continue;
     const n = L.back + L.fwd, half = w / 2 - 0.3; // 0.3 m gutter each side
     if (!n) continue;
     let x = -half + (L.pl ? 2.2 : 0) + (L.bl ? 1.7 : 0);
     const lw = (half - (L.pr ? 2.2 : 0) - (L.br ? 1.7 : 0) - x) / n;
     if (lw < 2.4) continue; // squeezed by a mapped sidewalk: paint nothing rather than lanes that don't fit
-    if (L.bl) line(offsetLine(p, x), '#c4c1b7', 0.12); // worn paint: at 12.5 cm/px anything brighter or wider blurs into a pale streak down the lane
+    if (L.bl) line(offsetLine(p, x), 0.07, 0);
     for (let k = 1; k < n; k++) {
       x += lw;
-      if (k === L.back) line(offsetLine(p, x), '#d3ad45', 0.24); // the double yellow as one band: two 11 cm lines beat against the 12.5 cm texels into a beaded smear
-      else line(offsetLine(p, x), '#efece2', 0.12, [3, 9]);
+      if (k === L.back) { line(offsetLine(p, x - 0.13), 0.065, 1); line(offsetLine(p, x + 0.13), 0.065, 1); } // double yellow
+      else line(offsetLine(p, x), 0.075, 0, [3, 9]);
     }
-    if (L.br) line(offsetLine(p, x + lw), '#c4c1b7', 0.12);
+    if (L.br) line(offsetLine(p, x + lw), 0.07, 0);
   }
-  c.setLineDash([]);
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+    uniforms: { ...U },
+    vertexShader: /* glsl */`attribute vec4 aAcross; attribute float aKind; varying vec3 vWorld; varying float vSide, vAlpha, vKind;
+      void main(){ vec3 wp = position; float d = distance(wp, cameraPosition), hw = max(aAcross.z, d * 0.0007); // never thinner than about a pixel
+        wp.xz += aAcross.xy * aAcross.w * hw; wp.y += d * 0.0004; vWorld = wp; vSide = aAcross.w; vKind = aKind;
+        vAlpha = aAcross.z / hw * (1.0 - smoothstep(380.0, 520.0, d)); gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0); }`,
+    fragmentShader: /* glsl */`${FOG}${SHADOW}
+      uniform vec3 uLightDir, uShadeColor, uSunTint; uniform float uShade;
+      varying vec3 vWorld; varying float vSide, vAlpha, vKind;
+      ${LIGHT}
+      ${NOISE}
+      void main(){
+        float a = vAlpha * (1.0 - smoothstep(1.0 - 1.5 * fwidth(vSide), 1.0, abs(vSide)));
+        float wear = vnoise(vWorld.xz * 0.9) * 0.6 + vnoise(vWorld.xz * 3.7 + 4.0) * 0.4; // road paint scuffs thin in soft patches
+        a *= mix(0.72, 0.97, smoothstep(0.3, 0.6, wear));
+        vec3 col = vKind > 0.5 ? vec3(0.86, 0.64, 0.17) : vec3(0.9, 0.89, 0.84);
+        gl_FragColor = vec4(applyFog(light(col, vec3(0.0, 1.0, 0.0), 0.0), vWorld), a);
+      }`,
+  });
+  const group = new THREE.Group(); group.name = 'lane markings';
+  for (const c of cells.values()) {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(c.P, 3)); g.setAttribute('aAcross', new THREE.Float32BufferAttribute(c.N, 4)); g.setAttribute('aKind', new THREE.Float32BufferAttribute(c.C, 1));
+    g.setIndex(c.I); g.computeBoundingSphere(); g.boundingSphere.radius += 2;
+    const m = new THREE.Mesh(g, mat); m.renderOrder = 1; group.add(m);
+  }
+  group.userData.update = pos => { for (const m of group.children) { const b = m.geometry.boundingSphere; m.visible = Math.hypot(b.center.x - pos.x, b.center.z - pos.z) < b.radius + 540; } }; // lines fade out by 520 m
+  return group;
 }
 
 const GREEN_FORECOURT = [[272.2, 105.8], [276.4, 89.8], [262.2, 86.1], [259.2, 97.4], [253.8, 96], [251.5, 104.9], [254.5, 105.6], [251.5, 120.6], [246.5, 119.1], [244.8, 125.5], [250.5, 127], [247, 140.4], [251.9, 141.8], [250.7, 145.9], [256.6, 147.5], [257.6, 143.3], [262.6, 144.5], [272.8, 106]]; // OSM's paved area between the Green Library wings
 function paintGroundInto(c, R) {
-  CULL = R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + R.s + 40];
+  CULL = cullOf(R);
   c.fillStyle = FIELD; c.fillRect(R.x0, R.z0, R.s, R.s);
   fillAreas(c, AREAS.wood, WOODS);
   // planted, watered grounds: central campus is irrigated lawn out to ~35 m around its buildings (the dry
@@ -1075,7 +1127,6 @@ function paintGroundInto(c, R) {
   for (const k of [2, 0, 4, 3]) strokeRoads(c, cls => cls === k, () => SURF[k]);
   strokeRoads(c, (k, r) => r.curb, () => GUTTER); // gutter pans, then the asphalt between them
   strokeRoads(c, k => k === 1, () => SURF[1], r => r.curb ? -2 * GUTTER_W : 0);
-  if (R !== GLOBAL) roadMarkings(c);
   paintSternCourts(c);
   paintFloMoPaving(c, R !== GLOBAL);
   if (inView(bbox(HP_PLAZA))) { // Hewlett/Packard plaza: mauve-grey brick pavers (Commons "Stanford University EE Building", "March 2012 18"), joints on the fine tiles only
@@ -1148,9 +1199,9 @@ function stampNoGrass(p) {
   for (const { path, box } of NO_GRASS) if (inView(box)) { p.fill(path); p.stroke(path); }
   p.restore();
 }
-// Grass mask: R = blades allowed, G = lush (irrigated green) vs dry (golden). Painted as two greyscale layers.
-function paintMaskInto(p, l, R) {
-  CULL = R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + R.s + 40];
+// Turf presence (white = grass may grow), painted at half the mask's resolution: the upscale is the soft ramp.
+function paintPresenceInto(p, R) {
+  CULL = cullOf(R);
   p.fillStyle = '#fff'; p.fillRect(R.x0, R.z0, R.s, R.s);
   for (const k of ['water', 'pitch', 'stadium']) fillAreas(p, AREAS[k], '#000');
   for (const [x, z, r0] of litter()) { const r = r0 * 0.85; if (inView([x - r, z - r, x + r, z + r])) p.drawImage(litterSprite(), x - r, z - r, 2 * r, 2 * r); } // soft: the grass thins out toward the trunk, no hard-edged brown disc
@@ -1159,14 +1210,28 @@ function paintMaskInto(p, l, R) {
   trace(p, [court]); p.fill();
   discs(p, PLANTERS.map(q => [...q, 8.7]), '#fff');
   p.fillStyle = '#000'; for (const { r, box } of [...PAVED, ...LOTS]) if (inView(box)) { trace(p, [r]); p.fill(); }
-  p.globalCompositeOperation = 'darken'; // soft ramp: half-presence beside roads and paths (never lifts a black)
-  strokeRoads(p, (k, r) => k === 1 && !r.curb, () => '#7a7a7a', 3.4); strokeRoads(p, k => k === 2, () => '#8a8a8a', 2.2);
-  strokeRoads(p, k => k === 0 || k === 3 || k === 4, () => '#9a9a9a', 0.7); // mown edge: only a hairline of ragged turf
+  p.globalCompositeOperation = 'darken'; // verges: the turf thins out over a couple of metres beside uncurbed roads and dirt paths (never lifts a black)
+  for (const [extra, v] of [[3.6, '#d0d0d0'], [2.4, '#a4a4a4'], [1.2, '#787878']]) strokeRoads(p, (k, r) => k === 1 && !r.curb, () => v, extra);
+  for (const [extra, v] of [[2.4, '#c8c8c8'], [1.2, '#909090']]) strokeRoads(p, k => k === 2, () => v, extra);
   p.globalCompositeOperation = 'source-over';
-  strokeRoads(p, () => true, () => '#000', r => r.curb ? 0.75 : r.cls === 1 || r.cls === 2 ? 0.6 : 0.15); // curbed: lawn starts behind the curb
+  strokeRoads(p, () => true, () => '#000', r => r.curb ? 0.75 : r.cls === 1 || r.cls === 2 ? 0.3 : 0.1); // curbed: lawn starts behind the curb
   p.lineWidth = 0.75; for (const { r, box, curb } of LOTS) if (curb && inView(box)) { trace(p, [r]); p.stroke(); }
   stampNoGrass(p);
-  paintLushInto(l, R);
+  CULL = null;
+}
+// Surface class, in the blue channel: ground 0, paved 0.5, asphalt 1. Mirrors what paintGroundInto lays down.
+function paintClassInto(k, R) {
+  CULL = cullOf(R);
+  k.fillStyle = '#000'; k.fillRect(R.x0, R.z0, R.s, R.s);
+  k.fillStyle = CLS_PAVED; for (const { r, box } of PAVED) if (inView(box)) { trace(k, [r]); k.fill(); }
+  strokeRoads(k, c => c === 1, () => CLS_PAVED, r => r.curb ? 0.7 : 0.24); // the curb and its back; uncurbed: a worn margin
+  k.strokeStyle = CLS_PAVED; k.lineWidth = 0.7; for (const { r, box } of LOTS) if (inView(box)) { trace(k, [r]); k.stroke(); }
+  strokeRoads(k, c => c !== 1, () => CLS_PAVED);
+  if (inView(bbox(GREEN_FORECOURT))) { k.fillStyle = CLS_PAVED; trace(k, [GREEN_FORECOURT]); k.fill(); }
+  strokeRoads(k, c => c === 1, () => CLS_ASPHALT, r => r.curb ? -2 * GUTTER_W : -0.1);
+  k.fillStyle = CLS_ASPHALT; for (const { r, box } of LOTS) if (inView(box)) { trace(k, [r]); k.fill(); }
+  k.fillStyle = CLS_PAVED; for (const { r, box } of PAVED_OVER) if (inView(box)) { trace(k, [r]); k.fill(); } // paving painted over the roads
+  if (inView(bbox(court))) { k.strokeStyle = k.fillStyle = CLS_PAVED; k.lineWidth = 2 * ARCADE_W; trace(k, [court]); k.stroke(); k.fill(); discs(k, PLANTERS.map(q => [...q, 8.7]), '#000'); }
   CULL = null;
 }
 function paintLushInto(l, R) { // irrigated (white) vs dry (black)
@@ -1182,22 +1247,25 @@ function splitLitter() { // a tree whose litter would touch watered lawn stands 
   const d = c.getImageData(0, 0, N, N).data, lush = (x, z) => { const i = Math.floor((x - GX0) / GS * N), j = Math.floor((z - GZ0) / GS * N); return i >= 0 && j >= 0 && i < N && j < N && d[(j * N + i) * 4] > 128; };
   DRY_LITTER = LITTER_DISCS.filter(([x, z, r]) => !lush(x, z) && !lush(x + r, z) && !lush(x - r, z) && !lush(x, z + r) && !lush(x, z - r));
 }
-const packMask = (p, l, N, out) => { // presence -> R, lush -> G
-  const P = p.getImageData(0, 0, N, N).data, Lu = l.getImageData(0, 0, N, N).data;
-  for (let i = 0; i < N * N; i++) { out[i * 4] = P[i * 4]; out[i * 4 + 1] = Lu[i * 4]; out[i * 4 + 3] = 255; }
-};
+// presence (a half-resolution canvas) -> the class canvas' red channel; lush (coarser still) -> its green
+const tintCanvas = (c, col) => { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.fillStyle = col; c.fillRect(0, 0, c.canvas.width, c.canvas.height); c.restore(); };
+const addChannel = (k, src, R) => { k.save(); k.globalCompositeOperation = 'lighter'; k.imageSmoothingEnabled = true; k.imageSmoothingQuality = 'high'; k.drawImage(src.canvas, R.x0, R.z0, R.s, R.s); k.restore(); };
 
-// The whole campus is painted once at 0.63 m/px; a 256 m window around the player is repainted at
-// 12.5 cm/px (mask 25 cm/px) as you travel, so path edges and lawn borders stay crisp underfoot, and a 1 km
-// window at 25 cm/px carries them out to the middle distance, where 0.63 m mask texels are
-// 30-40 px tall on screen and lawn borders turn to saw-teeth.
-const GMASK_N = 4096, LOCAL_N = 2048, LOCAL_MN = 1024, MID_N = 4096, MID_MN = 4096; // texture sizes (px)
+// The whole campus is painted once at 0.63 m/px; a 256 m window around the player is repainted at 12.5 cm/px as you
+// travel for the fine paving patterns underfoot, and a 1 km window at 25 cm/px carries paint and mask out to the
+// middle distance. The 1 km window is repainted in strips over several frames (a whole 4096 px canvas in one frame is
+// a visible hitch) and swapped in at once.
+const GMASK_N = 4096, LOCAL_N = 2048, MID_N = 4096, MID_MN = 4096, MID_STRIPS = 4; // texture sizes (px)
 function groundPaint() {
   splitLitter();
   const [gc, g] = canvas(4096); paintGroundInto(g, GLOBAL);
   const gTex = new THREE.CanvasTexture(gc); gTex.colorSpace = THREE.SRGBColorSpace; gTex.flipY = false; gTex.anisotropy = 8;
-  const MN = GMASK_N, [, mp] = canvas(MN), [, ml] = canvas(MN); paintMaskInto(mp, ml, GLOBAL);
-  const mBuf = new Uint8Array(MN * MN * 4); packMask(mp, ml, MN, mBuf);
+  const MN = GMASK_N, [mkc, mk] = canvas(MN), [, mp] = canvas(MN / 2), LUN = 512, [, ml] = canvas(LUN); // 5 m/px: the lawn-to-dry gradient
+  paintLushInto(ml, GLOBAL);
+  const lBuf = ml.getImageData(0, 0, LUN, LUN).data; tintCanvas(ml, '#0f0');
+  const mTex = new THREE.CanvasTexture(mkc); mTex.flipY = false; mTex.magFilter = THREE.LinearFilter; mTex.minFilter = THREE.LinearMipmapLinearFilter; mTex.generateMipmaps = true; // mips: no far shimmer
+  const packGlobal = () => { paintClassInto(mk, GLOBAL); addChannel(mk, mp, GLOBAL); addChannel(mk, ml, GLOBAL); mTex.needsUpdate = true; };
+  paintPresenceInto(mp, GLOBAL); tintCanvas(mp, '#f00'); packGlobal();
   // hard surfaces (buildings, roads, paving, water) for placing shrubs: 1.3 m/px is plenty
   const HN = 2048, [, hc] = canvas(HN); hc.fillStyle = '#fff'; hc.fillRect(GX0, GZ0, GS, GS); hc.fillStyle = hc.strokeStyle = '#000'; hc.lineWidth = 1.5;
   fillAreas(hc, AREAS.water, '#000'); fillAreas(hc, AREAS.pitch, '#000');
@@ -1207,45 +1275,50 @@ function groundPaint() {
   const hBuf = hc.getImageData(0, 0, HN, HN).data;
   const px = (x, z, N) => { const i = Math.floor((x - GX0) / GS * N), j = Math.floor((z - GZ0) / GS * N); return i < 0 || j < 0 || i >= N || j >= N ? -1 : j * N + i; };
   const soft = (x, z) => { const k = px(x, z, HN); return k < 0 || hBuf[k * 4] > 128; };
-  const lushAt = (x, z) => { const k = px(x, z, MN); return k < 0 ? 0 : mBuf[k * 4 + 1] / 255; };
-  const mTex = new THREE.DataTexture(mBuf, MN, MN); mTex.magFilter = THREE.LinearFilter; mTex.minFilter = THREE.LinearMipmapLinearFilter; mTex.generateMipmaps = true; mTex.needsUpdate = true; // mips: no far shimmer
+  const lushAt = (x, z) => { const k = px(x, z, LUN); return k < 0 ? 0 : lBuf[k * 4] / 255; };
 
-  const LS = 256, LN = LOCAL_N, LM = LOCAL_MN, rectL = new V3(1e6, 1e6, LS);
-  const [lgc, lg] = canvas(LN), [, lp] = canvas(LM), [, ll] = canvas(LM);
+  const LS = 256, LN = LOCAL_N, rectL = new V3(1e6, 1e6, LS);
+  const [lgc, lg] = canvas(LN);
   const lgTex = new THREE.CanvasTexture(lgc); lgTex.colorSpace = THREE.SRGBColorSpace; lgTex.flipY = false; lgTex.anisotropy = 8;
-  // local mask: presence (R) and lush (G) are merged on the canvas itself (multiply each layer to its channel, add),
-  // so the texture uploads straight from the canvas with no getImageData readback; bit-identical to packMask.
-  const lmTex = new THREE.CanvasTexture(lp.canvas); lmTex.flipY = false; lmTex.generateMipmaps = false; lmTex.magFilter = lmTex.minFilter = THREE.LinearFilter;
-  const mergeMask = (p, l, N) => {
-    for (const [c, col] of [[p, '#f00'], [l, '#0f0']]) { c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = 'multiply'; c.fillStyle = col; c.fillRect(0, 0, N, N); c.restore(); }
-    p.save(); p.setTransform(1, 0, 0, 1, 0, 0); p.globalCompositeOperation = 'lighter'; p.drawImage(l.canvas, 0, 0); p.restore();
-  };
   const MS = 1024, rectM = new V3(1e6, 1e6, MS);
-  const [mgc, mg] = canvas(MID_N), [, mmp] = canvas(MID_MN), [, mml] = canvas(MID_MN);
+  const [mgc, mg] = canvas(MID_N), [mmc, mmk] = canvas(MID_MN), [, mmp] = canvas(MID_MN / 2);
   const mgTex = new THREE.CanvasTexture(mgc); mgTex.colorSpace = THREE.SRGBColorSpace; mgTex.flipY = false; mgTex.anisotropy = 8;
-  const mmTex = new THREE.CanvasTexture(mmp.canvas); mmTex.flipY = false; mmTex.anisotropy = 8; mmTex.minFilter = THREE.LinearMipmapLinearFilter;
+  const mmTex = new THREE.CanvasTexture(mmc); mmTex.flipY = false; mmTex.anisotropy = 8; mmTex.minFilter = THREE.LinearMipmapLinearFilter;
   let mx = 1e9, mz = 1e9, midJob = null;
-  const midStep = () => { // the 1 km window repaints over two frames (colour, then mask) and swaps in at once
-    const R = midJob;
-    if (!R.painted) { frameCanvas(mg, MID_N, R); paintGroundInto(mg, R); R.painted = true; return; }
-    frameCanvas(mmp, MID_MN, R); frameCanvas(mml, MID_MN, R); paintMaskInto(mmp, mml, R); mergeMask(mmp, mml, MID_MN);
-    mgTex.needsUpdate = mmTex.needsUpdate = true; rectM.set(R.x0, R.z0, MS); midJob = null;
+  const strip = (c, N, R, i, paint, n = MID_STRIPS) => { // paint one horizontal strip of a window: clipped, and culled to it
+    const S = { x0: R.x0, z0: R.z0 + R.s * i / n, s: R.s, h: R.s / n };
+    frameCanvas(c, N, R); c.save(); c.beginPath(); c.rect(S.x0, S.z0, S.s, S.h); c.clip(); paint(c, S); c.restore();
   };
-  let cx = 1e9, cz = 1e9;
-  const update = pos => {
-    if (midJob) midStep();
-    else if (Math.hypot(pos.x - mx, pos.z - mz) > 200) { mx = Math.round(pos.x / 64) * 64; mz = Math.round(pos.z / 64) * 64; midJob = { x0: mx - MS / 2, z0: mz - MS / 2, s: MS }; if (rectM.x > 1e5) while (midJob) midStep(); }
-    if (Math.hypot(pos.x - cx, pos.z - cz) < 56) return;
-    cx = Math.round(pos.x / 32) * 32; cz = Math.round(pos.z / 32) * 32;
-    const R = { x0: cx - LS / 2, z0: cz - LS / 2, s: LS };
-    frameCanvas(lg, LN, R); paintGroundInto(lg, R); lgTex.needsUpdate = true;
-    frameCanvas(lp, LM, R); frameCanvas(ll, LM, R); paintMaskInto(lp, ll, R); mergeMask(lp, ll, LM); lmTex.needsUpdate = true;
-    rectL.set(R.x0, R.z0, LS);
+  const T = stanfordPaintTimes;
+  const midStep = () => { // colour strips, then mask strips, then the upload, each in its own frame
+    const R = midJob, i = R.step++, t0 = performance.now();
+    if (i < MID_STRIPS) strip(mg, MID_N, R, i, paintGroundInto);
+    else if (i < 2 * MID_STRIPS) { strip(mmk, MID_MN, R, i - MID_STRIPS, paintClassInto); strip(mmp, MID_MN / 2, R, i - MID_STRIPS, paintPresenceInto); }
+    else if (i === 2 * MID_STRIPS) { tintCanvas(mmp, '#f00'); frameCanvas(mmk, MID_MN, R); addChannel(mmk, mmp, R); mgTex.needsUpdate = true; }
+    else { mmTex.needsUpdate = true; rectM.set(R.x0, R.z0, MS); midJob = null; }
+    T.mid = Math.max(T.mid, performance.now() - t0);
+  };
+  let cx = 1e9, cz = 1e9, localJob = null;
+  const localStep = () => { // the local window: two strips, two frames
+    const R = localJob, i = R.step++, t0 = performance.now();
+    strip(lg, LN, R, i, paintGroundInto, 2);
+    if (i === 1) { lgTex.needsUpdate = true; rectL.set(R.x0, R.z0, LS); localJob = null; }
+    T.local = Math.max(T.local, performance.now() - t0);
+  };
+  const update = pos => { // one paint step a frame at most; the first call paints everything
+    if (localJob) return localStep();
+    if (midJob) return midStep();
+    if (Math.hypot(pos.x - cx, pos.z - cz) >= 56) {
+      cx = Math.round(pos.x / 32) * 32; cz = Math.round(pos.z / 32) * 32; localJob = { x0: cx - LS / 2, z0: cz - LS / 2, s: LS, step: 0 };
+      if (rectL.x > 1e5) while (localJob) localStep(); else return;
+    }
+    if (Math.hypot(pos.x - mx, pos.z - mz) > 200) { mx = Math.round(pos.x / 64) * 64; mz = Math.round(pos.z / 64) * 64; midJob = { x0: mx - MS / 2, z0: mz - MS / 2, s: MS, step: 0 }; if (rectM.x > 1e5) while (midJob) midStep(); }
   };
   // the campus mask is painted before the landmarks exist; the windows repaint later, so only this one needs redoing
-  const noGrass = srcs => { collectNoGrass(srcs); stampNoGrass(mp); packMask(mp, ml, MN, mBuf); mTex.needsUpdate = true; };
-  return { gTex, mTex, lgTex, lmTex, rectL, mgTex, mmTex, rectM, update, soft, lushAt, noGrass };
+  const noGrass = srcs => { collectNoGrass(srcs); stampNoGrass(mp); packGlobal(); };
+  return { gTex, mTex, lgTex, rectL, mgTex, mmTex, rectM, update, soft, lushAt, noGrass };
 }
+const stanfordPaintTimes = { mid: 0, local: 0 }; // worst repaint step (ms), for profiling: stanford.paintTimes
 
 // ---------------------------------------------------------------- materials
 const PAINT_VS = /* glsl */`
@@ -1383,65 +1456,64 @@ vec4 texCatrom(sampler2D t, vec2 uv, float N){
          + (texture2D(t, vec2(a.x, b.y)) * w0.x + texture2D(t, vec2(b.x, b.y)) * w12.x + texture2D(t, vec2(d.x, b.y)) * w3.x) * w12.y
          + (texture2D(t, vec2(a.x, d.y)) * w0.x + texture2D(t, vec2(b.x, d.y)) * w12.x + texture2D(t, vec2(d.x, d.y)) * w3.x) * w3.y;
   return clamp(r, 0.0, 1.0); }`;
-function groundMat(gp) {
+function groundMat(gp, turfFar) {
+  const C = hex => ({ value: new THREE.Color(hex) }), G = FOLIAGE.grass;
   return new THREE.ShaderMaterial({
-    uniforms: { ...U, uGround: { value: gp.gTex }, uMaskTex: { value: gp.mTex }, uGroundL: { value: gp.lgTex }, uMaskL: { value: gp.lmTex }, uRectL: { value: gp.rectL },
+    uniforms: { ...U, uGround: { value: gp.gTex }, uMaskTex: { value: gp.mTex }, uGroundL: { value: gp.lgTex }, uRectL: { value: gp.rectL },
       uGroundM: { value: gp.mgTex }, uMaskM: { value: gp.mmTex }, uRectM: { value: gp.rectM },
-      uRect: { value: new THREE.Vector3(GX0, GZ0, GS) }, uField: { value: new THREE.Color(FIELD) },
-      uLushA: { value: new THREE.Color(LUSH[0]) }, uLushB: { value: new THREE.Color(LUSH[1]) }, uDryA: { value: new THREE.Color(DRY[0]) }, uDryB: { value: new THREE.Color(DRY[1]) } },
+      uRect: { value: new THREE.Vector3(GX0, GZ0, GS) }, uField: C(FIELD), uAsphalt: C(ASPHALT), uTurfFar: turfFar, uGustK: { value: new THREE.Vector2(G.shared.gust, G.shared.sheen) },
+      uLushA: C(LUSH[0]), uLushB: C(LUSH[1]), uLushS: C(LUSH[2]), uDryA: C(DRY[0]), uDryB: C(DRY[1]), uDryS: C(DRY[2]) },
     vertexShader: /* glsl */`varying vec3 vWorld, vN;
       void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; vN = normal; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */`${FOG}${SHADOW}
-    uniform vec3 uLightDir, uShadeColor, uSunTint, uField, uLushA, uLushB, uDryA, uDryB; uniform float uShade, uTime;
-    uniform sampler2D uGround, uMaskTex, uGroundL, uMaskL, uGroundM, uMaskM; uniform vec3 uRect, uRectL, uRectM; uniform vec2 uWind;
+    uniform vec3 uLightDir, uShadeColor, uSunTint, uField, uAsphalt, uLushA, uLushB, uLushS, uDryA, uDryB, uDryS; uniform float uShade, uTime;
+    uniform sampler2D uGround, uMaskTex, uGroundL, uGroundM, uMaskM; uniform vec3 uRect, uRectL, uRectM, uTurfFar; uniform vec2 uWind, uGustK;
     varying vec3 vWorld, vN;
     ${LIGHT}
     ${LOCAL_W}
     ${CUBIC}
     ${NOISE}
-    ${TURF_EDGE}
     void main(){
-      vec2 uv = (vWorld.xz - uRect.xy) / uRect.z;
+      vec2 p = vWorld.xz, uv = (p - uRect.xy) / uRect.z;
       bool inside = all(greaterThan(uv, vec2(0.0))) && all(lessThan(uv, vec2(1.0)));
-      float cd = distance(vWorld, cameraPosition); bool near = cd < 70.0;   // cubic only where texels get big on screen
-      vec2 um = (vWorld.xz - uRectM.xy) / uRectM.z; float wm = localW(um);
+      float cd = distance(vWorld, cameraPosition);
+      // paint: the campus texture, the 1 km window over it, the sharp local window over that (B-spline where texels
+      // get big on screen: no texel stairs). mask: campus (lush in G), the 1 km window's presence and class over it.
       vec3 col = inside ? texture2D(uGround, uv).rgb : uField;
-      vec4 m = inside ? (wm < 1.0 && cd < 900.0 ? texBspline(uMaskTex, uv, ${GMASK_N}.0) : texture2D(uMaskTex, uv)) : vec4(1.0, 0.0, 0.0, 1.0);
-      if (wm > 0.0) { col = mix(col, cd < 400.0 ? texBspline(uGroundM, um, ${MID_N}.0).rgb : texture2D(uGroundM, um).rgb, wm); m = mix(m, cd < 600.0 ? texBspline(uMaskM, um, ${MID_MN}.0) : texture2D(uMaskM, um), wm); }
-      vec2 ul = (vWorld.xz - uRectL.xy) / uRectL.z; float wl = localW(ul);
-      if (wl > 0.0) {
-        col = mix(col, near ? texBspline(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl); // B-spline: soft edges, no texel stairs
-        m = mix(m, near ? texBspline(uMaskL, ul, ${LOCAL_MN}.0) : texture2D(uMaskL, ul), wl);
+      vec4 mg = inside ? texture2D(uMaskTex, uv) : vec4(1.0, 0.0, 0.0, 1.0);
+      vec2 mk = mg.rb;
+      vec2 um = (p - uRectM.xy) / uRectM.z, ul = (p - uRectL.xy) / uRectL.z; float wm = localW(um), wl = localW(ul);
+      if (wm > 0.0) {
+        mk = mix(mk, (cd < 140.0 ? texBspline(uMaskM, um, ${MID_MN}.0) : texture2D(uMaskM, um)).rb, wm);
+        if (wl < 1.0) col = mix(col, cd < 200.0 ? texBspline(uGroundM, um, ${MID_N}.0).rgb : texture2D(uGroundM, um).rgb, wm);
       }
-      vec2 wd = normalize(uWind), p = vWorld.xz;
-      // Asphalt (roads, asphalt malls, car parks: the paint's only near-neutral mid-greys) gets a material: fine
-      // aggregate grain where it resolves, broad wear drift, and darker tar-sealed strips, instead of a flat fill.
-      float hi = max(col.r, max(col.g, col.b)), asph = smoothstep(0.03, 0.012, hi - min(col.r, min(col.g, col.b))) * smoothstep(0.05, 0.075, hi) * smoothstep(0.22, 0.17, hi);
-      if (asph > 0.0) {
-        float grain = ((vnoise(p * 13.0) - 0.5) * 0.12 + (vnoise(p * 31.0 + 1.7) - 0.5) * 0.1) * (1.0 - smoothstep(20.0, 55.0, cd));
-        float wear = vnoise(p * 0.16 + 11.0) * 0.6 + vnoise(p * 0.5 + 4.0) * 0.4;
-        float seal = smoothstep(0.6, 0.64, vnoise(p * vec2(0.08, 0.55) + 2.0)) + smoothstep(0.63, 0.67, vnoise(p * vec2(0.5, 0.07) + 8.0));
-        col *= 1.0 + asph * (grain + (wear - 0.5) * 0.16 - 0.07 * min(seal, 1.0));
-        col = mix(col, col * vec3(0.97, 0.99, 1.04), asph); // a touch cool against the warm ground
-      }
+      if (wl > 0.0) col = mix(col, cd < 70.0 ? texBspline(uGroundL, ul, ${LOCAL_N}.0).rgb : texture2D(uGroundL, ul).rgb, wl);
       // Decomposed granite (the Rodin garden, keyed on its paint colour): crisp fine aggregate with scattered darker pebbles.
       float dg = smoothstep(0.035, 0.015, distance(col, vec3(0.623, 0.597, 0.527)));
       if (dg > 0.0 && cd < 70.0) {
         float fade = 1.0 - smoothstep(25.0, 70.0, cd), peb = smoothstep(0.66, 0.74, vnoise(p * 19.0 + 5.0)) * smoothstep(0.42, 0.58, vnoise(p * 61.0));
         col *= 1.0 + dg * fade * ((vnoise(p * 37.0) - 0.5) * 0.26 + (vnoise(p * 83.0 + 2.3) - 0.5) * 0.2 - 0.24 * peb);
       }
-      // Grassy ground is painted in the blades' own colours, brighter where the clumps are thick and a little
-      // earthier in the clearings between them, so it matches the blades up close and replaces them far away.
-      float clumps = smoothstep(0.25, 0.6, grassPatch(p)), hue = vnoise(p * 0.05 + 3.0);
-      vec2 mow = ovalMow(p, m.g); clumps = mix(clumps, 0.1 * mow.y / 0.35, mow.x); hue = mix(hue, 0.32 + 0.36 * mow.y, mow.x); // the Oval: even turf, a deeper green, mown in stripes (blades: nature.js)
-      float gust = pow(sin(dot(p, wd) * 0.16 - uTime * 0.8 + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5, 3.0);
-      vec3 turf = mix(mix(uDryA, uLushA, m.g), mix(uDryB, uLushB, m.g), clamp(0.5 + clumps * 0.35 + gust * 0.12, 0.0, 1.0));
-      turf *= mix(vec3(1.06, 1.0, 0.86), vec3(0.9, 1.0, 1.05), hue);
-      float te = turfEdge(p, m.r);
-      // bare shoulder (the mask's grey ramp, outside the turf): gravelly grain and a darker dusty fringe at the turf line
-      float sh = (1.0 - te) * smoothstep(0.04, 0.3, m.r);
-      col *= 1.0 - sh * (0.16 * vnoise(p * 9.0 + 3.0) + 0.1 * vnoise(p * 23.0) + 0.1 * smoothstep(0.25, 0.0, abs(te - 0.25)));
-      col = mix(col, turf, te);
+      float p120 = vnoise(p / 120.0), p45 = vnoise(p / 45.0 + 7.0), p12 = vnoise(p / 12.0 + 3.0);
+      col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // paint: warm/cool tint drift
+      col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // and value blotches
+      // Surface class, thresholded with a pixel of antialiasing: these edges are vector-crisp however close you stand.
+      float aw = clamp(fwidth(mk.y) * 0.8, 0.003, 0.2);
+      float paved = smoothstep(0.25 - aw, 0.25 + aw, mk.y), asph = smoothstep(0.75 - aw, 0.75 + aw, mk.y);
+      // Turf, in the blades' own colours (nature.js): their root colour under them, their average beyond them.
+      vec2 wd = normalize(uWind), mow;
+      float lush = lushWarp(p, mg.g), te = turfCover(p, mk.x, lush) * (1.0 - paved);
+      if (te > 0.0) {
+        vec3 tint = turfTint(p, lush, mow), root = mix(uDryA, uLushA, lush) * tint;
+        vec3 can = turfCanopy(root, mix(uDryB, uLushB, lush) * tint, mix(uDryS, uLushS, lush), gustAt(p, wd, uTime * uGustK.x), uGustK.y, vWorld, cameraPosition);
+        col = mix(col, mix(root, can, turfFar(p, uTurfFar, cd)), te);
+      }
+      // Asphalt is a material, not paint: one calm grey with broad soft wear and a paler, worn margin along its edge.
+      if (asph > 0.0) {
+        float wear = vnoise(p * 0.055 + 11.0) * 0.55 + vnoise(p * 0.21 + 4.0) * 0.45;
+        vec3 ac = uAsphalt * (0.93 + 0.14 * wear) * (1.0 + 0.1 * smoothstep(1.0, 0.8, mk.y));
+        col = mix(col, ac, asph);
+      }
       // steep ground (a cut beside a sunken road, a terrace edge): a concrete retaining wall in courses, not a
       // grass slope with paths smeared down it
       float wall = smoothstep(0.86, 0.72, abs(normalize(cross(dFdx(vWorld), dFdy(vWorld))).y)); // the facet's own slope (vertex normals are smoothed)
@@ -1449,9 +1521,6 @@ function groundMat(gp) {
         float course = smoothstep(0.0, 0.04, abs(fract(vWorld.y / 0.6) - 0.5) - 0.44);
         col = mix(col, vec3(0.42, 0.39, 0.33) * (0.92 + 0.1 * vnoise(p * 2.5 + vWorld.y)) * (1.0 - 0.22 * course), wall);
       }
-      float p120 = vnoise(vWorld.xz / 120.0), p45 = vnoise(vWorld.xz / 45.0 + 7.0), p12 = vnoise(vWorld.xz / 12.0 + 3.0);
-      col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // warm/cool tint drift
-      col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // value blotches
       gl_FragColor = vec4(applyFog(light(col, normalize(vN), 0.0), vWorld), 1.0);
     }`,
   });
@@ -2646,11 +2715,13 @@ createApp({
       return geo;
     };
     STADIUM_RINGS = AREAS.stadium[data.areas.stadium.indexOf(stadium)]?.rings ?? null;
-    const gp = groundPaint(), gm = groundMat(gp), mask = { tex: gp.mTex };
+    const turfFar = { value: new V3(0, 0, 1e6) }; // nature.js turfFar: where the outer blade ring is
+    const gp = groundPaint(), gm = groundMat(gp, turfFar), mask = { tex: gp.mTex };
     stanfordDebugLayers.ground = [];
     const outer = outerTerrain({ THREE, scene, material: gm, geo: terrainMesh(GO, 10, true), hidden: (x, z) => within(GI, x, z, 30) }); // under the campus tiles: dropped, it never shows
     world.noCast.push(...outer.meshes); stanfordDebugLayers.ground.push(...outer.meshes);
     const curbs = curbLayer(drawnHeightAt); scene.add(curbs.mesh); world.noCast.push(curbs.mesh); stanfordDebugLayers.curbs = [curbs.mesh];
+    const lanes = laneMarkings(drawnHeightAt); scene.add(lanes); world.noCast.push(...lanes.children); stanfordDebugLayers.lanes = lanes.children;
     const tiles = [];
     for (let z0 = GI.z0; z0 < GI.z1 - 1; z0 += TILE) for (let x0 = GI.x0; x0 < GI.x1 - 1; x0 += TILE) {
       const hi = new THREE.Mesh(tileGeo(x0, z0, TERRAIN_STEP), gm);
@@ -2832,22 +2903,21 @@ createApp({
     }
 
     // grass everywhere the map says is open ground: green on irrigated lawns, gold on the hills
-    const maskU = { uMaskTex: { value: gp.mTex }, uMaskRect: { value: new V3(GX0, GZ0, GS) }, uMaskL: { value: gp.lmTex }, uRectL: { value: gp.rectL } };
-    const maskField = {
+    const maskU = { uMaskTex: { value: gp.mTex }, uMaskRect: { value: new V3(GX0, GZ0, GS) }, uMaskM: { value: gp.mmTex }, uRectM: { value: gp.rectM } };
+    const maskField = { // presence: the campus mask, the 1 km window over it; the sample's lush is kept for lushField
       uniforms: maskU,
-      glsl: name => /* glsl */`uniform sampler2D uMaskTex, uMaskL; uniform vec3 uMaskRect, uRectL;
+      glsl: name => /* glsl */`uniform sampler2D uMaskTex, uMaskM; uniform vec3 uMaskRect, uRectM;
         ${LOCAL_W}
-        vec4 maskSample(vec2 p){ vec2 uv = (p - uMaskRect.xy) / uMaskRect.z;
-          vec4 m = any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec4(1.0, 0.0, 0.0, 1.0) : texture2D(uMaskTex, uv);
-          vec2 ul = (p - uRectL.xy) / uRectL.z; float wl = localW(ul);
-          return wl > 0.0 ? mix(m, texture2D(uMaskL, ul), wl) : m; }
-        ${TURF_EDGE}
+        float gLushRaw;
         float ${name}(vec2 p){ // no blades on steep cuts (drawn as retaining walls); terrainH is the height field's, emitted first
+          vec2 uv = (p - uMaskRect.xy) / uMaskRect.z, um = (p - uRectM.xy) / uRectM.z; float wm = localW(um);
+          vec4 m = any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec4(1.0, 0.0, 0.0, 1.0) : texture2D(uMaskTex, uv);
+          gLushRaw = m.g; if (wm > 0.0) m.r = mix(m.r, texture2D(uMaskM, um).r, wm);
           float h = terrainH(p), sl = length(vec2(terrainH(p + vec2(0.6, 0.0)) - h, terrainH(p + vec2(0.0, 0.6)) - h)) / 0.6;
-          return turfEdge(p, maskSample(p).r) * smoothstep(0.95, 0.6, sl); }\n`,
+          return m.r * smoothstep(0.95, 0.6, sl); }\n`,
     };
-    const lushField = { glsl: name => `float ${name}(vec2 p){ return maskSample(p).g; }\n` };
-    const turf = { height: heightField, mask: maskField, lush: lushField };
+    const lushField = { glsl: name => `float ${name}(vec2 p){ return gLushRaw; }\n` };
+    const turf = { height: heightField, mask: maskField, lush: lushField, turfFar };
     // Grass shape, light and density live in foliage-presets.js (tuned in grasslab.html): fanned, curling tufts on a
     // jittered grid, Voronoi clump cells, mown lawns vs meadow, roots coloured like the ground. The dense near ring
     // reaches 18 m; a sparse, wider ring carries the field to ~45 m.
@@ -2931,8 +3001,8 @@ createApp({
       if (!st.swept) collide(st.pos);
       camera.getWorldDirection(look); look.y = 0; look.normalize();
       nearAhead.copy(look).multiplyScalar(6); farAhead.copy(look).multiplyScalar(30); nearC.copy(st.pos).add(nearAhead);
-      blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC);
-      trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos); curbs.update(st.pos, !curbsReady); curbsReady = true;
+      blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC); turfFar.value.set(st.pos.x + farAhead.x, st.pos.z + farAhead.z, FOLIAGE.grass.far.radius);
+      trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos); lanes.userData.update(st.pos); curbs.update(st.pos, !curbsReady); curbsReady = true;
       for (const u of lmUpdates) u(dt, t, st);
     };
     // Everything that reads the chunks whole (tucking, coplanar, grass, collision) is done: split them for drawing (far-lod.js).
@@ -2954,7 +3024,7 @@ createApp({
       if (stanfordDebug.pos) trees.refresh(stanfordDebug.pos, true);
     };
     world.relight = () => { for (let i = 0; i < trees.atlas.rows; i++) setTimeout(() => trees.atlas.rebake(i), i * 20); }; // time of day: impostors re-baked a row at a time when the sun moves
-    const stanfordDebug = window.stanford = { solid: SOLID, segs, collide, layers: stanfordDebugLayers, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, curbs, proj, pos: null, courtC, churchM, DISH, ovalC,
+    const stanfordDebug = window.stanford = { solid: SOLID, segs, collide, layers: stanfordDebugLayers, paintTimes: stanfordPaintTimes, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, curbs, proj, pos: null, courtC, churchM, DISH, ovalC,
       go(lat, lon) { const [x, z] = proj(lat, lon); this.pos.set(x, heightAt(x, z), z); } };
     return world;
   },
