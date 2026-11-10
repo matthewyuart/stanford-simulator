@@ -74,7 +74,7 @@ const BRANCH = [
   ['Trunk', [['height', 1, 30, 0.1], ['trunkH', 0, 12, 0.1, 'clear trunk'], ['trunkR', 0.02, 1.2, 0.01, 'trunk radius'], ['flare', 0, 1], ['lean', 0, 0.5], ['leader', 0, 1, 0.01, 'leader']]],
   ['Limbs', [['limbs', 0, 14, 1], ['limbAngle', 0, 95, 1, 'angle °'], ['limbLen', 0.05, 1, 0.01, 'length ×h'], ['crownTaper', 0, 1, 0.01, 'top taper'], ['rise', 0, 1.5], ['droop', 0, 1.5], ['gnarl', 0, 1.5]]],
   ['Branches', [['levels', 1, 3, 1, 'generations'], ['twigs', 0, 6, 1, 'per branch'], ['twigAngle', 0, 95, 1, 'angle °'], ['twigLen', 0.1, 1, 0.01, 'length ×'], ['childRad', 0.2, 1, 0.01, 'thickness ×'], ['tipRad', 0.05, 1, 0.01, 'tip thickness'], ['radial', 3, 10, 1, 'sides']]],
-  ['Leaves', [['clumpsPerM', 0, 3, 0.01, 'clumps / m'], ['clumpR', 0.2, 4, 0.05, 'clump radius'], ['flatten', 0, 1, 0.01, 'flatten'], ['stretch', 0, 2, 0.01, 'stretch'], ['leafSize', 0.1, 2.5, 0.01, 'card size'], ['density', 0, 3, 0.01, 'cards / m²'], ['cardAspect', 1, 4, 0.05, 'card width ×'], ['cardSpin', 0, 1, 0.01, 'card tilt'], ['fill', 0, 1, 0.01, 'inner fill'], ['softness', 0, 1, 0.01, 'one-volume'], ['shell', 0, 1, 0.01, 'on surface'], ['ramp', 0, 1, 0.01, 'soft gradient'], ['glow', 0, 1.5, 0.01, 'sun glow (bloom)'], ['sway', 0, 2]]],
+  ['Leaves', [['clumpsPerM', 0, 3, 0.01, 'clumps / m'], ['clumpR', 0.2, 4, 0.05, 'clump radius'], ['flatten', 0, 1, 0.01, 'flatten'], ['stretch', 0, 2, 0.01, 'stretch'], ['leafSize', 0.1, 2.5, 0.01, 'card size'], ['density', 0, 3, 0.01, 'cards / m²'], ['cardAspect', 1, 4, 0.05, 'card width ×'], ['cardSpin', 0, 1, 0.01, 'card tilt'], ['softness', 0, 1, 0.01, 'one-volume'], ['shell', 0, 1, 0.01, 'on surface'], ['puff', 0, 1.5, 0.01, 'card cushion'], ['sway', 0, 2]]],
 ];
 const PALM = [
   ['Trunk', [['height', 3, 20, 0.1, 'clear trunk'], ['heightShort', 3, 20, 0.1, 'map: short palm'], ['heightTall', 3, 20, 0.1, 'map: tall palm'], ['trunkR', 0.1, 1.2, 0.01, 'trunk radius'], ['flare', 0, 1], ['lean', 0, 0.2]]],
@@ -105,8 +105,8 @@ function panel() {
     ui.section(name);
     for (const [key, min, max, step = 0.01, label = key] of rows) ui.slider(P, key, { min, max, step, label, onChange: changed, base: base?.[key] });
   }
-  if (P.kind !== 'palm') ui.buttons([['round puffs', () => { P.leafTex = 'puff'; changed(); setTimeout(panel, 80); }, P.leafTex !== 'cluster' ? 'on' : ''],
-    ['leaf sprays', () => { P.leafTex = 'cluster'; changed(); setTimeout(panel, 80); }, P.leafTex === 'cluster' ? 'on' : '']]);
+  if (P.kind !== 'palm') ui.buttons([['oak', 'oak leaves'], ['fine', 'fine leaves'], ['euc', 'hanging sickles'], ['needle', 'needle sprays']].map(([k, label]) => // leaf-cluster card (trees.js crownTexture)
+    [label, () => { P.leafTex = k; changed(); setTimeout(panel, 80); }, (P.leafTex ?? 'oak') === k || (k === 'oak' && !['fine', 'euc', 'needle'].includes(P.leafTex)) ? 'on' : '']));
   ui.section('Colours');
   if (P.leaf) ui.colors(P.leaf, 'leaf shade/mid/lit', changed);
   if (P.frond) ui.colors(P.frond, 'frond shade/mid/lit', changed);

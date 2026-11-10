@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createApp, styleMat, rng, at, segGeo, U, FOG, SHADOW, CAMFADE, TOON, makeMirror } from './kit.js';
 import { grassLayer, birds, NOISE } from './nature.js';
-import { makeTree } from './trees.js';
+import { makeTree, FOLIAGE_GLSL } from './trees.js';
 import { bakeNightLights } from './sky.js';
 import { splitChunks, mergeLoTiles, outerTerrain, blobSectors } from './far-lod.js';
 import FOLIAGE from './foliage-presets.js'; // tree + grass tuning (treelab.html, grasslab.html)
@@ -1347,7 +1347,7 @@ function buildingMat() {
     fragmentShader: /* glsl */`${FOG}${SHADOW}
     uniform vec3 uLightDir, uShadeColor, uSunTint, uSkyMid; uniform float uShade, uNight;
     varying vec3 vWorld, vN, vCol, vTrim, vGlass; varying vec4 vWall, vWin, vWin2; varying vec2 vGround;
-    ${LIGHT}
+    ${LIGHT}${HEDGE_GLSL}
     float box(vec2 p, vec2 h){ vec2 q = step(abs(p), h); return q.x * q.y; }
     #ifdef DETAIL_FADE
     uniform vec2 uDetailFar; // far-lod.js: the small parts' meshes dither out with distance
@@ -1430,6 +1430,7 @@ function buildingMat() {
         float barrel = 0.5 + 0.5 * cos(tu * 6.2831853), course = smoothstep(0.82, 1.0, fract(tv));
         col *= mix(0.97, 0.84 + 0.2 * barrel - 0.1 * course, k);
       }
+      if (type < 0.5 && gmode < 0.5) col = hedgeLook(col, n, vWorld); // clipped hedges (vegetation section)
       gl_FragColor = vec4(applyFogE(light(col, n, open), em, vWorld), 1.0);
     }`,
   });
@@ -2150,7 +2151,6 @@ function theDish(scene) {
 }
 
 // ---------------------------------------------------------------- vegetation
-const OAK = FOLIAGE.trees.oak.leaf; // far canopy blobs
 
 // Trees draw in three tiers, re-picked every 25 m of travel, each handing over with a dithered crossfade:
 //   full Genshin canopies (instanced cards) within LOD.full,
@@ -2158,79 +2158,161 @@ const OAK = FOLIAGE.trees.oak.leaf; // far canopy blobs
 //   one cheap canopy blob each, sized from the LiDAR crown, out to LOD.far.
 // Shrub sets (`bush`) only draw up close, within LOD.bush.
 const stanfordDebugLayers = {}; // named scene layers, for profiling from the console
+// Clipped hedges are plain green boxes in the landmark chunks (buildingMat). There they get a leaf surface: two scales
+// of mottling, a normal broken up so the sun/shade edge runs soft and leafy round the corners, a lighter top.
+const HEDGE_GLSL = /* glsl */`
+float hedgeN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  float n = dot(i, vec3(1.0, 57.0, 113.0));
+  vec4 a = fract(sin(vec4(n, n + 1.0, n + 57.0, n + 58.0)) * 43758.5453), b = fract(sin(vec4(n + 113.0, n + 114.0, n + 170.0, n + 171.0)) * 43758.5453);
+  vec4 m = mix(a, b, f.z); vec2 r = mix(m.xy, m.zw, f.y); return mix(r.x, r.y, f.x); }
+vec3 hedgeLook(vec3 col, inout vec3 n, vec3 wp){
+  if (col.r > col.g * 0.8 || col.b > col.g * 0.4) return col; // leaf greens only: painted greens (sage, teal) carry more blue
+  float d = distance(wp, cameraPosition), k = 1.0 - smoothstep(60.0, 140.0, d);
+  float leaf = hedgeN(wp * vec3(17.0, 21.0, 17.0)), clump = hedgeN(wp * 1.6 + 7.1);
+  n = normalize(n + (vec3(hedgeN(wp * 6.0), hedgeN(wp * 6.0 + 19.0), hedgeN(wp * 6.0 + 41.0)) - 0.5) * 0.9 * k + vec3(0.0, 0.3, 0.0));
+  col *= mix(1.0, 0.78 + 0.44 * smoothstep(0.35, 0.65, leaf), k) * (0.92 + 0.16 * clump) * mix(0.84, 1.14, smoothstep(0.3, 0.9, n.y));
+  return col * vec3(1.02, 1.08, 0.94);
+}`;
 const SUN_EXTENT = 150; // half-width of the sun's shadow box (createApp's sun.extent)
 const LOD = { full: 220, imp: 650, far: 1500, bush: 130, props: 1 }, PALM_K = 1.4, BAND = 0.8, IMP_BAND = 0.88, LEAF_R = 340;
-const MAX_INST = 2500, MAX_IMP = 16000, MAX_FAR = 18000, MAX_BUSH = 6000;
+const MAX_INST = 2500, MAX_IMP = 40000, MAX_FAR = 18000, MAX_BUSH = 6000;
 
 // ---- impostor atlas: each prototype rendered from 8 azimuths (horizontal, orthographic) into one row
 const IMP_VIEWS = 8, IMP_CELL = 256;
-// Called again (with the previous target, reused in place) when the time of day moves the sun; lighting only:
-// the night grade, fog and sun shadows are switched off while baking (impostors get them at draw time).
-function bakeImpostors(renderer, protos, rt = null, only = null) { // only: re-bake just that row (spreads the cost)
+// Trees whose materials can write a G-buffer (trees.js crownMaterial / barkMaterial: uBake) are baked unlit: albedo
+// into the colour atlas, the soft crown normal (its length carries the ambient occlusion) and a leaf/bark flag into a
+// half-size second atlas. Their impostors are lit when drawn, with the same light model as the full trees, so they
+// turn with their tree, follow the time of day for free and never need re-baking. Anything else (the palm) is
+// baked lit, as before, and re-baked (rebake) when the time of day moves the sun: the night grade, fog and sun
+// shadows are switched off while baking (impostors get them at draw time).
+function bakeImpostors(renderer, protos, atlas = null, only = null) { // only: re-bake just that row (spreads the cost)
   const baked = protos.map((p, i) => ({ p, i })).filter(({ p }) => !p.bush);
-  if (!rt) {
-    rt = new THREE.WebGLRenderTarget(IMP_VIEWS * IMP_CELL, baked.length * IMP_CELL, { type: THREE.HalfFloatType });
-    rt.texture.generateMipmaps = true; rt.texture.minFilter = THREE.LinearMipmapLinearFilter; rt.texture.magFilter = THREE.LinearFilter;
+  if (!atlas) {
+    const rt = new THREE.WebGLRenderTarget(IMP_VIEWS * IMP_CELL, baked.length * IMP_CELL, { type: THREE.HalfFloatType });
+    const rtN = new THREE.WebGLRenderTarget(IMP_VIEWS * IMP_CELL / 2, baked.length * IMP_CELL / 2);
+    for (const t of [rt, rtN]) { t.texture.generateMipmaps = true; t.texture.minFilter = THREE.LinearMipmapLinearFilter; t.texture.magFilter = THREE.LinearFilter; }
+    atlas = { tex: rt.texture, texN: rtN.texture, rows: baked.length, info: new Map(), rt, rtN };
   }
+  const { rt, rtN, info } = atlas;
   const saved = ['uGradeAmt', 'uLampAmt', 'uFogNear', 'uFogFar', 'uShadowOn', 'uCloudShadow'].map(k => [k, U[k].value]), fogX = U.uFogExp.value.x;
   U.uGradeAmt.value = 0; U.uLampAmt.value = 0; U.uFogNear.value = 1e6; U.uFogFar.value = 2e6; U.uShadowOn.value = 0; U.uCloudShadow.value = 0; U.uFogExp.value.x = 0;
   const scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 400);
   const prevClear = renderer.getClearColor(new THREE.Color()), prevAlpha = renderer.getClearAlpha(), prevFocus = U.uFocus.value.clone();
-  renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); if (only === null) renderer.clear();
-  const info = new Map();
+  const flat = new THREE.Color().setRGB(0.5, 0.5, 0.5);
+  if (only === null) { renderer.setRenderTarget(rt); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.setRenderTarget(rtN); renderer.setClearColor(flat, 1); renderer.clear(); }
   baked.forEach(({ p, i }, row) => {
     if (only !== null && row !== only) return;
+    const drawn = p.group.children.filter(m => m.layers.mask & 1), gbuf = drawn.every(m => m.material.uniforms.uBake);
     const box = new THREE.Box3().setFromObject(p.group), leaf = (p.leaves?.material.uniforms.uLeaf.value ?? 0) * Math.sqrt(p.leaves?.material.uniforms.uAspect?.value ?? 1); // elliptical cards reach wider
     const R = Math.max(-box.min.x, box.max.x, -box.min.z, box.max.z) + leaf, y0 = Math.min(box.min.y, 0) - 0.3, H = box.max.y + leaf - y0;
     const pad = 1.06, D = R * 2 + 30;
     const tints = p.group.children.map(m => m.material.uniforms).map(u => [u, u.uTint?.value, u.uTintVar?.value, u.uLodFade?.value.clone()]);
     for (const [u] of tints) { if (u.uTint) u.uTint.value = 0; if (u.uTintVar) u.uTintVar.value = 0; if (u.uLodFade) u.uLodFade.value.set(0, 0, 0); }
     scene.add(p.group);
-    for (let v = 0; v < IMP_VIEWS; v++) {
-      const th = v / IMP_VIEWS * Math.PI * 2;
-      cam.left = -R * pad; cam.right = R * pad; cam.bottom = y0; cam.top = y0 + H * pad; cam.updateProjectionMatrix();
-      cam.position.set(Math.sin(th) * D, 0, Math.cos(th) * D); cam.lookAt(0, 0, 0);
-      U.uFocus.value.copy(cam.position).multiplyScalar(3); // "character" behind the lens: no camera-clearing fades
-      rt.viewport.set(v * IMP_CELL, row * IMP_CELL, IMP_CELL, IMP_CELL); rt.scissor.copy(rt.viewport); rt.scissorTest = true;
-      renderer.setRenderTarget(rt); if (only !== null) renderer.clear(); renderer.render(scene, cam);
+    for (const [target, mode, k] of gbuf ? [[rt, 1, 1], [rtN, 2, 0.5]] : [[rt, 0, 1]]) {
+      if (gbuf) for (const m of drawn) m.material.uniforms.uBake.value = mode;
+      renderer.setClearColor(...(mode === 2 ? [flat, 1] : [0x000000, 0]));
+      for (let v = 0; v < IMP_VIEWS; v++) {
+        const th = v / IMP_VIEWS * Math.PI * 2;
+        cam.left = -R * pad; cam.right = R * pad; cam.bottom = y0; cam.top = y0 + H * pad; cam.updateProjectionMatrix();
+        cam.position.set(Math.sin(th) * D, 0, Math.cos(th) * D); cam.lookAt(0, 0, 0);
+        U.uFocus.value.copy(cam.position).multiplyScalar(3); // "character" behind the lens: no camera-clearing fades
+        target.viewport.set(v * IMP_CELL * k, row * IMP_CELL * k, IMP_CELL * k, IMP_CELL * k); target.scissor.copy(target.viewport); target.scissorTest = true;
+        renderer.setRenderTarget(target); if (only !== null) renderer.clear(); renderer.render(scene, cam);
+      }
+      target.scissorTest = false; target.viewport.set(0, 0, target.width, target.height);
     }
+    if (gbuf) for (const m of drawn) m.material.uniforms.uBake.value = 0;
     scene.remove(p.group);
     for (const [u, t, tv, lf] of tints) { if (u.uTint) u.uTint.value = t; if (u.uTintVar) u.uTintVar.value = tv; if (lf) u.uLodFade.value.copy(lf); }
-    info.set(i, { row, R: R * pad, y0, H: H * pad });
+    info.set(i, { row, R: R * pad, y0, H: H * pad, gbuf });
   });
-  rt.scissorTest = false; rt.viewport.set(0, 0, rt.width, rt.height);
   renderer.setRenderTarget(null); renderer.setClearColor(prevClear, prevAlpha); U.uFocus.value.copy(prevFocus);
   for (const [k, v] of saved) U[k].value = v; U.uFogExp.value.x = fogX;
-  return { tex: rt.texture, rows: baked.length, info, rt };
+  return atlas;
 }
-// One camera-facing (around Y) quad per tree; blends the two baked views nearest the viewing azimuth, applies
-// the per-tree hue the full trees use, and dithers in/out over the full->impostor and impostor->blob bands.
-function impostorMat(atlas, row, { R, y0, H }) {
+// One camera-facing (around Y) quad per tree; blends the two baked views nearest the viewing azimuth (in the tree's
+// own frame, so the impostor shows the side of the tree you are looking at), lights it like the full tree, applies
+// the per-tree hue, and crossfades in/out over the full->impostor and impostor->blob bands.
+// Every species shares the one mesh (one draw call): the instance carries its atlas row in the unused corner of its
+// matrix (m[3]), and the row looks up its cell size, light tints and crossfade bands.
+function impostorMat(atlas, protos) {
+  const rows = [...atlas.info.entries()].sort((a, b) => a[1].row - b[1].row), one = new V3(1, 1, 1), N = rows.length;
+  const lu = rows.map(([k]) => protos[k].leaves?.material.uniforms);
   return new THREE.ShaderMaterial({
-    uniforms: { ...U, uAtlas: { value: atlas.tex }, uRow: { value: row }, uRows: { value: atlas.rows }, uDim: { value: new THREE.Vector3(R, y0, H) },
-      uBand: { value: new THREE.Vector4() }, uLodFade: { value: new THREE.Vector3() } },
+    uniforms: { ...U, uAtlas: { value: atlas.tex }, uAtlasN: { value: atlas.texN }, uRows: { value: atlas.rows }, uDimA: { value: rows.map(([, f]) => new V3(f.R, f.y0, f.H)) },
+      uBandA: { value: rows.map(() => new THREE.Vector4()) }, uGbufA: { value: rows.map(([, f]) => f.gbuf ? 1 : 0) }, uKSA: { value: lu.map(u => u?.uKS?.value ?? one) }, uKLA: { value: lu.map(u => u?.uKL?.value ?? one) } },
     vertexShader: /* glsl */`
-      uniform vec3 uDim; varying vec2 vUv; varying float vF; varying vec3 vWorld, vOrigin;
+      uniform vec3 uDimA[${N}], uKSA[${N}], uKLA[${N}]; uniform vec4 uBandA[${N}]; uniform float uGbufA[${N}];
+      varying vec2 vUv; varying float vF, uRow, uGbuf; varying vec3 vWorld, vOrigin, vC0, vC2, uKS, uKL; varying vec4 uBand;
       void main(){
+        int row = int(instanceMatrix[0].w + 0.5); vec3 uDim = uDimA[row];
+        uRow = float(row); uGbuf = uGbufA[row]; uKS = uKSA[row]; uKL = uKLA[row]; uBand = uBandA[row];
         vec3 o = instanceMatrix[3].xyz; float sxz = length(instanceMatrix[0].xyz), sy = length(instanceMatrix[1].xyz);
         vec2 dh = normalize(cameraPosition.xz - o.xz + 1e-4);
         vec3 wp = o + vec3(dh.y, 0.0, -dh.x) * position.x * uDim.x * sxz + vec3(0.0, (uDim.y + position.y * uDim.z) * sy, 0.0);
-        vF = mod(atan(dh.x, dh.y) / (6.2831853 / ${IMP_VIEWS}.0) + ${IMP_VIEWS}.0, ${IMP_VIEWS}.0);
+        vC0 = uGbuf > 0.5 ? instanceMatrix[0].xyz / sxz : vec3(1.0, 0.0, 0.0); vC2 = uGbuf > 0.5 ? normalize(instanceMatrix[2].xyz) : vec3(0.0, 0.0, 1.0);
+        vec3 d3 = vec3(dh.x, 0.0, dh.y);
+        vF = mod(atan(dot(vC0, d3), dot(vC2, d3)) / (6.2831853 / ${IMP_VIEWS}.0) + ${IMP_VIEWS}.0, ${IMP_VIEWS}.0);
         vUv = vec2(position.x * 0.5 + 0.5, position.y); vWorld = wp; vOrigin = o;
         gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
       }`,
-    fragmentShader: /* glsl */`${FOG}${CAMFADE}
-      uniform sampler2D uAtlas; uniform float uRow, uRows; uniform vec4 uBand;
-      varying vec2 vUv; varying float vF; varying vec3 vWorld, vOrigin;
-      vec4 view(float i){ return texture2D(uAtlas, vec2((mod(i, ${IMP_VIEWS}.0) + clamp(vUv.x, 0.004, 0.996)) / ${IMP_VIEWS}.0, (uRow + clamp(vUv.y, 0.004, 0.996)) / uRows)); }
+    fragmentShader: /* glsl */`${FOG}${SHADOW}${CAMFADE}
+      uniform vec3 uLightDir, uShadeColor, uSunTint; uniform float uShade;
+      ${TOON}${FOLIAGE_GLSL}
+      uniform sampler2D uAtlas, uAtlasN; uniform float uRows;
+      varying vec2 vUv; varying float vF, uRow, uGbuf; varying vec3 vWorld, vOrigin, vC0, vC2, uKS, uKL; varying vec4 uBand;
+      vec2 cell(float i){ return vec2((mod(i, ${IMP_VIEWS}.0) + clamp(vUv.x, 0.004, 0.996)) / ${IMP_VIEWS}.0, (uRow + clamp(vUv.y, 0.004, 0.996)) / uRows); }
       void main(){
-        float i0 = floor(vF), t = vF - i0; vec4 c = mix(view(i0), view(i0 + 1.0), t);
+        float i0 = floor(vF), t = vF - i0; vec2 u0 = cell(i0), u1 = cell(i0 + 1.0);
+        vec4 c = mix(texture2D(uAtlas, u0), texture2D(uAtlas, u1), t);
         if (c.a < 0.4) discard;
-        float d = distance(vOrigin.xz, uFocus.xz), b = bayer4(gl_FragCoord.xy);
-        if (1.0 - smoothstep(uBand.x, uBand.y, d) >= b || smoothstep(uBand.z, uBand.w, d) > b) discard; // in from full trees, out to blobs
+        treeLod(vOrigin, vec3(uBand.xy, -1.0)); treeLod(vOrigin, vec3(uBand.zw, 1.0)); // in from full trees, out to blobs
         vec3 col = c.rgb / c.a;
-        float th = fract(sin(dot(vOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453);
-        col *= mix(vec3(1.06, 1.03, 0.86), vec3(0.88, 0.98, 1.05), th) * (0.92 + 0.14 * fract(th * 7.3));
+        if (uGbuf > 0.5) {
+          vec4 g = mix(texture2D(uAtlasN, u0), texture2D(uAtlasN, u1), t);
+          vec3 nl = g.rgb * 2.0 - 1.0, n = normalize(vC0 * nl.x + vec3(0.0, nl.y, 0.0) + vC2 * nl.z + 1e-5);
+          float sh = cloudShadow(vWorld);
+          vec3 leaf = foliageLight(treeTint(col, vOrigin.xz), uKS, uKL, n, sh, clamp((length(nl) - 0.35) / 0.65, 0.0, 1.0), normalize(vWorld - cameraPosition));
+          vec3 bark = toonShade(col * (0.86 + 0.26 * fHash(vOrigin.xz + 1.3)), n, dot(n, uLightDir), sh, uShade * 0.85);
+          col = mix(bark, leaf, smoothstep(0.25, 0.75, g.a));
+        } else {
+          float th = fract(sin(dot(vOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453);
+          col *= mix(vec3(1.06, 1.03, 0.86), vec3(0.88, 0.98, 1.05), th) * (0.92 + 0.14 * fract(th * 7.3));
+        }
+        gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
+      }`,
+  });
+}
+// Far canopy: one lumpy ellipsoid per tree, painted as a crown (light top, dark base, soft clumps) by the same light
+// model. Its colour is the species' leaf colour, packed into the unused corner of the instance matrix (m[3]).
+function blobMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { ...U, uLodFade: { value: new THREE.Vector3() } },
+    vertexShader: /* glsl */`
+      varying vec3 vWorld, vN, vOrigin, vAlb, vLocal;
+      void main(){
+        mat4 M = instanceMatrix; float code = M[0].w; M[0].w = 0.0;
+        vAlb = vec3(floor(code / 65536.0), mod(floor(code / 256.0), 256.0), mod(code, 256.0)) / 255.0;
+        float h = fract(sin(dot(position, vec3(12.9898, 78.233, 37.719)) + M[3].x * 0.37 + M[3].z * 0.11) * 43758.5453);
+        vec3 p = position * (0.84 + 0.3 * h); // lumps: no two crowns the same ball
+        vec3 s2 = vec3(dot(M[0].xyz, M[0].xyz), dot(M[1].xyz, M[1].xyz), dot(M[2].xyz, M[2].xyz));
+        vN = normalize(M[0].xyz * normal.x / s2.x + M[1].xyz * normal.y / s2.y + M[2].xyz * normal.z / s2.z);
+        vec4 wp = modelMatrix * M * vec4(p, 1.0); vOrigin = M[3].xyz; vWorld = wp.xyz; vLocal = position;
+        gl_Position = projectionMatrix * viewMatrix * wp;
+      }`,
+    fragmentShader: /* glsl */`${FOG}${SHADOW}${CAMFADE}
+      uniform vec3 uLightDir, uShadeColor, uSunTint;
+      ${TOON}${FOLIAGE_GLSL}
+      varying vec3 vWorld, vN, vOrigin, vAlb, vLocal;
+      void main(){
+        treeLod(vOrigin, uLodFade);
+        vec3 q = vLocal * 3.3 + vOrigin.xzx * 0.13;
+        float nz = sin(q.x + sin(q.y * 1.3)) * sin(q.y + sin(q.z * 1.7)) * sin(q.z + sin(q.x * 1.1)); // soft clumps
+        vec3 n = normalize(vN + vec3(0.0, 0.2 + 0.45 * nz, 0.0));
+        float ao = smoothstep(-1.1, 0.25, vLocal.y) * (0.72 + 0.28 * nz);
+        vec3 alb = treeTint(vAlb, vOrigin.xz) * (0.9 + 0.14 * nz);
+        vec3 col = foliageLight(alb, vec3(0.58, 0.7, 0.92), vec3(1.45, 1.3, 1.05), n, cloudShadow(vWorld), ao, normalize(vWorld - cameraPosition));
         gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
       }`,
   });
@@ -2238,9 +2320,10 @@ function impostorMat(atlas, row, { R, y0, H }) {
 
 function forest(scene, protos, noCast, renderer) {
   const atlas = bakeImpostors(renderer, protos);
-  atlas.rebake = (row = null) => bakeImpostors(renderer, protos, atlas.rt, row); // time of day: same target, same rows
+  const prelit = new Set([...atlas.info.values()].filter(inf => !inf.gbuf).map(inf => inf.row));
+  atlas.rebake = (row = null) => { if (row === null ? prelit.size : prelit.has(row)) bakeImpostors(renderer, protos, atlas, row); }; // time of day: only the rows baked lit (the palm)
   const quad = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0);
-  const sets = protos.map(({ group, leaves, always, bush, size }, k) => {
+  const sets = protos.map(({ group, leaves, always, bush, size, leaf, tall }, k) => {
     const cap = bush ? MAX_BUSH : MAX_INST;
     const parts = group.children.map(m => {
       const im = new THREE.InstancedMesh(m.geometry, m.material, cap);
@@ -2248,21 +2331,16 @@ function forest(scene, protos, noCast, renderer) {
       im.layers.mask = m.layers.mask; // shadow-only canopy casters (trees.js) stay on layer 1
       if (im.isLeaves) im.renderOrder = 2; // alpha-tested cards after all plain opaques (cheaper on tile GPUs)
       (stanfordDebugLayers[bush ? 'bushes' : im.isLeaves ? 'leaves' : 'treeBodies'] ??= []).push(im);
-      if (im.isLeaves || bush) noCast.push(im);
+      if (im.isLeaves || bush || m.userData.noCast) noCast.push(im);
       return im;
     });
-    let imp = null;
-    if (atlas.info.has(k)) {
-      const inf = atlas.info.get(k);
-      imp = new THREE.InstancedMesh(quad, impostorMat(atlas, inf.row, inf), MAX_IMP);
-      imp.frustumCulled = false; imp.count = 0; imp.renderOrder = 1; scene.add(imp); noCast.push(imp);
-      (stanfordDebugLayers.impostors ??= []).push(imp);
-    }
-    return { items: [], always, bush, parts, imp, size, cast: parts.some(im => !noCast.includes(im)), shown: new Int32Array(cap).fill(-1), near: [] };
+    const imp = atlas.info.get(k) ?? null; // its row in the impostor atlas
+    const lc = new THREE.Color(leaf?.[1] ?? '#4f7a3c'), code = Math.round(lc.r * 255) * 65536 + Math.round(lc.g * 255) * 256 + Math.round(lc.b * 255); // far blob colour
+    return { items: [], always, bush, parts, imp, size, code, tall, cast: parts.some(im => !noCast.includes(im)), shown: new Int32Array(cap).fill(-1), near: [] };
   });
   // Canopy blobs with smooth sphere normals: rounder (80 faces) out to MID_R, 20 faces beyond, where they are a
   // few pixels across. Both share one material, so the near/far switch is invisible.
-  const blobMat = styleMat(OAK[1], '#8fb24f', -0.9, 0.7, { shadeScale: 0.55, local: true, tintVar: 1 });
+  const blobMat = blobMaterial();
   const blobMesh = detail => {
     const g = new THREE.IcosahedronGeometry(1, detail), bp = g.attributes.position, bn = g.attributes.normal;
     for (let i = 0; i < bp.count; i++) { const l = Math.hypot(bp.getX(i), bp.getY(i), bp.getZ(i)); bn.setXYZ(i, bp.getX(i) / l, bp.getY(i) / l, bp.getZ(i) / l); }
@@ -2274,7 +2352,8 @@ function forest(scene, protos, noCast, renderer) {
   const plant = (k, x, z, sxz, sy, rot, h = 1, crown = 1) => {
     const y = groundTop(x, z) - 0.2;
     const m = mtx.compose(p.set(x, y, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(sxz, sy, sxz)).toArray();
-    const vr = Math.min(crown * 0.85, h * 0.33), bm = sets[k].bush ? null : mtx.compose(p.set(x, y + h - vr, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(crown, vr, crown)).toArray(); // blob spans the canopy, not the trunk
+    const vr = sets[k].tall ? h * 0.42 : Math.min(crown * 0.85, h * 0.33), bm = sets[k].bush ? null : mtx.compose(p.set(x, y + h - vr, z), q.setFromEuler(e.set(0, rot, 0)), sc.set(crown, vr, crown)).toArray(); // blob spans the canopy, not the trunk
+    if (bm) bm[3] = sets[k].code;
     const S = sets[k], H = S.size[0] * sy * 0.5, it = { x, z, m, bm, cy: y + H, r: Math.hypot(H, S.size[1] * sxz) + 1 }; S.items.push(it);
     const key = (Math.floor(x / 100) + 500) * 1000 + Math.floor(z / 100) + 500; (S.cells ??= new Map()).has(key) ? S.cells.get(key).push(it) : S.cells.set(key, [it]);
   };
@@ -2290,16 +2369,17 @@ function forest(scene, protos, noCast, renderer) {
   const fullR = s => s.bush ? LOD.bush : s.always ? LOD.full * PALM_K : LOD.full; // palms: tall, so their full detail reaches further
   const impR = s => s.always ? LOD.far : LOD.imp; // palms stay impostors (trunk and crown) all the way out: a canopy blob would be a ball in the air
   const impSets = sets.filter(s => s.imp);
-  for (const s of impSets) s.impBack = new Float32Array(s.imp.instanceMatrix.array.length);
+  const impMesh = new THREE.InstancedMesh(quad, impostorMat(atlas, protos), MAX_IMP), impBack = new Float32Array(MAX_IMP * 16);
+  impMesh.frustumCulled = false; impMesh.count = 0; impMesh.renderOrder = 1; scene.add(impMesh); noCast.push(impMesh); stanfordDebugLayers.impostors = [impMesh];
   const blobBack = blobs.map(b => new Float32Array(b.instanceMatrix.array.length));
   const farStep = () => { // impostors one set per call, then blobs one set per call, then swap everything in
     const { pos, k } = farJob, K = impSets.length;
     if (k < K) {
-      const s = impSets[k]; let ni = 0;
+      const s = impSets[k]; let ni = farJob.ni ?? 0;
       cellsAround(s, pos, impR(s) + 130, (it, d) => {
-        if (d >= fullR(s) * BAND - 130 && d < impR(s) + 130 && ni < MAX_IMP) s.impBack.set(it.m, 16 * ni++); // overlap band, padded for travel
+        if (d >= fullR(s) * BAND - 130 && d < impR(s) + 130 && ni < MAX_IMP) { impBack.set(it.m, 16 * ni); impBack[16 * ni++ + 3] = s.imp.row; } // overlap band, padded for travel
       });
-      s.impN = ni; farJob.k++; return;
+      farJob.ni = ni; farJob.k++; return;
     }
     const nb = farJob.nb ??= [0, 0];
     if (k < 2 * K) {
@@ -2308,10 +2388,11 @@ function forest(scene, protos, noCast, renderer) {
       });
       farJob.k++; return;
     }
-    for (const s of impSets) {
-      s.imp.instanceMatrix.array.set(s.impBack.subarray(0, s.impN * 16)); s.imp.count = s.impN; s.imp.instanceMatrix.needsUpdate = true;
-      s.imp.material.uniforms.uBand.value.set(fullR(s) * BAND, fullR(s), impR(s) * (s.always ? 0.95 : IMP_BAND), impR(s));
-      for (const im of s.parts) im.material.uniforms.uLodFade.value.set(fullR(s) * BAND, fullR(s), 1); // full trees dissolve out
+    { const n = farJob.ni ?? 0, a = impMesh.instanceMatrix;
+      a.array.set(impBack.subarray(0, n * 16)); impMesh.count = n; a.clearUpdateRanges?.(); a.addUpdateRange?.(0, n * 16); a.needsUpdate = true; }
+    for (const s of sets) {
+      if (s.imp) impMesh.material.uniforms.uBandA.value[s.imp.row].set(fullR(s) * BAND, fullR(s), impR(s) * (s.always ? 0.95 : IMP_BAND), impR(s));
+      for (const im of s.parts) im.material.uniforms.uLodFade.value.set(fullR(s) * BAND, fullR(s), 1); // full trees (and shrubs) dissolve out
     }
     blobs.forEach((b, t) => blobCull.set(t, blobBack[t], nb[t], pos, t ? LOD.imp * 1.25 : LOD.imp * IMP_BAND - 130)); // cull() puts the ones in view in the buffer
     blobMat.uniforms.uLodFade.value.set(LOD.imp * IMP_BAND, LOD.imp, -1); // blobs dissolve in as impostors leave
@@ -2781,16 +2862,31 @@ createApp({
 
     // trees: every tree the LiDAR saw (position, height, crown), with Palm Drive's and the inner quad's
     // palms snapped onto their real trunks. Each type is a branching tree generated from foliage-presets.js
-    // (tuned in treelab.html); planting scales it to the scanned height and crown. Slots: 0/4 big oaks,
-    // 1/5 young oaks, 2 eucalyptus, 3 palm, 6/7 undergrowth shrubs (toyon / coyote brush).
+    // (tuned in treelab.html); planting scales it to the scanned height and crown. Slots: 0 coast live oak, 4 valley oak,
+    // 1 young oak, 5 plane / street tree, 2 eucalyptus, 3 palm, 6/7 undergrowth shrubs (toyon / coyote brush), 8 deodar,
+    // 9 redwood / cypress, 10 olive.
     const T = FOLIAGE.trees, proto = (k, v = 0, o = {}) => ({ ...makeTree(T[k], T[k].seeds[v % T[k].seeds.length], { fadeFar: o.bush ? 160 : LEAF_R }), ...o });
-    const protos = [proto('oak'), proto('oakSmall'), proto('eucalyptus'), proto('palm', 0, { always: true }), proto('oak', 1), proto('oakSmall', 1),
-      proto('shrub', 0, { bush: true }), proto('shrubOlive', 0, { bush: true }), proto('cedar')]; // 8: deodars at the sculpture garden
+    const protos = [proto('oak'), proto('oakSmall'), proto('eucalyptus'), proto('palm', 0, { always: true }), proto('valleyOak'), proto('plane'),
+      proto('shrub', 0, { bush: true }), proto('shrubOlive', 0, { bush: true }), proto('cedar'), proto('redwood'), proto('olive')]; // 8: deodars at the sculpture garden
     // Palms: the crown is the same at every age and only the trunk grows, so the one preset is built at three trunk
-    // heights (9 short, 3 medium, 10 tall); each palm takes the nearest and is scaled whole, by at most a fifth.
+    // heights (11 short, 3 medium, 12 tall); each palm takes the nearest and is scaled whole, by at most a fifth.
     protos.push(...[T.palm.heightShort, T.palm.heightTall].map((height, i) => ({ ...makeTree(T.palm, T.palm.seeds[(i + 1) % T.palm.seeds.length], { height }), always: true })));
     const PALM_H = 1.15; // scanned palm heights read low (the scan catches few of the thin top fronds): Palm Drive's trunks are taller than the raw numbers
-    const palmFor = h => { const k = [9, 3, 10].reduce((a, b) => Math.abs(protos[b].size[0] - h) < Math.abs(protos[a].size[0] - h) ? b : a); return [k, Math.min(1.2, Math.max(0.8, h / protos[k].size[0]))]; };
+    const palmFor = h => { const k = [11, 3, 12].reduce((a, b) => Math.abs(protos[b].size[0] - h) < Math.abs(protos[a].size[0] - h) ? b : a); return [k, Math.min(1.2, Math.max(0.8, h / protos[k].size[0]))]; };
+    // The scan gives each tree a height and a crown, not a species: the shape picks the kind (wide and low: live oak; tall
+    // and slim: eucalyptus or a conifer spire), and a slow noise over the map decides between look-alikes, so species
+    // come in groves and rows the way they were planted, not as salt and pepper.
+    const lat = (i, j) => hashOf(i * 127.1 + j * 311.7 + 0.37), sm = t => t * t * (3 - 2 * t);
+    const grove = (x, z, S) => { const u = x / S, v = z / S, i = Math.floor(u), j = Math.floor(v), a = sm(u - i), b = sm(v - j);
+      return (lat(i, j) * (1 - a) + lat(i + 1, j) * a) * (1 - b) + (lat(i, j + 1) * (1 - a) + lat(i + 1, j + 1) * a) * b; };
+    const speciesOf = (x, z, h, crown, i) => {
+      const slim = crown / h, g = grove(x, z, 170), g2 = grove(x + 900, z - 400, 90), u = hashOf(i + 0.5);
+      if (h > 21 && slim < 0.3) return g < 0.62 ? 2 : 9; // the tall ones: eucalyptus groves, redwood groves
+      if (h > 13 && slim < 0.2) return g < 0.4 ? 2 : 9; // slim spires: cypress, incense cedar, young redwoods
+      if (crown > 5) return slim > 0.62 || g2 + (u - 0.5) * 0.3 < 0.5 ? 0 : 4; // big crowns: live oak, the taller ones valley oak in places
+      if (h < 6.5 && crown > 2 && g2 > 0.62) return 10; // low and round: olives
+      return g2 + (u - 0.5) * 0.35 < 0.5 ? 1 : 5;
+    };
     const trees = forest(scene, protos, world.noCast, renderer);
     const lidarTrees = TREES;
     const cellOf = (x, z) => `${Math.floor(x / 10)},${Math.floor(z / 10)}`, byCell = new Map();
@@ -2806,7 +2902,7 @@ createApp({
       if (!found && !OSM_TREES.some(o => Math.hypot(o[0] - px, o[1] - pz) < 7)) { const [pk, ps] = palmFor(14.5 + 3 * hashOf(px * 7 + pz)); trees.plant(pk, px, pz, ps, ps, r() * 6.28, 17, 5); addSeg(px, pz, px, pz, 0.6, heightAt(px, pz) + 10); } // the map's own palm wins
     }
     lidarTrees.forEach(([x, z, h, crown], i) => {
-      const v = hashOf(i + 0.5) < 0.5, k = palmAt.has(i) || PINNED.get(lidarTrees[i]) === 2 ? 3 : PNG_CEDAR(x, z, h) ? 8 : h > 22 && crown / h < 0.3 ? 2 : crown > 5 ? (v ? 0 : 4) : (v ? 1 : 5), [ph, pc] = protos[k].size;
+      const v = hashOf(i + 0.5) < 0.5, k = palmAt.has(i) || PINNED.get(lidarTrees[i]) === 2 ? 3 : PNG_CEDAR(x, z, h) ? 8 : speciesOf(x, z, h, crown, i), [ph, pc] = protos[k].size;
       const sxz = Math.min(3, Math.max(0.4, k === 3 ? 1 : crown / pc)), sy = Math.min(3, Math.max(0.4, h / ph));
       if (k === 3) { const [pk, ps] = palmFor(h * PALM_H); trees.plant(pk, x, z, ps, ps, hashOf(i) * 6.28, h, Math.max(crown, 1.5)); }
       else trees.plant(k, x, z, sxz, sy, hashOf(i) * 6.28, h, Math.max(crown, 1.5));
