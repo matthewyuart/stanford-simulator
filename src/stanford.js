@@ -1284,8 +1284,21 @@ function buildingMat() {
       #ifdef DETAIL_FADE
       if (smoothstep(uDetailFar.x, uDetailFar.y, distance(vWorld, cameraPosition)) > detailBayer(gl_FragCoord.xy)) discard;
       #endif
-      vec3 col = vCol, n = normalize(vN), em = vec3(0.0); float open = 0.0;
+      vec3 col = vCol, n = normalize(vN), em = vec3(0.0); float open = 0.0, drop = 0.0;
       float type = vWin.x, gmode = vGround.x;
+      // Sandstone walls (keyed on the buff hue, so plaster, concrete, timber and planting stay plain): ashlar in
+      // staggered courses, a flat tone per block and a crisp joint line, faded out before it can shimmer.
+      float stone = step(abs(n.y), 0.35) * step(0.3, col.r) * smoothstep(1.45, 1.7, col.r / max(col.b, 0.01)) * step(col.r * 0.58, col.g) * step(col.g, col.r);
+      if (stone > 0.0) {
+        vec2 hn = normalize(n.xz + 1e-5); float su = dot(vWorld.xz, vec2(-hn.y, hn.x)), cy = vWorld.y / 0.42, row = floor(cy);
+        float bu = su / 1.2 + 0.5 * mod(row, 2.0) + fract(row * 0.37) * 0.3, fwv = fwidth(vWorld.y), fwu = fwidth(su);
+        float kd = (1.0 - smoothstep(0.05, 0.19, max(fwv, fwu))) * stone, flatF = step(fwidth(n.x) + fwidth(n.z), 0.01);
+        float bh = fract(sin(dot(vec2(floor(bu), row), vec2(12.9898, 78.233))) * 43758.5453);
+        float dy = (0.5 - abs(fract(cy) - 0.5)) * 0.42, dx = (0.5 - abs(fract(bu) - 0.5)) * 1.2;
+        float joint = max(1.0 - smoothstep(0.011, 0.011 + fwv, dy), flatF * (1.0 - smoothstep(0.011, 0.011 + fwu, dx)));
+        float lip = (1.0 - smoothstep(0.03, 0.05 + fwv, (1.0 - fract(cy)) * 0.42)) * (1.0 - joint); // the block's top arris catches light
+        col *= mix(1.0, (0.975 + 0.05 * bh * flatF + 0.035 * step(0.86, bh) * flatF) * (1.0 - 0.15 * joint) * (1.0 + 0.045 * lip), kd);
+      }
       if (type > 0.5 || gmode > 0.5) {
         float u = vWall.x, v = vWall.y, top = vWall.z, span = vWall.w;
         float ww = vWin.y, wh = vWin.z, sp = vWin.w, sill = vWin2.x, fh = vWin2.y, aspan = vWin2.z, spring = vWin2.w;
@@ -1296,17 +1309,23 @@ function buildingMat() {
         if (gmode > 0.5 && gmode < 1.5) first = max(fh, spring + aspan * 0.5 + 0.7);
         float fl = floor(max(v, 0.0) / fh), fy = v - fl * fh;
         float glass = 0.0, frameM = 0.0, recess = 0.0, arch = 0.0;
+        float sunU = dot(uLightDir.xz, vec2(-n.z, n.x)), sgnU = sunU < 0.0 ? -1.0 : 1.0, revW = 0.05 + 0.16 * min(abs(sunU) * 1.5, 1.0); // the jamb on the sun's side shades the glass beside it
         if (v > first + 0.2 && v > 0.6 && v < top - vGround.y - 0.35) {
           if (type < 1.5 || (type > 4.5 && type < 5.5)) {                 // punched (or gridded) windows
             vec2 p = vec2(cx, fy - sill - wh * 0.5);
             float i = box(p, vec2(ww * 0.5, wh * 0.5)), o = box(p, vec2(ww * 0.5 + 0.1, wh * 0.5 + 0.1));
             if (type > 4.5) i *= (1.0 - box(p, vec2(0.04, wh))) * (1.0 - box(p, vec2(ww, 0.04)));
-            glass = i * inSpan; frameM = (o - i) * inSpan; recess = i * step(wh * 0.5 - 0.22, p.y);
+            float lit = i * step(ww * 0.5 - 0.07, -p.x * sgnU) * step(type, 1.5);
+            float sl = box(p + vec2(0.0, wh * 0.5 + 0.17), vec2(ww * 0.5 + 0.2, 0.07));
+            glass = i * (1.0 - lit) * inSpan; frameM = max(o - i + lit, sl) * inSpan; recess = i * max(step(wh * 0.5 - 0.22, p.y), step(ww * 0.5 - revW, p.x * sgnU));
+            drop = box(p + vec2(0.0, wh * 0.5 + 0.31), vec2(ww * 0.5 + 0.2, 0.07)) * inSpan;
           } else if (type < 2.5) {                                        // round-arched windows
             float r = ww * 0.5, yb = fy - sill, yc = wh - r;
             float i = max(box(vec2(cx, yb - yc * 0.5), vec2(r, yc * 0.5)), step(length(vec2(cx, yb - yc)), r) * step(yc, yb));
             float o = max(box(vec2(cx, yb - yc * 0.5), vec2(r + 0.12, yc * 0.5 + 0.12)), step(length(vec2(cx, yb - yc)), r + 0.12) * step(yc, yb));
-            glass = i * inSpan; frameM = (o - i) * inSpan; recess = i * step(yc + r * 0.35, yb);
+            float sl = box(vec2(cx, yb + 0.17), vec2(r + 0.22, 0.07));
+            glass = i * inSpan; frameM = max(o - i, sl) * inSpan; recess = i * max(step(yc + r * 0.35, yb), step(r - revW, cx * sgnU));
+            drop = box(vec2(cx, yb + 0.31), vec2(r + 0.22, 0.07)) * inSpan;
           } else if (type < 3.5) {                                        // ribbon windows, mullion at each bay
             float yb = fy - sill, i = step(0.0, yb) * step(yb, wh) * inSpan;
             frameM = max(step(abs(cx), 0.06), step(abs(yb - wh), 0.08) + step(abs(yb), 0.08)) * i;
@@ -1331,7 +1350,7 @@ function buildingMat() {
         float avg = type > 3.5 && type < 4.5 ? 0.75 : 0.2;
         glass = mix(avg * step(0.8, v) * step(v, top - vGround.y), glass, detail);
         arch = mix(gmode > 0.5 && gmode < 1.5 ? 0.45 * step(v, spring + 1.0) : 0.0, arch, detail);
-        frameM *= detail; recess *= detail;
+        frameM *= detail; recess *= detail; drop *= detail * (1.0 - frameM);
         if (uNight > 0.0) { // night: a seeded subset of windows lights up, one by one through dusk; shops and arcades glow
           float wid = floor(u / sp) + fl * 37.0 + dot(vCol, vec3(113.0, 271.0, 397.0)) * 7.0 + floor(atan(n.z, n.x) * 2.0 + 4.0) * 11.0;
           float r = fract(sin(wid * 12.9898) * 43758.5453), r2 = fract(r * 91.7);
@@ -1343,19 +1362,31 @@ function buildingMat() {
           em += vec3(1.0, 0.58, 0.26) * arch * 0.13 * uNight * smoothstep(-0.5, spring + 1.0, v);
         }
         if (uGold > 0.0 && glass > 0.0) em += vec3(1.0, 0.64, 0.28) * glass * uGold * 0.9 * pow(max(dot(n, uLightDir), 0.0), 2.0) * shadowAt(vWorld + n * 0.12); // windows catching the low sun
-        vec3 gl = mix(vGlass, uSkyMid, 0.18 + 0.3 * clamp(fy / max(fh, 1.0), 0.0, 1.0)) * (1.0 - 0.28 * recess);
-        col = mix(col, vTrim, frameM);
+        vec3 gl = mix(vGlass, uSkyMid, 0.18 + 0.3 * clamp(fy / max(fh, 1.0), 0.0, 1.0));
+        float fres = 1.0 - abs(dot(normalize(cameraPosition - vWorld), n)); fres *= fres * fres;
+        float streak = step(abs(fract((cx + fy * 0.7) * 0.37 + floor(u / sp) * 0.31) - 0.5), 0.085) * detail;   // a painted diagonal glint of sky
+        gl = (mix(gl, uSkyMid * 1.1, 0.5 * fres) + uSkyMid * 0.09 * streak) * (1.0 - 0.4 * recess);
+        col = mix(col, vTrim, frameM) * (1.0 - 0.2 * drop);
         col = mix(col, gl, glass);
         col = mix(col, mix(uShadeColor * 0.5, vCol * uFill * 0.42, uShadeModel), arch); // deep arcade shadow
         open = max(glass * 0.5, arch * 0.92);
       }
-      if (abs(n.y) < 0.5) col *= mix(0.8, 1.0, smoothstep(-0.2, 1.3, vWall.y)); // contact darkening at wall bases (fake AO)
+      if (abs(n.y) < 0.5) {
+        col *= mix(0.8, 1.0, smoothstep(-0.2, 1.3, vWall.y)); // contact darkening at wall bases (fake AO)
+        if (vWall.z > 0.01) { // walls that know their height: shade gathering under the eave, a lift toward the top, warm light off the ground low down
+          float up = clamp(vWall.y / vWall.z, 0.0, 1.0);
+          col *= mix(0.84, 1.0, smoothstep(0.0, 1.0, vWall.z - vWall.y)) * (0.97 + 0.06 * up);
+          col *= 1.0 + vec3(0.075, 0.045, 0.0) * (1.0 - smoothstep(0.4, 3.4, vWall.y)) * step(0.6, vWall.y + 0.6);
+        }
+      }
       if (n.y > 0.25 && n.y < 0.985 && col.r > col.g * 1.3) { // clay barrel-tile roofs: ridges run downslope, courses along the contour
         vec2 dn = normalize(n.xz + 1e-5), across = vec2(-dn.y, dn.x);
         float tu = dot(vWorld.xz, across) / 0.24, tv = vWorld.y / 0.11;
         float k = 1.0 - smoothstep(0.35, 0.9, max(fwidth(tu), fwidth(tv)));
         float barrel = 0.5 + 0.5 * cos(tu * 6.2831853), course = smoothstep(0.82, 1.0, fract(tv));
-        col *= mix(0.97, 0.84 + 0.2 * barrel - 0.1 * course, k);
+        float th = fract(sin(dot(floor(vec2(tu, tv)), vec2(12.9898, 78.233))) * 43758.5453);            // each tile its own firing
+        float k4 = (1.0 - smoothstep(0.35, 0.9, fwidth(tv) * 0.25)) * (1.0 - k);                          // further off: every fourth course still reads
+        col *= mix(0.97, (0.84 + 0.2 * barrel - 0.1 * course) * (0.94 + 0.12 * th + 0.07 * step(0.9, th)), k) * (1.0 - 0.07 * k4 * smoothstep(0.7, 1.0, fract(tv * 0.25)));
       }
       gl_FragColor = vec4(applyFogE(light(col, n, open), em, vWorld), 1.0);
     }`,
