@@ -356,16 +356,16 @@ export default {
       "#c8e480"
     ],
     "dry": [
-      "#ad9c66",
-      "#cbbf88",
-      "#e6dcb0"
+      "#b3ad82",
+      "#d6d8ac",
+      "#f0eece"
     ],
     "shared": {
       "gust": 0.8,
       "sheen": 0.4,
-      "lawn": 0.8,
+      "lawn": 0.66,
       "topDown": 1,
-      "clump": 0.12,
+      "clump": 0.04,
       "taper": 1.1,
       "heightVar": 1,
       "spread": 0.06,
@@ -382,7 +382,7 @@ export default {
       "spacing": 0.22,
       "blades": 1,
       "radius": 18,
-      "bladeH": 0.6,
+      "bladeH": 0.72,
       "bladeW": 0.38,
       "lean": 0.03,
       "push": 1.4,
@@ -395,7 +395,7 @@ export default {
       "blades": 1,
       "radius": 46,
       "inner": 14,
-      "bladeH": 0.6,
+      "bladeH": 0.72,
       "bladeW": 0.65,
       "lean": 0.15,
       "cards": 2

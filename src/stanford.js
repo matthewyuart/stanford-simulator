@@ -362,7 +362,7 @@ const heightField = {
 const GX0 = -1200, GZ0 = -1400, GS = 2600; // painted rectangle; beyond it the hills are open field
 // Surface palette from the streetscape research (data/styles/streetscape.json): only watered showpiece
 // lawns stay green; everything unirrigated is California gold; oaks stand in leaf litter, never lawn.
-const FIELD = '#b7ae96', LAWN = '#8f8c66', LITTER = '#8a7350', WOODS = '#97804f', MULCH = '#6b4a32';
+const FIELD = '#a89c7c', LAWN = '#8f8c66', LITTER = '#94805c', WOODS = '#9c8e6c', MULCH = '#6b4a32';
 const SURF = ['#cdc6b8', '#62666f', '#c0ae8e', '#6a6966', '#c9c2b4']; // concrete walk, road, DG path, mall, steps
 // FIELD and LAWN are what lies under the grass (bare tan dirt, damp olive soil): the turf itself is drawn by groundMat
 // in the blades' own colours, so these only show where the turf thins out (path edges, bare patches in the dry fields).
@@ -1100,7 +1100,7 @@ function paintGroundInto(c, R) {
   fillAreas(c, AREAS.pitch, '#5f9a46'); fillAreas(c, AREAS.stadium.filter(a => a.rings !== STADIUM_RINGS), '#c8baa0');
   discs(c, litter(), LITTER);
   fillAreas(c, AREAS.water, '#5f93a0');
-  fillAreas(c, LAKE_BED, '#c7a866'); // dry lake bed: bleached grass over clay
+  fillAreas(c, LAKE_BED, '#b3a487'); // dry lake bed: bleached grass over clay
   c.strokeStyle = 'rgba(40,30,20,0.16)'; c.lineWidth = 3.2; for (const { b, box } of BLD) if (inView(box)) { trace(c, [b.rings[0]]); c.stroke(); } // contact AO
   c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
   c.fillStyle = SURF[0]; for (const { r, box } of PAVED) if (inView(box)) { trace(c, [r]); c.fill(); }
@@ -1125,6 +1125,12 @@ function paintGroundInto(c, R) {
   strokeRoads(c, k => k === 0 || k === 3, () => EDGE_LINE, 0.35); // concrete walks: lawn cut to the edge, a thin soil line
   if (inView(bbox(GREEN_FORECOURT))) { c.fillStyle = SURF[0]; trace(c, [GREEN_FORECOURT]); c.fill(); } // ...but no lawn to cut on the Green Library forecourt: the mapped walks crossing it would show as two dark streaks
   for (const k of [2, 0, 4, 3]) strokeRoads(c, cls => cls === k, () => SURF[k]);
+  if (R !== GLOBAL && R.s <= 256) { // concrete walks, underfoot only: a faint expansion joint every 3 m
+    c.beginPath(); c.lineCap = 'butt'; c.strokeStyle = 'rgba(96,88,74,0.3)'; c.lineWidth = 0.05;
+    for (const { w, cls, p, box } of ROADS) { if (cls !== 0 || !inView(box)) continue; let s = 1.5;
+      for (let k = 0; k + 1 < p.length; k++) { const [ax, az] = p[k], [bx, bz] = p[k + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-3) continue; const tx = (bx - ax) / L, tz = (bz - az) / L;
+        for (; s < L; s += 3) { const x = ax + tx * s, z = az + tz * s; c.moveTo(x - tz * w / 2, z + tx * w / 2); c.lineTo(x + tz * w / 2, z - tx * w / 2); } s -= L; } }
+    c.stroke(); c.lineCap = 'round'; }
   strokeRoads(c, (k, r) => r.curb, () => GUTTER); // gutter pans, then the asphalt between them
   strokeRoads(c, k => k === 1, () => SURF[1], r => r.curb ? -2 * GUTTER_W : 0);
   paintSternCourts(c);
@@ -1211,8 +1217,8 @@ function paintPresenceInto(p, R) {
   discs(p, PLANTERS.map(q => [...q, 8.7]), '#fff');
   p.fillStyle = '#000'; for (const { r, box } of [...PAVED, ...LOTS]) if (inView(box)) { trace(p, [r]); p.fill(); }
   p.globalCompositeOperation = 'darken'; // verges: the turf thins out over a couple of metres beside uncurbed roads and dirt paths (never lifts a black)
-  for (const [extra, v] of [[3.6, '#d0d0d0'], [2.4, '#a4a4a4'], [1.2, '#787878']]) strokeRoads(p, (k, r) => k === 1 && !r.curb, () => v, extra);
-  for (const [extra, v] of [[2.4, '#c8c8c8'], [1.2, '#909090']]) strokeRoads(p, k => k === 2, () => v, extra);
+  for (const [extra, v] of [[2.0, '#c4c4c4'], [1.0, '#888888']]) strokeRoads(p, (k, r) => k === 1 && !r.curb, () => v, extra);
+  for (const [extra, v] of [[1.6, '#c4c4c4'], [0.8, '#8c8c8c']]) strokeRoads(p, k => k === 2, () => v, extra);
   p.globalCompositeOperation = 'source-over';
   strokeRoads(p, () => true, () => '#000', r => r.curb ? 0.75 : r.cls === 1 || r.cls === 2 ? 0.3 : 0.1); // curbed: lawn starts behind the curb
   p.lineWidth = 0.75; for (const { r, box, curb } of LOTS) if (curb && inView(box)) { trace(p, [r]); p.stroke(); }
@@ -1502,11 +1508,20 @@ function groundMat(gp, turfFar) {
       float paved = smoothstep(0.25 - aw, 0.25 + aw, mk.y), asph = smoothstep(0.75 - aw, 0.75 + aw, mk.y);
       // Turf, in the blades' own colours (nature.js): their root colour under them, their average beyond them.
       vec2 wd = normalize(uWind), mow;
-      float lush = lushWarp(p, mg.g), te = turfCover(p, mk.x, lush) * (1.0 - paved);
+      float detail = 1.0 - smoothstep(70.0, 180.0, cd);
+      float lush = lushWarp(p, mg.g, detail), te = turfCover(p, mk.x, lush) * (1.0 - paved);
+      // paved walks: calm, with a faintly darker edge. Bare dirt patches: a darker rim inside their outline, a few pebbles.
+      col *= 1.0 - 0.09 * paved * smoothstep(0.47, 0.3, mk.y);
+      if (lush < 1.0 && paved < 1.0) { float bn = turfBareN(p), peb = smoothstep(0.8, 0.84, vnoise(p * 6.3 + 1.0)) * smoothstep(60.0, 20.0, cd);
+        col *= 1.0 - smoothstep(0.66, 0.68, bn) * (1.0 - lush) * (0.14 * smoothstep(0.72, 0.68, bn) + 0.16 * peb); }
       if (te > 0.0) {
         vec3 tint = turfTint(p, lush, mow), root = mix(uDryA, uLushA, lush) * tint;
         vec3 can = turfCanopy(root, mix(uDryB, uLushB, lush) * tint, mix(uDryS, uLushS, lush), gustAt(p, wd, uTime * uGustK.x), uGustK.y, vWorld, cameraPosition);
-        col = mix(col, mix(root, can, turfFar(p, uTurfFar, cd)), te);
+        float far = turfFar(p, uTurfFar, cd);
+        vec3 turf = mix(root, can, far);
+        turf *= 1.0 + far * detail * 0.2 * (vnoise(p * 1.9 + 1.0) * 0.6 + vnoise(p * 4.7) * 0.4 - 0.5); // beyond the blades: a tuft-scale mottle, so a field is not a flat wash
+        turf *= 1.0 - 0.16 * turfRim(p, lush) - 0.22 * lush * smoothstep(0.04, 0.22, mk.y); // darker toward a dirt patch; lawn: a trimmed, darker edge a few cm wide
+        col = mix(col, turf, te);
       }
       // Asphalt is a material, not paint: one calm grey with broad soft wear and a paler, worn margin along its edge.
       if (asph > 0.0) {
