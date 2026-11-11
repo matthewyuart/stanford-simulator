@@ -163,7 +163,13 @@ for (let run = 0; run < RUNS; run++) {
       const { profile } = await r.P.S('Profiler.stop');
       console.log('update ms per crossing', ms); console.log(summarizeProfile(profile, 18));
     }
-    if (arg('evalfile', false)) { const { readFileSync } = await import('node:fs'); console.log('evalfile:', JSON.stringify(await r.P.ev(readFileSync(arg('evalfile'), 'utf8'), 600000), null, 1)); }
+    if (arg('evalfile', false)) { // --evalprof: CPU profile of the evaluated script; --out file: write its JSON result there
+      const { readFileSync, writeFileSync } = await import('node:fs'), prof = arg('evalprof', false);
+      if (prof) { await r.P.S('Profiler.enable'); await r.P.S('Profiler.setSamplingInterval', { interval: 200 }); await r.P.S('Profiler.start'); }
+      const res = JSON.stringify(await r.P.ev(readFileSync(arg('evalfile'), 'utf8'), 600000), null, 1);
+      if (prof) console.log(summarizeProfile((await r.P.S('Profiler.stop')).profile, 40));
+      if (arg('out', false)) writeFileSync(arg('out'), res); else console.log('evalfile:', res);
+    }
     if (arg('eval', false)) console.log('eval:', JSON.stringify(await r.P.ev(arg('eval'))));
     if (arg('heapprof', false)) {
       await r.P.ev(`triton.snap('opt-heap', 3)`); await r.P.S('HeapProfiler.collectGarbage'); await sleep(300); await r.P.S('HeapProfiler.collectGarbage');
@@ -179,7 +185,7 @@ for (let run = 0; run < RUNS; run++) {
       console.log('heap after GC (MB): used', (h.usedSize / 1e6).toFixed(0), 'total', (h.totalSize / 1e6).toFixed(0), 'embedderHeap', ((h.embedderHeapUsedSize ?? 0) / 1e6).toFixed(0), 'backingStorage(ArrayBuffers)', ((h.backingStorageSize ?? 0) / 1e6).toFixed(0));
       console.log('gpu:', JSON.stringify(await r.P.ev(`(() => { const R = triton.renderer, o = { ...R.info.memory, programs: R.info.programs.length }; let tex = 0, geo = 0; const seenT = new Set(), seenG = new Set();
         const T = t => { if (!t?.isTexture || seenT.has(t)) return; seenT.add(t); const i = t.image; if (!i?.width) return; const bpp = t.isDepthTexture ? 4 : t.type === 1009 ? 4 : t.type === 1016 ? 8 : t.type === 1015 ? 16 : 4; tex += i.width * i.height * (i.depth || 1) * bpp * (t.generateMipmaps ? 1.333 : 1) * (t.isCubeTexture ? 6 : 1); };
-        triton.scene.traverse(m => { const g = m.geometry; if (g && !seenG.has(g)) { seenG.add(g); for (const a of Object.values(g.attributes)) geo += (a.data?.array ?? a.array).byteLength; if (g.index) geo += g.index.array.byteLength; }
+        triton.scene.traverse(m => { const g = m.geometry; if (g && !seenG.has(g)) { seenG.add(g); for (const a of Object.values(g.attributes)) geo += (a.data?.array ?? a.array)?.byteLength ?? 0; if (g.index) geo += g.index.array?.byteLength ?? 0; }
           for (const mt of [m.material].flat()) if (mt) { for (const v of Object.values(mt)) T(v); for (const u of Object.values(mt.uniforms ?? {})) [u.value].flat().forEach(T); } });
         for (const u of Object.values(triton.U)) [u.value].flat().forEach(T);
         o.sceneTextureMB = +(tex / 1e6).toFixed(1); o.sceneGeometryMB = +(geo / 1e6).toFixed(1); o.textures2 = seenT.size; return o; })()`)));

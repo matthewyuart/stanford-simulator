@@ -1631,8 +1631,9 @@ function cap(ch, rings, y, col) {
 // face in front steps out instead. Faces back to back in two-sided sources both step out, to D apart. Facing is
 // the stored normal where there is one (roof and cap winding is not consistent). Sources: { P, N } flat world-space
 // triangle lists; `L` + `inv` (inverse of the mesh's linear transform) when P is a world copy of local positions L.
-// Returns the sources it moved.
-function separateCoplanar(srcs, D = 0.08) {
+// Returns the sources it moved. `log` (an array) receives every step taken: source, triangle, the triangle whose
+// normal it moved along (-1: its own), signed distance.
+function separateCoplanar(srcs, D = 0.08, log = null) {
   const W = 0.09, tris = [], buckets = new Map(), keys = new Set(); // keys: plane buckets holding a movable face
   const STEP = 1024, KEY = (kn, kd, cz) => (kn * 262144 + kd + 131072) * STEP + cz + 512; // numeric: kd + 1 is key + STEP
   const order = srcs.map((s, c) => c).sort((a, b) => !!srcs[a].fixed - !!srcs[b].fixed); // movable first
@@ -1751,17 +1752,67 @@ function separateCoplanar(srcs, D = 0.08) {
         const e = src.inv, lx = e[0] * mx + e[3] * my + e[6] * mz, ly = e[1] * mx + e[4] * my + e[7] * mz, lz = e[2] * mx + e[5] * my + e[8] * mz;
         for (let v = 0; v < 9; v += 3) { src.L[t.o + v] += lx; src.L[t.o + v + 1] += ly; src.L[t.o + v + 2] += lz; }
       }
+      if (log) log.push(t.c, t.o / 9, -1, s);
       moved.add(src);
     }
   }
   for (const { t, k } of shifts.values()) {
     const src = srcs[t.c], P = src.P, piece = src.comp[t.o / 9], s = t.s * k, mx = t.nx * s, my = t.ny * s, mz = t.nz * s;
     const e = src.inv, lx = e && e[0] * mx + e[3] * my + e[6] * mz, ly = e && e[1] * mx + e[4] * my + e[7] * mz, lz = e && e[2] * mx + e[5] * my + e[8] * mz;
-    for (let i = 0; i < src.comp.length; i++) if (src.comp[i] === piece) for (let v = i * 9; v < i * 9 + 9; v += 3) {
+    for (let i = 0; i < src.comp.length; i++) if (src.comp[i] === piece) { for (let v = i * 9; v < i * 9 + 9; v += 3) {
       P[v] += mx; P[v + 1] += my; P[v + 2] += mz;
       if (src.L) { src.L[v] += lx; src.L[v + 1] += ly; src.L[v + 2] += lz; }
-    }
+    } if (log) log.push(t.c, i, t.o / 9, s); }
     moved.add(src);
+  }
+  return moved;
+}
+// separateCoplanar is seconds of work with one answer for a given set of faces, so tools/bake_boot.mjs records the
+// answer (data/pack/boot.tpk.gz): the steps it took, as runs of triangles sharing a step, under a hash of everything
+// it read. Same hash at load: the steps are replayed (the same float adds in the same order, so the same bits).
+// Anything else (a landmark edited since, another engine's maths): it runs as before and says the bake is stale.
+function coplanarSig(srcs) {
+  let h1 = 0x811c9dc5 | 0, h2 = 0x1b873593 | 0;
+  const word = w => { h1 = Math.imul(h1 ^ w, 0x01000193); h2 = Math.imul(h2 + w | 0, 0x85ebca6b) ^ (h2 >>> 13); };
+  const arr = a => { const f = a instanceof Float32Array ? a : new Float32Array(a), u = new Uint32Array(f.buffer, f.byteOffset, f.length); word(u.length); for (let i = 0; i < u.length; i++) word(u[i]); };
+  word(srcs.length);
+  for (const s of srcs) { word((s.fixed ? 1 : 0) | (s.rigid ? 2 : 0) | (s.double ? 4 : 0) | (s.N ? 8 : 0) | (s.L ? 16 : 0)); arr(s.P); if (s.N) arr(s.N); if (s.inv) arr(s.inv); }
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0') + '-2';
+}
+function coplanarRuns(log, passEnds) { // [source, triangle, normal's triangle, distance, ...] -> runs of consecutive triangles of a source taking the same step
+  const src = [], tri = [], len = [], ref = [], dist = [], passes = [];
+  for (let i = 0, pass = 0; i < log.length; i += 4) {
+    while (i >= passEnds[pass]) { passes.push(src.length); pass++; }
+    const k = src.length - 1;
+    if (k >= (passes.at(-1) ?? 0) && src[k] === log[i] && tri[k] + len[k] === log[i + 1] && ref[k] === log[i + 2] && dist[k] === log[i + 3]) len[k]++;
+    else { src.push(log[i]); tri.push(log[i + 1]); len.push(1); ref.push(log[i + 2]); dist.push(log[i + 3]); }
+  }
+  return { src: new Int32Array(src), tri: new Int32Array(tri), len: new Int32Array(len), ref: new Int32Array(ref), dist: new Float64Array(dist) };
+}
+function replayCoplanar(srcs, { src, tri, len, ref, dist }) {
+  const moved = new Set(), n = [0, 0, 0];
+  const normal = (P, o) => { // the unsigned plane normal, exactly as separateCoplanar takes it
+    const ux = P[o + 3] - P[o], uy = P[o + 4] - P[o + 1], uz = P[o + 5] - P[o + 2], vx = P[o + 6] - P[o], vy = P[o + 7] - P[o + 1], vz = P[o + 8] - P[o + 2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const a = Math.hypot(nx, ny, nz);
+    nx /= a; ny /= a; nz /= a;
+    if (nx < -1e-4 || (nx < 1e-4 && (ny < -1e-4 || (ny < 1e-4 && nz < 0)))) { nx = -nx; ny = -ny; nz = -nz; }
+    n[0] = nx; n[1] = ny; n[2] = nz;
+  };
+  let pc = -1, pr = -1, pd = 0; // the last piece's source, normal triangle and distance: its later runs take the same step
+  for (let k = 0; k < src.length; k++) {
+    const s = srcs[src[k]], P = s.P, e = s.inv, d = dist[k], own = ref[k] < 0;
+    if (!own && !(src[k] === pc && ref[k] === pr && d === pd)) { normal(P, ref[k] * 9); pc = src[k]; pr = ref[k]; pd = d; }
+    for (let v = tri[k] * 9, v1 = v + len[k] * 9; v < v1; v += 9) {
+      if (own) normal(P, v);
+      const mx = n[0] * d, my = n[1] * d, mz = n[2] * d;
+      for (let q = v; q < v + 9; q += 3) { P[q] += mx; P[q + 1] += my; P[q + 2] += mz; }
+      if (s.L) {
+        const lx = e[0] * mx + e[3] * my + e[6] * mz, ly = e[1] * mx + e[4] * my + e[7] * mz, lz = e[2] * mx + e[5] * my + e[8] * mz;
+        for (let q = v; q < v + 9; q += 3) { s.L[q] += lx; s.L[q + 1] += ly; s.L[q + 2] += lz; }
+      }
+    }
+    if (own) pc = -1;
+    moved.add(s);
   }
   return moved;
 }
@@ -3186,10 +3237,18 @@ createApp({
         srcs.push(worldSrc(o, { fixed: shared, rigid: true, double: mats.some(m => m.side === THREE.DoubleSide) }));
       }
       // again on the moved faces: a face stepped back can land a few cm in front of the next one behind it
-      const t1 = performance.now(), moved = new Set();
-      for (let pass = 0; pass < 3; pass++) { const m = separateCoplanar(srcs); if (!m.size) break; for (const s of m) moved.add(s); }
+      const t1 = performance.now(), sig = coplanarSig(srcs), bake = PACK.BOOT?.coplanar, baking = new URLSearchParams(location.search).has('bake');
+      let moved = new Set();
+      if (bake && bake.sig === sig && !baking) moved = replayCoplanar(srcs, bake);
+      else {
+        const log = [], ends = [];
+        for (let pass = 0; pass < 3; pass++) { const m = separateCoplanar(srcs, 0.08, log); ends.push(log.length); if (!m.size) break; for (const s of m) moved.add(s); }
+        if (baking) window.__bootBake = { sig, ...coplanarRuns(log, ends) }; // tools/bake_boot.mjs collects this
+        else if (PACK.source === 'pack') console.info(`[boot] ${bake ? 'data/pack/boot.tpk.gz is stale' : 'no data/pack/boot.tpk.gz'}: the building faces were separated the slow way. Run node tools/bake_boot.mjs`);
+      }
       for (const s of moved) { s.geo.attributes.position.needsUpdate = true; s.geo.computeBoundingSphere(); s.geo.boundingBox = null; }
-      performance.measure('load:separateCoplanar', { start: t0, end: performance.now(), detail: { prep: t1 - t0 } });
+      if (/[?&]bake/.test(location.search)) window.__bootAfter = coplanarSig(srcs); // ?bake and ?bakecheck: what the faces came to (the bake tool compares the two)
+      performance.measure('load:separateCoplanar', { start: t0, end: performance.now(), detail: { prep: t1 - t0, baked: !!(bake && bake.sig === sig && !baking) } });
       const t2 = performance.now(); gp.noGrass(srcs); performance.measure('load:noGrass', { start: t2, end: performance.now() });
     }
     tStage = performance.now(); const walk = walkOverlay([...lmRoots, ...scene.children.slice(odFrom)]); stage('walkOverlay');

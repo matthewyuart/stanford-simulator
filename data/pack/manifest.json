@@ -21,6 +21,10 @@
   "roofs.tpk.gz": {
    "bytes": 199395,
    "raw": 580440
+  },
+  "boot.tpk.gz": {
+   "bytes": 321893,
+   "raw": 1533416
   }
  },
  "sources": {

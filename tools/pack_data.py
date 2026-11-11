@@ -211,6 +211,8 @@ def main():
         with open(os.path.join(OUT, name), 'wb') as f: f.write(z)
         man['files'][name] = {'bytes': len(z), 'raw': len(raw)}
         print(f'{name:20s} raw {len(raw)/1e3:9.1f} kB  gz {len(z)/1e3:8.1f} kB')
+    boot = os.path.join(OUT, 'boot.tpk.gz')  # tools/bake_boot.mjs: kept (it carries its own hash of what it was baked from)
+    if os.path.exists(boot): man['files']['boot.tpk.gz'] = {'bytes': os.path.getsize(boot), 'raw': len(gzip.decompress(open(boot, 'rb').read()))}
     with open(os.path.join(OUT, 'manifest.json'), 'w') as f: json.dump(man, f, indent=1)
     print(f'total gz {sum(v["bytes"] for v in man["files"].values())/1e3:.1f} kB in {time.time()-t0:.1f}s')
 

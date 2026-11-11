@@ -7,7 +7,7 @@
 // Progress: onProgress(fraction 0..1) as bytes arrive. performance marks/measures are prefixed 'data:'.
 
 const V = globalThis.__dataV ? `?v=${globalThis.__dataV}` : ''; // the deployed page sets this (tools/build.mjs), so data files can be cached forever
-const FILES = ['world.json.gz', 'dtm.tpk.gz', 'dtm_outer.tpk.gz', 'trees.tpk.gz', 'roofs.tpk.gz'];
+const FILES = ['world.json.gz', 'dtm.tpk.gz', 'dtm_outer.tpk.gz', 'trees.tpk.gz', 'roofs.tpk.gz'], BOOT = 'boot.tpk.gz';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const mark = (n, start) => { try { start ? performance.measure(n, start) : performance.mark(n); } catch {} };
 
@@ -33,7 +33,7 @@ async function fetchBytes(url, onBytes, tries = 3) {
 }
 
 // .tpk container: 'TPK1' | u32 header length | JSON {meta, arrays} | 8-aligned typed arrays (optionally byte-shuffled)
-const TYPED = { i8: Int8Array, u8: Uint8Array, i16: Int16Array, u16: Uint16Array, i32: Int32Array, u32: Uint32Array, f32: Float32Array };
+const TYPED = { i8: Int8Array, u8: Uint8Array, i16: Int16Array, u16: Uint16Array, i32: Int32Array, u32: Uint32Array, f32: Float32Array, f64: Float64Array };
 function readTpk(buf) {
   const u8 = new Uint8Array(buf), dv = new DataView(buf);
   if (String.fromCharCode(...u8.subarray(0, 4)) !== 'TPK1') throw new Error('not a TPK1 pack');
@@ -96,6 +96,8 @@ function decodeRoofs(buf) {
   return f;
 }
 
+const undelta = a => { for (let i = 1; i < a.length; i++) a[i] += a[i - 1]; return a; };
+
 function stylesMap(s) { const M = new Map(); for (const [id, i] of s.ids) M.set(id, s.list[i]); return M; }
 
 // On a dev server the raw sources sit next to the pack and other tools keep re-baking them: if any source is newer
@@ -118,7 +120,9 @@ async function loadPack(base, onProgress) {
   const files = FILES.map(f => fetchBytes(base + 'pack/' + f + V, tick));
   const man = await fetch(base + 'pack/manifest.json' + V, { cache: V ? 'default' : 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!man || await stale(base, man)) return null;
-  total = FILES.reduce((s, f) => s + (man.files[f]?.bytes ?? 0), 0); tick(0);
+  // boot.tpk.gz (tools/bake_boot.mjs): answers worked out ahead of time. Optional: only fetched when the manifest lists it.
+  const boot = man.files[BOOT] ? fetchBytes(base + 'pack/' + BOOT + V, tick) : null;
+  total = [...FILES, BOOT].reduce((s, f) => s + (man.files[f]?.bytes ?? 0), 0); tick(0);
   const bufs = await Promise.all(files);
   mark('data:fetch', 'data:fetch-start');
   if (bufs.some(b => !b)) return null;
@@ -129,6 +133,7 @@ async function loadPack(base, onProgress) {
     data: W.data, dtmMeta: GI.meta, dtmBuf: GI.buf, outMeta: GO.meta, outBuf: GO.buf, LIDAR: W.lidar,
     LIDAR_TREES: decodeTrees(trees), ROOFS: { idx: W.roofIdx, f: decodeRoofs(roofs) }, STYLES: stylesMap(W.styles), source: 'pack',
   };
+  try { const b = boot && await boot; if (b) { const { meta, A } = readTpk(b); out.BOOT = { coplanar: { sig: meta.coplanar, src: undelta(A.src), tri: undelta(A.tri), len: A.len, ref: A.ref, dist: A.dist } }; } } catch (e) { console.warn('boot bake unreadable', e); }
   mark('data:decode', 'data:decode-start');
   return out;
 }
