@@ -314,7 +314,7 @@ export function createSky(U, FOG, tier) { // tier: () => 0 | 1 | 2, the quality 
 
       if (A > 0.003) {
         float F = max(cl.b, 1e-3), lr = clamp(cl.r / F, 0.0, 1.0), hr = clamp(cl.g / F, 0.0, 1.0);
-        lr = smoothstep(0.08, 0.8, lr * (0.28 + 0.72 * smoothstep(0.05, 0.6, hr)));  // bases sit in their own shade
+        lr = smoothstep(0.08, 0.8, lr * (0.4 + 0.6 * smoothstep(0.03, 0.4, hr)));  // bases sit in their own shade
         float b3 = lr * 3.0; lr = mix(lr, (floor(b3) + smoothstep(0.3, 0.7, fract(b3))) / 3.0, 0.8); // soft stepped light bands
         float ck = max(dot(v, uKeyDir), 0.0), fwd = ck * ck; fwd *= fwd;
         vec3 lit = mix(uCloudLit, uRimCol, fwd) * (1.1 + 0.45 * fwd);          // luminous sunlit sides, into HDR toward the sun

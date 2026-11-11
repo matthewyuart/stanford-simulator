@@ -100,7 +100,7 @@ uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex; uniform m
 ${WEATHER}
 float cloudShadow(vec3 wp){
   if (uCloudShadow <= 0.0) return 1.0;
-  return 1.0 - uCloudShadow * smoothstep(0.3, 0.8, cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 0.0).x); // the part of the cover thick enough to be a visible cloud
+  return 1.0 - uCloudShadow * smoothstep(0.3, 0.8, cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 2.0).x); // the part of the cover thick enough to be a visible cloud
 }
 float shadowAt(vec3 wp){
   float cs = cloudShadow(wp);

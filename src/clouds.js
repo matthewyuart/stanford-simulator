@@ -13,7 +13,8 @@ vec2 cloudField(vec2 p, float lod){
   return vec2(a.a * 0.48 + b.a * 0.42 + (a.r - 0.4) * 0.5, a.g);
 }
 // cover 0..1 from the field; bias > 0 lets more through (the bank toward the horizon)
-float cloudCov(float m, float cover, float bias){ float t = mix(0.60, 0.34, cover) - bias; return smoothstep(t, t + 0.15, m); }`;
+float cloudRaw(float m, float cover, float bias){ return (m - (mix(0.60, 0.34, cover) - bias)) / 0.15; } // linear: 0 at the edge of the cover, climbing toward the middle of a cell
+float cloudCov(float m, float cover, float bias){ return smoothstep(0.0, 1.0, cloudRaw(m, cover, bias)); }`;
 
 export const WEATHER = /* glsl */`${CLOUD_COVER}
 vec2 cloudWeather(vec2 p, float lod){
