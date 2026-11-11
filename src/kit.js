@@ -48,6 +48,8 @@ export const U = {
   uShadowMap: { value: Object.assign(new THREE.DepthTexture(1, 1), { compareFunction: THREE.LessEqualCompare, needsUpdate: true }) }, // a sampler2DShadow needs a compare-mode depth texture bound, even unused
   uShadowMatrix: { value: new THREE.Matrix4() },
   uShadowTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
+  uCharMap: { value: Object.assign(new THREE.DepthTexture(1, 1), { compareFunction: THREE.LessEqualCompare, needsUpdate: true }) }, uCharMatrix: { value: new THREE.Matrix4() }, uCharOn: { value: 0 }, // the player's own small shadow map (sun shadow map, below)
+  uShadowBias: { value: 0.0008 }, uShadowSlope: { value: 0 }, // depth bias in the sun map's own units: set each frame from the sun's height and the texel size (sun shadow map, below)
   uFocus: { value: new THREE.Vector3() }, // the character's chest: foliage between it and the camera dissolves
   // Shading model. 0 = the paper-theatre look (shade lerps toward uShadeColor). 1 = Genshin/BotW: shade multiplies
   // the surface by a cool sky fill (hue preserved), faces turned from the sun get a lighter fill than cast
@@ -162,9 +164,9 @@ Object.assign(U, {
   uBrushTex: U.uCloudTex, // TOON's brush noise: the same texture object, so sky.js filling uCloudTex fills this too
 });
 export const SHADOW = /* glsl */`
-uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex, uCanopyMap, uKomoTex; uniform mat4 uShadowMatrix; uniform vec4 uKomoR; uniform vec3 uKomoL; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH, uKomoTime, uKomoNight; uniform vec2 uShadowTexel, uCloudDrift, uKomoWind; uniform vec3 uCloudSun; uniform vec4 uKomoA, uKomoB, uKomoT;
+uniform highp sampler2DShadow uShadowMap; uniform float uShadowBias; uniform float uShadowSlope; uniform highp sampler2DShadow uCharMap; uniform mat4 uCharMatrix; uniform float uCharOn; uniform sampler2D uCloudTex, uCanopyMap, uKomoTex; uniform mat4 uShadowMatrix; uniform vec4 uKomoR; uniform vec3 uKomoL; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH, uKomoTime, uKomoNight; uniform vec2 uShadowTexel, uCloudDrift, uKomoWind; uniform vec3 uCloudSun; uniform vec4 uKomoA, uKomoB, uKomoT;
 ${WEATHER}
-float komoFleck = 0.0, komoShade = 0.0;
+float komoFleck = 0.0, komoShade = 0.0; float komoSlope = 0.0; // extra depth bias for this lookup (shadowAtN: a wall the sun grazes)
 float cloudShadow(vec3 wp){
   if (uCloudShadow <= 0.0) return 1.0;
   return 1.0 - uCloudShadow * smoothstep(0.3, 0.8, cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 2.0).x); // the part of the cover thick enough to be a visible cloud
@@ -206,7 +208,7 @@ float komoCanopy(vec3 wp, vec2 uv, float fine){
 float komoSolid(vec3 p){
   vec2 t = p.xy / uShadowTexel - 0.5, f = fract(t), base = (floor(t) + 0.5) * uShadowTexel;
   vec2 wa = 2.0 - f, wb = 1.0 + f, oa = (1.0 / wa - 1.0) * uShadowTexel, ob = (1.0 + f / wb) * uShadowTexel;
-  float z = p.z - 0.0008;
+  float z = p.z - uShadowBias - komoSlope;
   return (wa.x * wa.y * texture(uShadowMap, vec3(base + oa, z)) + wb.x * wa.y * texture(uShadowMap, vec3(base + vec2(ob.x, oa.y), z))
         + wa.x * wb.y * texture(uShadowMap, vec3(base + vec2(oa.x, ob.y), z)) + wb.x * wb.y * texture(uShadowMap, vec3(base + ob, z))) / 9.0;
 }
@@ -217,14 +219,21 @@ float komoAt(vec3 wp, float fine){
   vec4 sc = uShadowMatrix * vec4(wp, 1.0); vec3 p = sc.xyz / sc.w;
   float r = length(p.xy - uKomoR.xy) * 2.0; // from the middle of what the view looks at: shadows fade out toward the rim of the map
   if (r > uKomoR.w || p.z > 1.0) return cs;
-  float s = distance(wp, cameraPosition) > 70.0 ? texture(uShadowMap, vec3(p.xy, p.z - 0.0008)) : komoSolid(p);
+  float s = distance(wp, cameraPosition) > 70.0 ? texture(uShadowMap, vec3(p.xy, p.z - uShadowBias - komoSlope)) : komoSolid(p);
   if (s > 0.004) s *= komoCanopy(wp, p.xy, fine);
+  if (uCharOn > 0.5) { // the student and the bike: the wide map's texels are wider than a leg, so they cast through a small map of their own
+    vec4 pc = uCharMatrix * vec4(wp, 1.0);
+    if (all(lessThan(abs(pc.xy - 0.5), vec2(0.49))) && pc.z < 1.0) s = min(s, texture(uCharMap, vec3(pc.xy, pc.z - 0.0009)));
+  }
   return mix(1.0, s, min(uShadowOn, 1.0) * (1.0 - smoothstep(uKomoR.z, uKomoR.w, r))) * cs;
 }
 float shadowAt(vec3 wp){ return komoAt(wp, 1.0); }
 float shadowSoft(vec3 wp){ return komoAt(wp, 0.0); }
 float shadowAtN(vec3 wp, vec3 n){ float g = 1.0 - smoothstep(0.0, 0.4, dot(n, uKomoL)), wall = 1.0 - smoothstep(0.3, 0.8, abs(n.y)); // walls look up the shadow half a metre out: their own ribs and mouldings don't hatch them
-  return komoAt(wp + n * (0.12 + 0.5 * wall + 1.5 * g * g), 1.0 - 0.7 * wall); }
+  // A surface the sun grazes spans a lot of depth across the filter's footprint: bias by that much (cot of the
+  // incidence x the footprint), or the wall speckles its own lit face.
+  float d = clamp(dot(n, uKomoL), 0.0, 1.0); komoSlope = uShadowSlope * min(sqrt(1.0 - d * d) / max(d, 0.12), 8.0) * wall;
+  float sh = komoAt(wp + n * (0.12 + 0.5 * wall + 1.5 * g * g), 1.0 - 0.7 * wall); komoSlope = 0.0; return sh; }
 vec3 komoGlow(vec3 col){ return col * (1.0 + komoFleck * (1.0 - uKomoNight) * vec3(0.16, 0.1, 0.0)); }`;
 
 // Foliage never blocks the view (as in Genshin / BotW the camera passes through it): fragments close to the
@@ -306,10 +315,9 @@ vec3 toonShadeW(vec3 col, vec3 n, float d, float sh, float s, vec3 wp){
   // so the rim of a fleck glows instead of reading as a dark contour between the shade and the burn.
   // What burns pales toward the sun's own colour, as film does: a fleck on grass is a light warm sage, not neon.
   vec3 pale = uSunTint * dot(lit, vec3(0.2126, 0.7152, 0.0722)) * 1.15;
-  vec3 rim = mix(lit, pale, 0.3) * 1.12, mid = mix(shade, rim * vec3(1.05, 1.0, 0.9), 0.8);
-  // shade -> half-tone -> a pale warm rim -> light (-> burn): the rim sits just inside every sun patch's edge, so a
-  // fleck's edge leads into its burn through lighter tones, and only a hair of plain light is left between them.
-  vec3 c = mix(mix(mix(shade, mid, t1), rim, t2), lit, smoothstep(0.94, 1.0, L));
+  // A regular shadow edge: shade straight to light, no rim and no half-tone band (the pale rim read as a halo round
+  // every cast shadow). Only a komorebi fleck (burn > 0) keeps its glow, added below.
+  vec3 c = mix(shade, lit, smoothstep(0.25, 0.75, L));
   return mix(c, pale, 0.42 * (1.0 - exp(-burn * 8.0))) * (1.0 + burn);
 }
 // (a macro, so every host's call picks up its own world position: all of them carry vWorld)
@@ -1055,7 +1063,7 @@ class LitePipeline {
 export const QUALITY = {
   low: { name: 'Low', dpr: 1, px: 1.0e6, shadow: 1024, shadowEvery: 3, post: false, detail: 0.45 },
   medium: { name: 'Medium', dpr: 2, px: 2.3e6, shadow: 2048, shadowEvery: 2, post: true, detail: 0.7 },
-  high: { name: 'High', dpr: 2, px: 3.7e6, shadow: 2048, shadowEvery: 1, post: true, detail: 1 }, // px: the most pixels the scene is drawn at (about 1440p); the canvas keeps the screen's
+  high: { name: 'High', dpr: 2, px: 3.7e6, shadow: 4096, shadowEvery: 1, post: true, detail: 1 }, // px: the most pixels the scene is drawn at (about 1440p); the canvas keeps the screen's
 };
 const TIERS = ['low', 'medium', 'high'];
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
@@ -1132,7 +1140,8 @@ export function createApp(cfg) {
   const avatar = cfg.avatar === 'student' ? createAvatar({ scene, seed: cfg.avatarSeed ?? 11, spotFree,
     ground: (x, z, y) => Math.max(heightAt(x, z, y), groundAt(world.platforms, x, z)) }) : null;
   const player = avatar ? avatar.body : figure(cfg.robe ?? ['#d8342c', '#f6ece6'], { hat: true });
-  if (avatar) world.noCast.push(avatar.blob); // the contact shadow is not a thing that casts one
+  if (avatar) { world.noCast.push(avatar.blob); avatar.blob.visible = false; } // the student casts a real shadow now (sun.char); the painted blob under the feet read as a pale halo round it
+  // // the contact shadow is not a thing that casts one
   if (!avatar) scene.add(player);
   const fun = createSettings({ pauseMenu: !!cfg.pauseMenu, resume: () => requestLock() }); // settings.js: the one panel (gear / Esc)
   window.triton.settings = fun;
@@ -1270,7 +1279,11 @@ export function createApp(cfg) {
     }), rt, size };
     U.uCanopyMap.value = sun.canopy.texture;
   };
-  if (cfg.sun) { shadowMap(cfg.sun.size ?? 2048); sun.cam.layers.enable(1); } // layer 1: shadow-only casters (tree canopies)
+  if (cfg.sun) { shadowMap(cfg.sun.size ?? 2048); sun.cam.layers.enable(1);
+    const crt = new THREE.WebGLRenderTarget(512, 512); crt.depthTexture = new THREE.DepthTexture(512, 512);
+    Object.assign(crt.depthTexture, { compareFunction: THREE.LessEqualCompare, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    sun.char = { rt: crt, cam: new THREE.OrthographicCamera(-3.2, 3.2, 3.2, -3.2, 1, 60) }; U.uCharMap.value = crt.depthTexture;
+    renderer.setRenderTarget(crt); renderer.clear(); renderer.setRenderTarget(null); } // drawn into once now: sampling a depth texture nothing has been drawn into is a GL error // layer 1: shadow-only casters (tree canopies)
 
   // ---- quality: preset + (in Auto) a resolution governor driven by real frame times
   // Auto (the default) starts on High and holds the frame rate by drawing the scene at fewer pixels (scale: the share of
@@ -1351,6 +1364,11 @@ export function createApp(cfg) {
     U.uKomoR.value.set(0.5 + (a0 - ka * step) / (2 * S), 0.5 + (b0 - kb * step) / (2 * S), edge * 0.8, edge);
     const lh = Math.hypot(L.x, L.z), ly = Math.max(L.y, 0.12), kA = U.uKomoA.value; // the light's slope and azimuth
     kA.x = L.x / ly; kA.y = L.z / ly; kA.w = 1 / ly;
+    { // Depth bias: just what one texel's slope across flat ground needs at this sun height (a fixed 0.0008 of the 1.4 km
+      // range was 1.1 m, so nothing within a metre of the ground cast: no shadow for people, bikes, benches or kerbs).
+      const texel = (cam.right - cam.left) / (U.uShadowTexel.value.x > 0 ? 1 / U.uShadowTexel.value.x : 2048);
+      U.uShadowBias.value = Math.min(1.1, 0.06 + 3.0 * texel * lh / ly) / (cam.far - cam.near);
+      U.uShadowSlope.value = 1.6 * texel / (cam.far - cam.near); }
     // Flecks: High only, none with the sun under ~25 degrees, none from the air; the leafy outline: High, near the ground.
     const high = Q.shadowEvery <= 1 ? 1 : 0, low = 1 - THREE.MathUtils.smoothstep(sunE.y - heightAt(sunE.x, sunE.z), 16, 26);
     U.uKomoB.value.set(lh > 1e-4 ? L.x / lh : 1, lh > 1e-4 ? L.z / lh : 0, Math.min(1, Math.max(L.y, 0.36)), high * low > 0.01 ? 1 : 0);
@@ -1363,6 +1381,18 @@ export function createApp(cfg) {
     renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
     scene.overrideMaterial = null;
     world.shadowPass?.(false);
+    { // The player's own map: 6.4 m across round them (1.25 cm texels), just the body and the bike, so they cast a plain
+      // body-shaped shadow on everything near them (the 300 m map's 15 cm texels cannot hold a person).
+      const cs = [avatar?.body, avatar?.bikeMesh].filter(o => o && o.visible), cc = sun.char;
+      U.uCharOn.value = cs.length ? 1 : 0;
+      if (cs.length) {
+        cc.cam.position.copy(center).addScaledVector(L, 30); cc.cam.lookAt(center); cc.cam.updateMatrixWorld();
+        U.uCharMatrix.value.copy(bias).multiply(cc.cam.projectionMatrix).multiply(cc.cam.matrixWorldInverse);
+        const ac = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(cc.rt); renderer.clear();
+        for (const m of cs) { const mat = m.material; m.material = depthMat; renderer.render(m, cc.cam); m.material = mat; }
+        renderer.autoClear = ac;
+      }
+    }
     // The canopy map, with the same camera in the same frame; redrawn only when the camera steps, the light turns or the
     // trees in it change (they don't sway in it).
     const cs = world.canopyScene, key = cs ? `${ka},${kb},${L.x.toFixed(5)},${L.y.toFixed(5)},${L.z.toFixed(5)},${cs.userData.version}` : '';

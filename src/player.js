@@ -303,7 +303,7 @@ function castFromFeet(mesh) {
   let saved = 0, sx = 0, sy = 0, sz = 0;
   mesh.onBeforeRender = (r, s, cam) => {
     if (cam !== window.triton?.sunMaps?.()?.cam) return;
-    const e = mesh.matrixWorld.elements, L = U.uLightDir.value, d = (cam.far - cam.near) * 0.0008 + 0.02;
+    const e = mesh.matrixWorld.elements, L = U.uLightDir.value, d = (cam.far - cam.near) * (U.uShadowBias?.value ?? 0.0008) * 0.5;
     sx = e[12]; sy = e[13]; sz = e[14]; saved = 1; e[12] += L.x * d; e[13] += L.y * d; e[14] += L.z * d;
   };
   mesh.onAfterRender = () => { if (saved) { const e = mesh.matrixWorld.elements; e[12] = sx; e[13] = sy; e[14] = sz; saved = 0; } };
