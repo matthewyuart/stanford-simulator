@@ -106,9 +106,12 @@ function mixPalette(a, b, t) {
 // by the map's mips. Under a crown the shade is broken by sun flecks: each is the image of the sun through one gap in
 // the leaves, a beam along the light, so it lands as an ellipse on the ground and falls the same on grass, trunks,
 // walls and people. The gaps are a tiling field (uKomoTex, komoTexture below) laid on the world in the plane
-// y = uKomoA.z (the flecks never follow the camera or the shadow map), read at two scales, each opening wider the
-// thinner the canopy overhead, so a crown's outline breaks into flecks and leaf-cluster spots instead of ending in a
-// line. They sway and breathe slowly with the wind (uTime / uWind, as the leaves).
+// y = uKomoA.z (the flecks never follow the camera or the shadow map): three sizes of irregular leaf-gap shapes, most
+// of them small, lying in loose drifts with plain deep shade between. A gap's image grows with the height of the
+// canopy over the receiver (small and crisp on a wall or a shoulder just under the leaves, larger and softer on the
+// ground far below, where the smallest are washed out by the sun's own disc), and more gaps open the thinner the
+// canopy. The canopy shadow's outline is cut from the same field: shade holds on longest in leaf-cluster shapes, so
+// the edge is ragged and leafy. Everything sways and breathes slowly with the wind (uTime / uWind, as the leaves).
 //   shadowAt(wp)   everything: 0 shade .. 1 sun, and up to 1 + uKomoT.y inside a sun fleck (hosts mix(shade, lit, sh),
 //                  so a fleck burns a little past open sun, toward the sun's colour). Also sets:
 //   komoFleck      0 .. 1: this fragment is a sun fleck inside canopy shade (for bloom / warm boosts)
@@ -117,43 +120,52 @@ function mixPalette(a, b, t) {
 //   komoGlow(col)  col warmed and lifted by komoFleck, for hosts that want more burn than the shared mix gives
 // uKomoA: xy = horizontal run of the light per metre of height, z = the gap plane's height, w = path length per metre
 // of height. uKomoB: xy = the sun's azimuth, z = how far a disc across the beam is squashed along it on the ground
-// (clamped), w = unused. uKomoT: x = shade per leaf mass, y = fleck burn, z = canopy map lod, w = fleck detail
+// (clamped), w = unused. uKomoC: the lit part of the ground per octave at opening 1. uCanopyMatrix: the canopy
+// map's own sun matrix (it is redrawn a frame after the depth map). uKomoT: x = shade per leaf mass, y = fleck burn, z = canopy map lod, w = fleck detail
 // (0 on Low: a smooth canopy shade of the same mean).
-// The gap field, 256^2 tiling, 16 cells a side with one gap in each. r, g: two different fields, each the distance to
-// the nearest gap's centre less that gap's own size (so "inside a gap opened by t" is field < t; stored (f + 0.55) / 1.6),
-// b: soft noise (gaps come in clusters, with plain shade between), a: finer noise (leafy outlines).
-function komoTexture(N = 256, C = 16) {
+// The gap field, 512^2, tiling. r, g, b: three octaves (64, 24 and 8 cells a side), one gap per cell. Each gap is an
+// irregular lobed shape with its own size (most small), stretch and turn, in a domain bent by slow noise; the value is
+// the distance from its centre in units of its own radius, halved (so "inside a gap opened to t" is value * 2 < t and
+// every gap grows in proportion). a: slow noise (the drifts). cover: the part of the tile each octave lights at t = 1.
+function komoTexture(N = 512) {
   let s = 90210; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
-  const cells = () => Float32Array.from({ length: C * C * 3 }, rnd), lat = P => Float32Array.from({ length: P * P }, rnd);
-  const field = (pts, u, v) => { const iu = Math.floor(u), iv = Math.floor(v); let g = 9;
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
-      const cx = iu + i, cy = iv + j, k = (((cy % C) + C) % C * C + ((cx % C) + C) % C) * 3, hz = pts[k + 2];
-      g = Math.min(g, Math.hypot(cx + 0.5 + (pts[k] - 0.5) * 0.7 - u, cy + 0.5 + (pts[k + 1] - 0.5) * 0.7 - v) - 0.8 * (hz * hz - 0.36)); }
-    return g; };
+  const lat = P => Float32Array.from({ length: P * P }, rnd);
   const vnoise = (L, P, x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
     const g = (i, j) => L[((j % P + P) % P) * P + ((i % P + P) % P)], a = g(xi, yi), b = g(xi + 1, yi), c = g(xi, yi + 1), d = g(xi + 1, yi + 1);
     return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
-  const A = cells(), B = cells(), L5 = lat(5), L11 = lat(11), L24 = lat(24), L56 = lat(56);
-  const data = new Uint8Array(N * N * 4), enc = g => Math.max(0, Math.min(255, Math.round((g + 0.55) / 1.6 * 255)));
+  const octave = C => { // per cell: centre x, y, radius, stretch, turn, two lobe phases
+    const c = new Float32Array(C * C * 7);
+    for (let i = 0; i < C * C; i++) { const h = rnd(); c.set([0.5 + (rnd() - 0.5) * 0.8, 0.5 + (rnd() - 0.5) * 0.8, 0.07 + 0.36 * h * h * Math.sqrt(h), 1 + 1.3 * rnd() * rnd(), rnd() * Math.PI, rnd() * 6.283, rnd() * 6.283], i * 7); }
+    return { C, c, wx: lat(C / 4), wy: lat(C / 4) }; };
+  const field = (o, u, v) => { const { C, c } = o, W = C / 4;
+    const x = u * C + (vnoise(o.wx, W, u * W, v * W) - 0.5) * 1.1, y = v * C + (vnoise(o.wy, W, u * W, v * W) - 0.5) * 1.1, ix = Math.floor(x), iy = Math.floor(y); let best = 2;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const cx = ix + i, cy = iy + j, k = (((cy % C) + C) % C * C + ((cx % C) + C) % C) * 7, dx = cx + c[k] - x, dy = cy + c[k + 1] - y, r = c[k + 2];
+      if (dx * dx + dy * dy > r * r * 22) continue; // too far to matter (2 radii at the longest stretch)
+      const ca = Math.cos(c[k + 4]), sa = Math.sin(c[k + 4]), ex = (dx * ca + dy * sa) / c[k + 3], ey = dy * ca - dx * sa, th = Math.atan2(ey, ex);
+      best = Math.min(best, Math.hypot(ex, ey) / (r * (1 + 0.24 * Math.sin(3 * th + c[k + 5]) + 0.14 * Math.sin(5 * th + c[k + 6])))); }
+    return best; };
+  const O = [octave(64), octave(24), octave(8)], L3 = lat(3), L7 = lat(7), data = new Uint8Array(N * N * 4), cover = [0, 0, 0];
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const u = (x + 0.5) / N, v = (y + 0.5) / N, k = (y * N + x) * 4;
-    data[k] = enc(field(A, u * C, v * C)); data[k + 1] = enc(field(B, u * C, v * C));
-    data[k + 2] = 255 * (0.65 * vnoise(L5, 5, u * 5, v * 5) + 0.35 * vnoise(L11, 11, u * 11, v * 11));
-    data[k + 3] = 255 * (0.6 * vnoise(L24, 24, u * 24, v * 24) + 0.4 * vnoise(L56, 56, u * 56, v * 56));
+    for (let q = 0; q < 3; q++) { const f = field(O[q], u, v); data[k + q] = Math.round(f * 127.5); if (f < 1) cover[q] += 1 / (N * N); }
+    data[k + 3] = 255 * (0.65 * vnoise(L3, 3, u * 3, v * 3) + 0.35 * vnoise(L7, 7, u * 7, v * 7));
   }
   const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
   t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  t.userData.cover = cover;
   return t;
 }
 Object.assign(U, {
-  uKomoTex: { value: komoTexture() },
+  uKomoTex: { value: komoTexture() }, uKomoC: { value: new THREE.Vector3(0.1, 0.1, 0.1) }, uCanopyMatrix: { value: new THREE.Matrix4() },
   uCanopyMap: { value: null }, uKomoA: { value: new THREE.Vector4(0, 0, 9, 1) }, uKomoB: { value: new THREE.Vector4(1, 0, 1, 0) },
   uKomoT: { value: new THREE.Vector4(1.6, 0.3, 1.5, 1) },
   uKomoTime: U.uTime, uKomoWind: U.uWind, uKomoNight: U.uNight, // the same values under names no host shader declares
   uBrushTex: U.uCloudTex, // TOON's brush noise: the same texture object, so sky.js filling uCloudTex fills this too
 });
+U.uKomoC.value.fromArray(U.uKomoTex.value.userData.cover);
 export const SHADOW = /* glsl */`
-uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex, uCanopyMap, uKomoTex; uniform mat4 uShadowMatrix; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH, uKomoTime, uKomoNight; uniform vec2 uShadowTexel, uCloudDrift, uKomoWind; uniform vec3 uCloudSun; uniform vec4 uKomoA, uKomoB, uKomoT;
+uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex, uCanopyMap, uKomoTex; uniform mat4 uShadowMatrix, uCanopyMatrix; uniform vec3 uKomoC; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH, uKomoTime, uKomoNight; uniform vec2 uShadowTexel, uCloudDrift, uKomoWind; uniform vec3 uCloudSun; uniform vec4 uKomoA, uKomoB, uKomoT;
 ${WEATHER}
 float komoFleck = 0.0, komoShade = 0.0;
 float cloudShadow(vec3 wp){
@@ -161,28 +173,34 @@ float cloudShadow(vec3 wp){
   return 1.0 - uCloudShadow * smoothstep(0.3, 0.8, cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 2.0).x); // the part of the cover thick enough to be a visible cloud
 }
 vec3 komoHash(vec2 p){ vec3 a = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); a += dot(a, a.yzx + 33.33); return fract((a.xxy + a.yzz) * a.zyx); }
-float komoMean(float t){ float m = smoothstep(-0.55, 0.88, t); return m * m * sqrt(m); } // the part of the ground inside a gap opened by t
 // x = the light the canopy over wp lets through (0 .. 1), as flecks when fine > 0.5; y = canopy thickness there (0 .. 1).
-vec2 komoLight(vec3 wp, vec2 uv, float fine){
+vec2 komoLight(vec3 wp, float fine){
+  vec2 uv = (uCanopyMatrix * vec4(wp, 1.0)).xy;
+  if (uv.x < 0. || uv.x > 1. || uv.y < 0. || uv.y > 1.) return vec2(1.0, 0.0);
   vec4 cm = textureLod(uCanopyMap, uv, uKomoT.z);
   if (cm.r < 0.03) return vec2(1.0, 0.0);
   float up = cm.g / cm.r + uKomoA.z - wp.y, T = cm.r * smoothstep(0.3, 2.5, up); // only what is above wp shades it
   if (T < 0.03) return vec2(1.0, 0.0);
-  float open = exp(-T * uKomoT.x), gate = smoothstep(0.03, 0.3, T), dist = distance(wp, cameraPosition);
-  float hr = min(up * uKomoA.w, 30.0), big = smoothstep(1.0, 14.0, hr); // a higher canopy throws larger, softer flecks: the big gaps open, the small ones close
-  float tA = 1.25 * open * mix(1.12, 0.72, big), tB = 1.25 * open * mix(0.7, 1.15, big), a = komoMean(tA), b = komoMean(tB);
+  float open = exp(-T * uKomoT.x), dist = distance(wp, cameraPosition), hr = min(up * uKomoA.w, 30.0); // hr: how far the light falls from the leaves to here
+  // each octave's gaps scale with hr: the small ones are crisp just under the leaves and gone far below, the large ones the other way
+  vec3 tt = (0.45 + 0.75 * open) * vec3(1.25 - 1.25 * smoothstep(3.5, 12.0, hr), mix(0.4, 1.2, smoothstep(0.8, 6.0, hr)), 0.7 * smoothstep(3.0, 11.0, hr));
+  vec3 lit = min(uKomoC * tt * tt, vec3(1.0)); // the mean: what a gap field opened to tt lights
+  float shade = smoothstep(0.05, 0.4, T);
   if (fine * uKomoT.w > 0.5 && dist < 110.0) { // far off: the mean (never aliases)
-    float fa = smoothstep(14.0, 40.0, dist), fb = smoothstep(45.0, 110.0, dist), soft = 0.006 + 0.0025 * hr + dist * 0.0009;
     vec2 q = wp.xz + uKomoA.xy * (uKomoA.z - wp.y); // where the ray to the sun crosses the gap plane
-    q += uKomoWind * (sin(uKomoTime * 0.9 + dot(q, vec2(0.8, 1.1))) * 0.02); // the boughs sway
-    q = vec2(dot(q, uKomoB.xy) * uKomoB.z, q.x * uKomoB.y - q.y * uKomoB.x); // the beam's cross-section: discs there are ellipses on the ground, long toward the sun
-    vec4 kb = textureLod(uKomoTex, vec2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) * 0.075 + 0.37, log2(max(dist * 0.02, 1.0)));
-    float grp = mix(0.35, 1.65, smoothstep(0.3, 0.7, kb.b)) + 0.05 * sin(uKomoTime * 0.6 + kb.b * 25.0); // clusters, breathing
-    b = mix(1.0 - smoothstep(-soft * 1.2, soft * 1.2, kb.g * 1.6 - 0.55 + (kb.a - 0.5) * 0.12 - tB * grp), b, fb);
-    if (fa < 1.0) { vec4 ka = textureLod(uKomoTex, q * 0.2, log2(max(dist * 0.05, 1.0)));
-      a = mix(1.0 - smoothstep(-soft * 3.2, soft * 3.2, ka.r * 1.6 - 0.55 + (ka.a - 0.5) * 0.2 - tA * grp), a, fa); }
+    q += uKomoWind * (sin(uKomoTime * 0.9 + dot(q, vec2(0.8, 1.1))) * 0.012); // the boughs sway
+    q = vec2(dot(q, uKomoB.xy) * uKomoB.z, q.x * uKomoB.y - q.y * uKomoB.x); // the beam's cross-section: shapes there lie long toward the sun on the ground
+    float lod = log2(max(dist * 0.055, 1.0));
+    vec4 k = textureLod(uKomoTex, q * 0.125, lod), d = textureLod(uKomoTex, vec2(q.x * 0.8 + q.y * 0.6, q.y * 0.8 - q.x * 0.6) * 0.027 + 0.37, max(lod - 2.2, 0.0));
+    tt *= mix(0.3, 1.3, smoothstep(0.36, 0.64, d.a)) * (1.0 + 0.06 * sin(uKomoTime * 0.6 + d.a * 25.0)); // drifts of flecks, breathing
+    vec3 soft = (0.003 + 0.0014 * hr + dist * 0.0005) * vec3(40.0, 15.0, 5.0); // the sun's disc blurs a gap's image more the further it falls (kept crisper than life); in radii per octave
+    vec3 fl = 1.0 - smoothstep(tt - soft, tt + soft, k.rgb * 2.0);
+    lit = mix(fl, lit, smoothstep(vec3(10.0, 28.0, 55.0), vec3(26.0, 64.0, 110.0), vec3(dist)));
+    // the outline: thin canopy keeps its shade only inside leaf-cluster shapes (the same field, read large)
+    float leaf = min(d.g * 2.0, d.r * 2.0 + 0.35) * 0.5;
+    shade = mix(smoothstep(-0.03, 0.03, T - 0.07 - 0.3 * leaf), shade, smoothstep(50.0, 110.0, dist));
   }
-  return vec2(1.0 - gate * (1.0 - a) * (1.0 - b), 1.0 - open);
+  return vec2(1.0 - shade * (1.0 - lit.x) * (1.0 - lit.y) * (1.0 - lit.z), 1.0 - open);
 }
 // The depth map, bilinear-weighted 4x4 PCF (a smooth 3x3 tent): shadow edges slide continuously instead of stepping
 // a texel at a time, so eave shadows leave no dotted streaks on walls and lawns. The same filter as 16 depth compares,
@@ -202,7 +220,7 @@ float komoAt(vec3 wp, float fine){
   vec4 sc = uShadowMatrix * vec4(wp, 1.0); vec3 p = sc.xyz / sc.w;
   if (p.x < 0. || p.x > 1. || p.y < 0. || p.y > 1. || p.z > 1.) return cs;
   float s = komoSolid(p);
-  if (s > 0.004) { vec2 k = komoLight(wp, p.xy, fine); komoShade = k.y; komoFleck = k.y * k.y * k.x * s * fine;
+  if (s > 0.004) { vec2 k = komoLight(wp, fine); komoShade = k.y; komoFleck = k.y * k.y * k.x * s * fine;
     s *= k.x * (1.0 + uKomoT.y * k.y * k.y * fine * (1.0 - uKomoNight)); } // a fleck in deep shade burns brighter than the open ground beside the tree
   return mix(1.0, s, min(uShadowOn, 1.0)) * cs;
 }
@@ -1304,12 +1322,12 @@ export function createApp(cfg) {
     const hidden = [sky, mirror, ...world.noCast].filter(Boolean), was = hidden.map(o => o.visible); // put back as they were (a hidden web stays hidden)
     for (const o of hidden) o.visible = false;
     const st = world.shadowStatic?.(), at = `${ka},${kb},${L.x.toFixed(5)},${L.y.toFixed(5)},${L.z.toFixed(5)}`; // st: { roots: scene children that never move, version }
-    scene.overrideMaterial = depthMat; sunStats.frames++;
+    scene.overrideMaterial = depthMat; sunStats.frames++; let redrew = false;
     if (!st) { world.shadowPass?.(true); renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); world.shadowPass?.(false); }
     else {
       const { still, size } = sun, key = `${at},${st.version}`, gl = renderer.getContext(), auto = renderer.autoClear;
       if (key !== still.key) { // the still things, alone
-        still.key = key; sunStats.still++;
+        still.key = key; sunStats.still++; redrew = true;
         const rest = scene.children.filter(o => o.visible && !st.roots.has(o));
         for (const o of rest) o.visible = false;
         world.shadowPass?.(true); renderer.setRenderTarget(still); renderer.clear(); renderer.render(scene, cam); world.shadowPass?.(false);
@@ -1327,8 +1345,8 @@ export function createApp(cfg) {
     scene.overrideMaterial = null;
     // the canopy map changes only when the map steps, the light turns or the set of trees in it does (they don't sway in it)
     const cs = world.canopyScene, key = cs ? `${at},${cs.userData.version}` : '';
-    if (cs && key !== canopy.key) {
-      canopy.key = key; sunStats.canopy++;
+    if (cs && key !== canopy.key && (!redrew || !canopy.key)) { // never in the same frame as the still depth: the cost of a step is spread over two
+      canopy.key = key; sunStats.canopy++; U.uCanopyMatrix.value.copy(U.uShadowMatrix.value);
       const al = renderer.getClearAlpha(); renderer.getClearColor(sunClear);
       renderer.setRenderTarget(canopy); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(cs, cam); renderer.setClearColor(sunClear, al);
     }
