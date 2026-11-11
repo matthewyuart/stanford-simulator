@@ -13,6 +13,7 @@
   else if (view === 'quad') stand(0, -40, Math.atan2(-(S.churchM[0] - 0), -(S.churchM[1] + 40)));
   else if (view === 'aerial') { stand(98, -650, 0); T.freeCam = { pos: [98, S.heightAt(98, -650) + 120, -650], at: [60, S.heightAt(60, -250), -250] }; }
   else stand(S.pos.x, S.pos.z, Math.atan2(d[0], d[1]));
+  if (window.__scenePx) T.composer?.setScenePixels(window.__scenePx); // e.g. 1e6: what is left is the cost that does not scale with pixels (vertices, draw calls)
   T.step(90);
   const px = new Uint8Array(4), sync = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
   const once = (n = 24) => { T.step(3); sync(); const a = performance.now(); T.step(n); sync(); return (performance.now() - a) / n; };
@@ -32,11 +33,10 @@
     'no character': () => hide([T.player?.avatar?.body, T.player?.bike?.group ?? T.player?.bike].filter(x => x && 'visible' in x)),
     'no world layers at all': () => hide(all),
     'nothing drawn in the scene pass': () => hide(T.scene.children),
-    'half resolution': () => { const pr = R.getPixelRatio(); T.setQuality('medium'); return () => T.setQuality(window.__benchQuality ?? 'high'); },
   };
   for (const k of Object.keys(S.layers)) cases['no ' + k] = () => hide(layerObjs(k));
   const res = Object.fromEntries(Object.keys(cases).map(k => [k, Infinity])), cpu = { base: Infinity };
-  for (let round = 0; round < 4; round++) for (const [k, f] of Object.entries(cases)) {
+  for (let round = 0; round < 3; round++) for (const [k, f] of Object.entries(cases)) {
     const undo = f(); T.step(4); res[k] = Math.min(res[k], once()); undo();
     if (k === 'base') cpu.base = Math.min(cpu.base, cpuOnce());
   }

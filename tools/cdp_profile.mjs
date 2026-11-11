@@ -11,7 +11,7 @@ import { join } from 'node:path';
 const arg = (k, d) => { const i = process.argv.indexOf('--' + k); return i < 0 ? d : (process.argv[i + 1]?.startsWith('--') || i + 1 >= process.argv.length ? true : process.argv[i + 1]); };
 const URL_ = arg('url', 'http://localhost:5190/'), RUNS = +arg('runs', 1);
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
-const W = 1276, H = 1598, DPR = 2, PORT = 9300 + Math.floor(Math.random() * 500);
+const W = +arg('w', 1276), H = +arg('h', 1598), DPR = +arg('dpr', 2), PORT = 9300 + Math.floor(Math.random() * 500);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
 const dir = mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), 'triton-cdp-'));
@@ -166,6 +166,7 @@ for (let run = 0; run < RUNS; run++) {
     if (arg('evalfile', false)) { // --evalprof: CPU profile of the evaluated script; --out file: write its JSON result there
       const { readFileSync, writeFileSync } = await import('node:fs'), prof = arg('evalprof', false);
       if (prof) { await r.P.S('Profiler.enable'); await r.P.S('Profiler.setSamplingInterval', { interval: 200 }); await r.P.S('Profiler.start'); }
+      if (arg('set', false)) await r.P.ev(`(Object.assign(window, ${arg('set')}), 1)`); // --set '{"__passView":"quad"}': globals the script reads
       const res = JSON.stringify(await r.P.ev(readFileSync(arg('evalfile'), 'utf8'), 600000), null, 1);
       if (prof) console.log(summarizeProfile((await r.P.S('Profiler.stop')).profile, 40));
       if (arg('out', false)) writeFileSync(arg('out'), res); else console.log('evalfile:', res);

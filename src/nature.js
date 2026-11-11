@@ -174,6 +174,16 @@ export function grass({ height, mask, colors, lush = null, dry = null, spacing =
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // (a dropped dab: all its vertices off-screen)
       float span = 2.0 * uRadius;
       vec2 wxz = aOffset + span * floor((uCenter.xz - aOffset) / span + 0.5);
+      #ifndef GRASS_REF
+      // Most dabs of the tile are not in the picture, and each costs ~40 noise lookups a vertex below. Dropped here, before
+      // any of it: dabs that cannot reach the view (further outside it than a dab's own reach: its height, its width, the
+      // tuft's pull), and dabs the rank test below is certain to drop (within the metre a tuft can pull one).
+      { vec3 r0 = vec3(wxz.x, terrainH(wxz), wxz.y); vec4 cp = projectionMatrix * viewMatrix * vec4(r0, 1.0);
+        float reach = 1.5 + uBladeH * (1.0 + uHeightVar) * 2.0 + uBladeW * 1.5 * (1.0 + uGrow * distance(r0, cameraPosition)) * max(uDryW, 1.0), cm = reach * max(projectionMatrix[0][0], projectionMatrix[1][1]);
+        if (cp.w < -reach || abs(cp.x) > cp.w + cm || abs(cp.y) > cp.w + cm) return;
+        float keepMax = (1.0 - uThin * smoothstep(uRadius * 0.5, uRadius * 1.7, max(distance(wxz, cameraPosition.xz) - 1.0, 0.0))) * (1.0 - smoothstep(0.8, 0.98, max(length(wxz - uCenter.xz) - 1.0, 0.0) / uRadius));
+        if (keepMax <= aRand.w) return; }
+      #endif
       // tufts: dabs gather toward the heart of their clump, stand taller there and splay out of it
       vec3 cl = turfClump(wxz); vec2 to = gClumpTo * uTuft * (0.5 + 0.5 * cl.x) * (1.0 - ovalMow(wxz, 1.0).x); float tod = length(gClumpTo);
       wxz += to;
