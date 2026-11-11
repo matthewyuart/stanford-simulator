@@ -1436,12 +1436,6 @@ function buildingMat() {
         col = mix(col, mix(uShadeColor * 0.5, vCol * uFill * 0.42, uShadeModel), arch); // deep arcade shadow
         open = max(glass * 0.5, arch * 0.92);
       }
-      if (vWall.z < 0.01 && col.g > col.r * 1.1 && col.g > col.b * 1.3 && col.g < 0.4) { // clipped hedges (plain green faces): leaf dabs in three flat tones, a broader shear mottle, light on the top
-        float ld = distance(vWorld, cameraPosition), lk = 1.0 - smoothstep(14.0, 40.0, ld);
-        vec2 q = (abs(n.y) > 0.6 ? vWorld.xz : vec2(vWorld.x + vWorld.z, vWorld.y * 1.4)) * 8.0; q.x += 0.5 * mod(floor(q.y), 2.0);
-        float h1 = fract(sin(dot(floor(q), vec2(12.9898, 78.233))) * 43758.5453), h2 = fract(sin(dot(floor(q * 0.21 + 3.1), vec2(39.346, 11.135))) * 43758.5453);
-        col *= (1.0 + lk * (floor(h1 * 3.0) * 0.5 - 0.5) * 0.24 + (h2 - 0.5) * 0.12 * (1.0 - smoothstep(40.0, 110.0, ld))) * (1.0 + 0.14 * max(n.y, 0.0));
-      }
       if (abs(n.y) < 0.5) {
         col *= mix(0.8, 1.0, smoothstep(-0.2, 1.3, vWall.y)); // contact darkening at wall bases (fake AO)
         if (vWall.z > 0.01) { // walls that know their height: shade gathering under the eave, a lift toward the top, warm light off the ground low down
@@ -2221,20 +2215,27 @@ function theDish(scene) {
 //   one cheap canopy blob each, sized from the LiDAR crown, out to LOD.far.
 // Shrub sets (`bush`) only draw up close, within LOD.bush.
 const stanfordDebugLayers = {}; // named scene layers, for profiling from the console
-// Clipped hedges are plain green boxes in the landmark chunks (buildingMat). There they get a leaf surface: two scales
-// of mottling, a normal broken up so the sun/shade edge runs soft and leafy round the corners, a lighter top.
+// Clipped hedges are plain green boxes in the landmark chunks (buildingMat). There they are painted like the trees, in
+// leaf dabs: the face is cut into small soft-edged dabs (the nearest of a jittered grid, pinned to the world, elongated
+// like privet leaves), each one flat tone out of three (shade, half-tone, light), a little warmer or cooler than its
+// neighbours, lighter on the clipped top and toward the sun, laid over a darker ground that shows between them. Each dab also tips
+// the normal its own way, so the sun/shade edge runs round a corner as a ragged line of whole dabs. Past ~35 m the dabs
+// melt into the plain colour (no shimmer).
 const HEDGE_GLSL = /* glsl */`
-float hedgeN(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  float n = dot(i, vec3(1.0, 57.0, 113.0));
-  vec4 a = fract(sin(vec4(n, n + 1.0, n + 57.0, n + 58.0)) * 43758.5453), b = fract(sin(vec4(n + 113.0, n + 114.0, n + 170.0, n + 171.0)) * 43758.5453);
-  vec4 m = mix(a, b, f.z); vec2 r = mix(m.xy, m.zw, f.y); return mix(r.x, r.y, f.x); }
 vec3 hedgeLook(vec3 col, inout vec3 n, vec3 wp){
   if (col.r > col.g * 0.8 || col.b > col.g * 0.4) return col; // leaf greens only: painted greens (sage, teal) carry more blue
-  float d = distance(wp, cameraPosition), k = 1.0 - smoothstep(60.0, 140.0, d);
-  float leaf = hedgeN(wp * vec3(17.0, 21.0, 17.0)), clump = hedgeN(wp * 1.6 + 7.1);
-  n = normalize(n + (vec3(hedgeN(wp * 6.0), hedgeN(wp * 6.0 + 19.0), hedgeN(wp * 6.0 + 41.0)) - 0.5) * 0.9 * k + vec3(0.0, 0.3, 0.0));
-  col *= mix(1.0, 0.78 + 0.44 * smoothstep(0.35, 0.65, leaf), k) * (0.92 + 0.16 * clump) * mix(0.84, 1.14, smoothstep(0.3, 0.9, n.y));
-  return col * vec3(1.02, 1.08, 0.94);
+  float d = distance(wp, cameraPosition), k = 1.0 - smoothstep(30.0, 80.0, d), top = smoothstep(0.45, 0.8, n.y);
+  vec2 q = mix(vec2(wp.x * 0.8 + wp.z * 0.6, wp.y * 1.2 + (wp.x - wp.z) * 0.25), wp.xz, top) * 11.0, g = q - 0.5, id = floor(g), f = g - id;
+  float best = 9.0; vec3 hb = vec3(0.5);
+  for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i & 1), float(i >> 1)); vec3 h = komoHash(id + o + 7.0);
+    vec2 dv = o + (h.xy - 0.5) * 0.8 - f; float a = h.z * 6.2831; dv = vec2(dv.x * cos(a) - dv.y * sin(a), (dv.x * sin(a) + dv.y * cos(a)) * 1.7); // each dab a leaf-shaped touch at its own angle
+    float dd = dot(dv, dv) / (0.6 + 0.8 * h.x);
+    if (dd < best) { best = dd; hb = h; } }
+  float dab = 1.0 - smoothstep(0.2, 0.34, best), tone = hb.z + 0.2 * top + 0.3 * (dot(n, uLightDir) * 0.5 + 0.5) - 0.25;
+  float v = mix(0.86, 1.04, smoothstep(0.3, 0.36, tone)) + 0.22 * smoothstep(0.78, 0.84, tone); // three flat mixes
+  n = normalize(n + (hb - 0.5) * 0.8 * k * dab + vec3(0.0, 0.3, 0.0));
+  col *= mix(1.0, mix(0.8, v, dab), k) * mix(vec3(1.0), mix(vec3(1.06, 1.0, 0.88), vec3(0.92, 1.0, 1.1), hb.y), k * dab) * mix(0.9, 1.1, top); // dabs over the darker paint between them
+  return col * vec3(0.9, 0.98, 0.96);
 }`;
 const SUN_EXTENT = 150; // half-width of the sun's shadow box (createApp's sun.extent)
 const LOD = { full: 220, imp: 650, far: 1500, bush: 130, props: 1 }, PALM_K = 1.4, BAND = 0.8, IMP_BAND = 0.88, LEAF_R = 340;
@@ -2386,12 +2387,13 @@ function forest(scene, protos, noCast, renderer) {
   const prelit = new Set([...atlas.info.values()].filter(inf => !inf.gbuf).map(inf => inf.row));
   atlas.rebake = (row = null) => { if (row === null ? prelit.size : prelit.has(row)) bakeImpostors(renderer, protos, atlas, row); }; // time of day: only the rows baked lit (the palm)
   const quad = new THREE.PlaneGeometry(2, 1).translate(0, 0.5, 0);
+  const canopy = new THREE.Scene(); canopy.userData.version = 0; canopy.matrixAutoUpdate = false; // komorebi: the crowns' blobs, drawn only into the canopy map (kit.js renderShadows)
   const sets = protos.map(({ group, leaves, always, bush, size, leaf, tall }, k) => {
     const cap = bush ? MAX_BUSH : MAX_INST;
     const parts = group.children.map(m => {
       const im = new THREE.InstancedMesh(m.geometry, m.material, cap);
-      im.frustumCulled = false; im.count = 0; im.isLeaves = m === leaves; scene.add(im);
-      im.layers.mask = m.layers.mask; // shadow-only canopy casters (trees.js) stay on layer 1
+      im.frustumCulled = false; im.count = 0; im.isLeaves = m === leaves; (m.userData.canopy ? canopy : scene).add(im);
+      im.layers.mask = m.layers.mask; im.caster = !!m.userData.shadowOnly; // shadow-only casters (trees.js) stay on layer 1
       if (im.isLeaves) im.renderOrder = 2; // alpha-tested cards after all plain opaques (cheaper on tile GPUs)
       (stanfordDebugLayers[bush ? 'bushes' : im.isLeaves ? 'leaves' : 'treeBodies'] ??= []).push(im);
       if (im.isLeaves || bush || m.userData.noCast) noCast.push(im);
@@ -2399,7 +2401,9 @@ function forest(scene, protos, noCast, renderer) {
     });
     const imp = atlas.info.get(k) ?? null; // its row in the impostor atlas
     const lc = new THREE.Color(leaf?.[1] ?? '#4f7a3c'), code = Math.round(lc.r * 255) * 65536 + Math.round(lc.g * 255) * 256 + Math.round(lc.b * 255); // far blob colour
-    return { items: [], always, bush, parts, imp, size, code, tall, cast: parts.some(im => !noCast.includes(im)), shown: new Int32Array(cap).fill(-1), near: [] };
+    // drawn: what the camera sees, filled by view (cull). casters: the shadow-only parts, filled by place (castAround).
+    const drawn = parts.filter(im => !im.caster), casters = parts.filter(im => im.caster);
+    return { items: [], always, bush, parts, drawn, casters, imp, size, code, tall, cast: drawn.some(im => !noCast.includes(im)), shown: new Int32Array(cap).fill(-1), near: [] };
   });
   // Canopy blobs with smooth sphere normals: rounder (80 faces) out to MID_R, 20 faces beyond, where they are a
   // few pixels across. Both share one material, so the near/far switch is invisible.
@@ -2475,7 +2479,30 @@ function forest(scene, protos, noCast, renderer) {
       near.sort((a, b) => a[0] - b[0]);
       s.near = near.slice(0, s.bush ? MAX_BUSH : MAX_INST).map(e => e[1]); s.shown.fill(-1);
     }
-    cullAt = null; // re-cull against the camera next frame
+    cullAt = null; castAt = null; // re-cull against the camera, and re-pick the casters, next frame
+  };
+  // Shadow casters (trunks and limbs into the sun's depth map, crowns into the canopy map) are every near tree that can
+  // reach the sun's shadow box, wherever the camera looks: re-picked only after 30 m of travel or when the light
+  // turns, so both maps can be kept from frame to frame (kit.js renderShadows; canopy.userData.version says when not).
+  let castAt = null;
+  const castAround = pos => {
+    const L = U.uLightDir.value;
+    if (castAt && Math.hypot(pos.x - castAt.x, pos.z - castAt.z) < 30 && Math.abs(L.x - castAt.lx) + Math.abs(L.y - castAt.ly) + Math.abs(L.z - castAt.lz) < 0.02) return;
+    castAt = { x: pos.x, z: pos.z, lx: L.x, ly: L.y, lz: L.z };
+    // The shadow map's box, in the sun camera's axes (kit.js renderShadows), wider by the travel before the next pick.
+    const lh = Math.hypot(L.x, L.z), ll = L.length() || 1, rx = lh ? L.z / lh : 1, rz = lh ? -L.x / lh : 0, ux = -rz * L.y / ll, uy = (rz * L.x - rx * L.z) / ll, uz = rx * L.y / ll;
+    for (const s of sets) {
+      if (!s.casters.length) continue;
+      let n = 0;
+      if (U.uShadowOn.value > 0.01 && L.y > 0) for (const it of s.near) {
+        const dx = it.x - pos.x, dz = it.z - pos.z, lim = SUN_EXTENT + it.r + 42;
+        if (Math.abs(dx * rx + dz * rz) > lim || Math.abs(dx * ux + it.cy * uy + dz * uz) > lim) continue;
+        for (const im of s.casters) im.instanceMatrix.array.set(it.m, n * 16);
+        n++;
+      }
+      for (const im of s.casters) { im.count = n; const a = im.instanceMatrix; a.clearUpdateRanges?.(); a.addUpdateRange?.(0, n * 16); a.needsUpdate = true; }
+    }
+    canopy.userData.version++;
   };
   // Every frame, just before drawing: only the near trees inside the view (or, for trees that cast, whose shadow
   // can reach into it) go into the instance buffers, so the camera and shadow passes skip everything behind you.
@@ -2483,7 +2510,7 @@ function forest(scene, protos, noCast, renderer) {
   let cullAt = null, cullX = 0, cullZ = 0, cullL = 0;
   const cull = (camera, pos) => {
     camera.updateMatrixWorld();
-    blobCull.update(camera);
+    blobCull.update(camera); castAround(pos);
     pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const e = pm.elements, L = U.uLightDir.value, keyL = L.x + L.y * 3 + L.z * 7;
     if (cullAt && cullX === pos.x && cullZ === pos.z && cullL === keyL && e.every((v, i) => Math.abs(v - cullAt[i]) < 1e-5)) return; // nothing moved
@@ -2507,17 +2534,18 @@ function forest(scene, protos, noCast, renderer) {
           vis = frustum.intersectsSphere(shp.set(p.set(it.x + sx * len, it.cy, it.z + sz * len), it.r + len));
         }
         if (!vis) continue;
-        if (s.shown[n] !== i) { s.shown[n] = i; dirty = true; for (const im of s.parts) im.instanceMatrix.array.set(it.m, n * 16); }
+        if (s.shown[n] !== i) { s.shown[n] = i; dirty = true; for (const im of s.drawn) im.instanceMatrix.array.set(it.m, n * 16); }
         n++;
       } }
       s.nAll = n;
-      if (n !== s.parts[0].count) dirty = true;
-      if (dirty) for (const im of s.parts) { im.count = n; im.instanceMatrix.needsUpdate = true; }
+      if (n !== s.drawn[0].count) dirty = true;
+      if (dirty) for (const im of s.drawn) { im.count = n; im.instanceMatrix.needsUpdate = true; }
+      if (s.cast && (dirty || s.nCast !== s.wasCast)) { s.wasCast = s.nCast; canopy.userData.version++; } // (a set whose drawn parts cast themselves: none today)
     }
   };
-  const shadowPass = on => { for (const s of sets) if (s.cast && s.nAll !== undefined) for (const im of s.parts) im.count = on ? s.nCast : s.nAll; };
+  const shadowPass = on => { for (const s of sets) if (s.cast && s.nAll !== undefined) for (const im of s.drawn) im.count = on ? s.nCast : s.nAll; };
   const leafMats = protos.filter(p => !p.bush).map(p => p.leaves?.material).filter(Boolean);
-  return { plant, refresh, cull, shadowPass, frustum, sets, leafMats, atlas };
+  return { plant, refresh, cull, shadowPass, frustum, sets, leafMats, atlas, canopy };
 }
 
 // ---------------------------------------------------------------- street furniture
@@ -3172,10 +3200,15 @@ createApp({
     const tSplit = performance.now(), split = splitChunks({ THREE, scene, meshes: stanfordDebugLayers.buildings, mat });
     stanfordDebugLayers.buildings = split.drawn; chunks.clear(); performance.measure('load:splitChunks', { start: tSplit, end: performance.now() });
     world.beforeRender = (cam, pos) => { trees.cull(cam, pos); split.update(cam); }; // kit.js: once per frame, after the camera is placed
-    world.shadowPass = on => { // kit.js: around the sun's depth pass
-      const L = U.uLightDir.value;
-      trees.shadowPass(on); propsUpdate.shadowPass(on, trees.frustum, 10 * Math.min(4, Math.hypot(L.x, L.z) / Math.max(0.05, L.y))); // props stand under 10 m
-    };
+    world.canopyScene = trees.canopy; // kit.js renderShadows: the crowns' canopy map (komorebi)
+    // kit.js renderShadows. The sun's depth map keeps what never moves (the buildings, the trees' trunks, the street
+    // furniture) from frame to frame and redraws only the rest (the character, the bike, anything not listed here) on
+    // top: shadowStatic names the still things, and its version changes when their set does. shadowPass brackets the
+    // drawing of the still things.
+    const stillRoots = new Set([...split.drawn, ...trees.sets.flatMap(s => s.parts.filter(im => im.parent === scene)), ...stanfordDebugLayers.props]);
+    const allProps = { intersectsSphere: () => true }; // every prop in range casts (only the flower clumps stay out), whichever way the camera looks
+    world.shadowStatic = () => ({ roots: stillRoots, version: trees.canopy.userData.version });
+    world.shadowPass = on => { trees.shadowPass(on); propsUpdate.shadowPass(on, allProps, 0); };
     // Quality detail (0.45 low .. 1 high): grass density, full-tree and far-blob ranges, prop draw distances.
     world.setDetail = k => {
       blades.userData.density(0.35 + 0.65 * k); far.userData.density(0.3 + 0.7 * k);

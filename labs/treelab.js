@@ -10,7 +10,10 @@ const V3 = THREE.Vector3;
 const { presets, draft } = loadPresets();
 const flat = field('0.0'), everywhere = { glsl: name => `float ${name}(vec2 p){ return 1.0; }\n` };
 const SPACING = 30;
-const slots = new Map(); // species -> { pos, group, info }
+const slots = new Map(); // species -> { pos, group, info, crown }
+// Komorebi: the crowns cast through the canopy map (kit.js SHADOW), drawn from a scene of their own, as on the map.
+const canopy = new THREE.Scene(); canopy.userData.version = 0;
+const dropCrown = s => { if (s.crown) { canopy.remove(s.crown); s.crown.geometry.dispose(); s.crown = null; canopy.userData.version++; } };
 let scene, orbit = null, studentAt = null, sel = Object.keys(presets.trees)[0], variant = 0;
 const showAll = { on: true };
 
@@ -26,6 +29,7 @@ createApp({
       if (studentAt) { st.pos.copy(studentAt); studentAt = null; }
       near.userData.follow(orbit ? orbit.st.target : st.pos);
     };
+    world.canopyScene = canopy;
     return world;
   },
 });
@@ -38,15 +42,17 @@ scene.onBeforeRender = (r, s, cam) => { if (window.triton.freeCam) U.uFocus.valu
 
 const layout = () => { // species on a ring, so the camera (outside it, facing in) never looks through another tree
   const keys = Object.keys(presets.trees), R = SPACING * keys.length / (2 * Math.PI);
-  for (const k of slots.keys()) if (!presets.trees[k]) { disposeGroup(slots.get(k).group); slots.delete(k); }
+  for (const k of slots.keys()) if (!presets.trees[k]) { disposeGroup(slots.get(k).group); dropCrown(slots.get(k)); slots.delete(k); }
   keys.forEach((k, i) => { if (!slots.has(k)) slots.set(k, {}); const a = i / keys.length * Math.PI * 2; Object.assign(slots.get(k), { a, pos: new V3(Math.sin(a) * R, 0, Math.cos(a) * R) }); });
 };
 function build(k) {
   const s = slots.get(k), P = presets.trees[k];
-  disposeGroup(s.group);
+  disposeGroup(s.group); dropCrown(s);
   const seed = P.seeds[Math.min(k === sel ? variant : 0, P.seeds.length - 1)];
   const t = makeTree(P, seed);
   t.group.position.copy(s.pos); scene.add(t.group);
+  const crown = t.group.children.find(m => m.userData.canopy);
+  if (crown) { t.group.remove(crown); crown.position.copy(s.pos); crown.visible = showAll.on || k === sel; canopy.add(crown); s.crown = crown; canopy.userData.version++; }
   let tris = 0; t.group.traverse(o => { if (o.isMesh) tris += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count) / 3; });
   s.group = t.group; s.info = { ...t, tris, seed };
   t.group.visible = showAll.on || k === sel;
@@ -67,7 +73,7 @@ const ui = labPanel('Tree lab', 'Every tree type on the map, built from foliage-
 const top = ui.box(), body = ui.box(), foot = ui.box();
 const file = (ui.into(foot), fileButtons(ui, presets, () => presets.trees[sel], () => { layout(); select(presets.trees[sel] ? sel : Object.keys(presets.trees)[0]); }));
 ui.into(foot).section('Scene'); sceneControls(ui, orbit);
-ui.check(showAll, 'on', { label: 'show every tree type', onChange: () => { for (const [k, s] of slots) s.group.visible = showAll.on || k === sel; } });
+ui.check(showAll, 'on', { label: 'show every tree type', onChange: () => { for (const [k, s] of slots) { s.group.visible = showAll.on || k === sel; if (s.crown) s.crown.visible = s.group.visible; } canopy.userData.version++; } });
 if (draft) ui.say('Restored your unsaved draft (Revert drops it).');
 
 const BRANCH = [
