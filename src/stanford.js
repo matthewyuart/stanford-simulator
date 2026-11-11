@@ -1796,7 +1796,8 @@ function separateCoplanar(srcs, D = 0.08, log = null) {
 function coplanarSig(srcs) {
   let h1 = 0x811c9dc5 | 0, h2 = 0x1b873593 | 0;
   const word = w => { h1 = Math.imul(h1 ^ w, 0x01000193); h2 = Math.imul(h2 + w | 0, 0x85ebca6b) ^ (h2 >>> 13); };
-  const arr = a => { const f = a instanceof Float32Array ? a : new Float32Array(a), u = new Uint32Array(f.buffer, f.byteOffset, f.length); word(u.length); for (let i = 0; i < u.length; i++) word(u[i]); };
+  const arr = a => { const f = a instanceof Float32Array ? a : new Float32Array(a), u = new Uint32Array(f.buffer, f.byteOffset, f.length); word(u.length);
+    let x = h1, y = h2; for (let i = 0; i < u.length; i++) { const w = u[i]; x = Math.imul(x ^ w, 0x01000193); y = Math.imul(y + w | 0, 0x85ebca6b) ^ (y >>> 13); } h1 = x; h2 = y; }; // (word(), in locals: 12 M words)
   word(srcs.length);
   for (const s of srcs) { word((s.fixed ? 1 : 0) | (s.rigid ? 2 : 0) | (s.double ? 4 : 0) | (s.N ? 8 : 0) | (s.L ? 16 : 0)); arr(s.P); if (s.N) arr(s.N); if (s.inv) arr(s.inv); }
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0') + '-2';
@@ -3432,7 +3433,7 @@ createApp({
     const warm = { main: null, depth: null, queue: null, kinds: null, frame: 0, off: new URLSearchParams(location.search).has('nowarm') };
     scene.onBeforeRender = (r, s, cam, rt) => { // where the scene really goes: the post chain's target, and the sun's depth target with its material
       if (s !== scene || !rt) return;
-      if (scene.overrideMaterial) warm.depth ??= { cam, rt, mat: scene.overrideMaterial }; else if (cam === camera) warm.main ??= { cam, rt };
+      if (scene.overrideMaterial) { warm.depth ??= { cam, rt, mat: scene.overrideMaterial }; warm.shadowTex = U.uShadowMap.value; } else if (cam === camera) warm.main ??= { cam, rt };
     };
     const kindOf = o => (o.isInstancedMesh ? 1 : 0) | (o.instanceColor ? 2 : 0) | (o.isSkinnedMesh ? 4 : 0);
     const standIn = o => { // the same object, drawn as one triangle (one instance), wherever the camera looks
@@ -3448,6 +3449,7 @@ createApp({
     };
     const warmDraws = () => {
       if (warm.off || !warm.main || ++warm.frame < 4) return;
+      if (warm.depth && U.uShadowMap.value !== warm.shadowTex) return; // a new shadow map (the tier changed) that nothing has been drawn into yet: sampling it is an error
       if (!warm.queue) { // one object for each kind: the one with the fewest vertices (its buffers go up with it)
         const by = new Map(), kinds = new Map();
         scene.traverse(o => {
