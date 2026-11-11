@@ -1364,14 +1364,14 @@ function buildingMat() {
       if (smoothstep(uDetailFar.x, uDetailFar.y, distance(vWorld, cameraPosition)) > detailBayer(gl_FragCoord.xy)) discard;
       #endif
       vec3 col = vCol, n = normalize(vN), em = vec3(0.0); float open = 0.0, drop = 0.0;
-      float type = vWin.x, gmode = vGround.x;
+      float type = vWin.x, gmode = vGround.x, gfl = floor(vGround.y * 0.1 + 0.001), corn = vGround.y - gfl * 10.0; // gfl (facadeOf): 1 not stone, 2 flat roof, 3 both
       // Sandstone walls (keyed on the buff hue, so plaster, concrete, timber and planting stay plain): ashlar in
       // staggered courses, a flat tone per block and a crisp joint line, faded out before it can shimmer.
-      float stone = step(abs(n.y), 0.35) * step(0.3, col.r) * smoothstep(1.45, 1.7, col.r / max(col.b, 0.01)) * step(col.r * 0.58, col.g) * step(col.g, col.r);
+      float stone = step(abs(n.y), 0.35) * step(0.3, col.r) * smoothstep(1.45, 1.7, col.r / max(col.b, 0.01)) * step(col.r * 0.58, col.g) * step(col.g, col.r) * step(abs(gfl - 2.0), 0.5 + 1.5 * step(gfl, 0.5));
       if (stone > 0.0) {
         vec2 hn = normalize(n.xz + 1e-5); float su = dot(vWorld.xz, vec2(-hn.y, hn.x)), cy = vWorld.y / 0.42, row = floor(cy);
         float bu = su / 1.2 + 0.5 * mod(row, 2.0) + fract(row * 0.37) * 0.3, fwv = fwidth(vWorld.y), fwu = fwidth(su);
-        float kd = (1.0 - smoothstep(0.05, 0.19, max(fwv, fwu))) * stone, flatF = step(fwidth(n.x) + fwidth(n.z), 0.01);
+        float kd = (1.0 - smoothstep(0.035, 0.11, max(fwv, fwu))) * (1.0 - smoothstep(40.0, 115.0, distance(vWorld, cameraPosition))) * stone, flatF = step(fwidth(n.x) + fwidth(n.z), 0.01);
         float bh = fract(sin(dot(vec2(floor(bu), row), vec2(12.9898, 78.233))) * 43758.5453);
         float dy = (0.5 - abs(fract(cy) - 0.5)) * 0.42, dx = (0.5 - abs(fract(bu) - 0.5)) * 1.2;
         float joint = max(1.0 - smoothstep(0.011, 0.011 + fwv, dy), flatF * (1.0 - smoothstep(0.011, 0.011 + fwu, dx)));
@@ -1388,8 +1388,9 @@ function buildingMat() {
         if (gmode > 0.5 && gmode < 1.5) first = max(fh, spring + aspan * 0.5 + 0.7);
         float fl = floor(max(v, 0.0) / fh), fy = v - fl * fh;
         float glass = 0.0, frameM = 0.0, recess = 0.0, arch = 0.0;
-        float sunU = dot(uLightDir.xz, vec2(-n.z, n.x)), sgnU = sunU < 0.0 ? -1.0 : 1.0, revW = 0.05 + 0.16 * min(abs(sunU) * 1.5, 1.0); // the jamb on the sun's side shades the glass beside it
-        if (v > first + 0.2 && v > 0.6 && v < top - vGround.y - 0.35) {
+        float wu = dot(vWorld.xz, vec2(-n.z, n.x)), uDir = dFdx(u) * dFdx(wu) + dFdy(u) * dFdy(wu) < 0.0 ? -1.0 : 1.0; // which way u runs on this face (courtyard rings run backwards)
+        float sunU = dot(uLightDir.xz, vec2(-n.z, n.x)) * uDir, sgnU = sunU < 0.0 ? -1.0 : 1.0, revW = 0.05 + 0.16 * min(abs(sunU) * 1.5, 1.0); // the jamb on the sun's side shades the glass beside it
+        if (v > first + 0.2 && v > 0.6 && v < top - corn - 0.35) {
           if (type < 1.5 || (type > 4.5 && type < 5.5)) {                 // punched (or gridded) windows
             vec2 p = vec2(cx, fy - sill - wh * 0.5);
             float i = box(p, vec2(ww * 0.5, wh * 0.5)), o = box(p, vec2(ww * 0.5 + 0.1, wh * 0.5 + 0.1));
@@ -1427,7 +1428,7 @@ function buildingMat() {
           glass = max(glass, g * (1.0 - m)); frameM = max(frameM, g * m);
         }
         float avg = type > 3.5 && type < 4.5 ? 0.75 : 0.2;
-        glass = mix(avg * step(0.8, v) * step(v, top - vGround.y), glass, detail);
+        glass = mix(avg * step(0.8, v) * step(v, top - corn), glass, detail);
         arch = mix(gmode > 0.5 && gmode < 1.5 ? 0.45 * step(v, spring + 1.0) : 0.0, arch, detail);
         frameM *= detail; recess *= detail; drop *= detail * (1.0 - frameM);
         if (uNight > 0.0) { // night: a seeded subset of windows lights up, one by one through dusk; shops and arcades glow
@@ -1450,11 +1451,17 @@ function buildingMat() {
         col = mix(col, mix(uShadeColor * 0.5, vCol * uFill * 0.42, uShadeModel), arch); // deep arcade shadow
         open = max(glass * 0.5, arch * 0.92);
       }
+      if (vWall.z < 0.01 && col.g > col.r * 1.1 && col.g > col.b * 1.3 && col.g < 0.4) { // clipped hedges (plain green faces): leaf dabs in three flat tones, a broader shear mottle, light on the top
+        float ld = distance(vWorld, cameraPosition), lk = 1.0 - smoothstep(14.0, 40.0, ld);
+        vec2 q = (abs(n.y) > 0.6 ? vWorld.xz : vec2(vWorld.x + vWorld.z, vWorld.y * 1.4)) * 8.0; q.x += 0.5 * mod(floor(q.y), 2.0);
+        float h1 = fract(sin(dot(floor(q), vec2(12.9898, 78.233))) * 43758.5453), h2 = fract(sin(dot(floor(q * 0.21 + 3.1), vec2(39.346, 11.135))) * 43758.5453);
+        col *= (1.0 + lk * (floor(h1 * 3.0) * 0.5 - 0.5) * 0.24 + (h2 - 0.5) * 0.12 * (1.0 - smoothstep(40.0, 110.0, ld))) * (1.0 + 0.14 * max(n.y, 0.0));
+      }
       if (abs(n.y) < 0.5) {
         col *= mix(0.8, 1.0, smoothstep(-0.2, 1.3, vWall.y)); // contact darkening at wall bases (fake AO)
         if (vWall.z > 0.01) { // walls that know their height: shade gathering under the eave, a lift toward the top, warm light off the ground low down
           float up = clamp(vWall.y / vWall.z, 0.0, 1.0);
-          col *= mix(0.84, 1.0, smoothstep(0.0, 1.0, vWall.z - vWall.y)) * (0.97 + 0.06 * up);
+          col *= mix(gfl > 1.5 ? 1.0 : 0.84, 1.0, smoothstep(0.0, 1.0, vWall.z - vWall.y)) * (0.97 + 0.06 * up);
           col *= 1.0 + vec3(0.075, 0.045, 0.0) * (1.0 - smoothstep(0.4, 3.4, vWall.y)) * step(0.6, vWall.y + 0.6);
         }
       }
@@ -1883,6 +1890,7 @@ function mergeResearch(S, R) {
   if (!R) return S;
   const o = { ...S, win: { ...S.win } };
   if (R.walls?.color) o.wall = R.walls.color;
+  if (R.walls?.material) o.mat = R.walls.material;
   if (R.roof?.color) o.roof = R.roof.color;
   if (R.roof?.shape) o.roofShape = R.roof.shape;
   if (R.roof?.overhang_m != null) o.eave = R.roof.overhang_m;
@@ -1906,7 +1914,7 @@ function facadeOf(S, h) {
     trim: col3(S.trim), glass: col3(S.glass),
     F: [WIN_TYPES[w.type] ?? 1, w.w, Math.min(w.h, fh - 0.8), Math.max(w.sp, w.w + 0.4)],
     G: [Math.min(w.sill, fh - w.h - 0.2), fh, arc.span, arc.spring],
-    D: [GROUND_MODES[S.ground] ?? 0, S.cornice?.h ?? 0],
+    D: [GROUND_MODES[S.ground] ?? 0, Math.min(S.cornice?.h ?? 0, 9) + 10 * ((S.mat && S.mat !== 'sandstone' && S.mat !== 'stone' ? 1 : 0) + (S.roofShape?.startsWith('flat') ? 2 : 0))], // + flags for the shader: researched as not stone (no coursing), flat roof (no eave shade)
   };
 }
 
@@ -2665,7 +2673,8 @@ function streetProps(scene) {
   for (let i = 0; i < ring.length; i++) {
     const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
     for (let t = (30 - acc) % 30; t < L; t += 30) {
-      const x = ax + (bx - ax) * t / L - (bz - az) / L * 2.5, z = az + (bz - az) * t / L + (bx - ax) / L * 2.5;
+      const ez = az + (bz - az) * t / L, off = ez < -215 ? 2.9 + Math.min(1, Math.max(0, (-362 - ez) / 16)) * 1.8 : 2.5; // clear of the border hedge (oval-garden.js: 1.7 m deep, 3.5 m across the Palm Drive end)
+      const x = ax + (bx - ax) * t / L - (bz - az) / L * off, z = ez + (bx - ax) / L * off;
       if (!(FURN?.items ?? []).some(i => FURN.types[i[0]] === 'bench' && Math.hypot(i[1] / 10 - x, i[2] / 10 - z) < 8)) put('bench', x, z, Math.atan2(ovalC[0] - x, ovalC[1] - z)); // a mapped bench wins
     }
     acc = (acc + L) % 30;

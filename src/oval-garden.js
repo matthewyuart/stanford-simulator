@@ -192,27 +192,27 @@ export function ovalHedges({ THREE, frame, heightAt, begin, put }) {
   const toUV = ([x, z]) => { const dx = x - OVAL_C[0], dz = z - OVAL_C[1]; return [dx * UX + dz * UZ, dx * VX + dz * VZ]; };
   const CX = 71, CZ = -296, GAPS = [[85.1, -396.8], [109.8, -390.5], [113.2, -394], [29, -188.6], [52.4, -178.1]];
   let O = [], I = [], Hs = [];
-  // A clipped shrub border, not a prism: a rounded (superellipse) section every 1.3 m, each station a little fatter, thinner
-  // or taller than the last so the outline wanders, rounded noses at the gaps, smooth normals, and a painted
-  // base-to-crown gradient with a tone per station (shear patches). Lumpiness by eye; no photo measured.
-  const shrub = (O, I, hs) => { const st = [], R = 7, pos = [], col = [], idx = [];
-    const hex = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }, LO = hex('#33472c'), MID = hex('#55703c'), HI = hex('#8fa461');
+  // A clipped hedge: a crisp box with chamfered arrises, flat facets (the top catches the light, the sides sit in their own
+  // shade), a station every 1.3 m with a few cm of shear wobble, slightly drawn-in ends. Leaf dabs come from the facade
+  // shader (green PLAIN faces). Proportions by eye from Commons photos of the Oval; nothing measured.
+  const shrub = (O, I, hs) => { const st = [], R = 6, pos = [], col = [], idx = [];
+    const hex = h => { const c = new THREE.Color(h); return [c.r, c.g, c.b]; }, LO = hex('#2f4a2b'), MID = hex('#4f7038'), HI = hex('#7f9c52');
     const mix = (a, b, t) => a.map((x, k) => x + (b[k] - x) * t);
     for (let i = 0; i < O.length - 1; i++) { const m = Math.max(1, Math.round(Math.hypot(O[i + 1][0] - O[i][0], O[i + 1][1] - O[i][1]) / 1.3));
       for (let k = 0; k < m; k++) { const t = k / m; st.push([mix(O[i], O[i + 1], t), mix(I[i], I[i + 1], t), hs[i] + (hs[i + 1] - hs[i]) * t]); } }
     st.push([O[O.length - 1], I[I.length - 1], hs[hs.length - 1]]);
     const n = st.length;
-    st.forEach(([o, q, h], s) => { const e = Math.min(s, n - 1 - s), end = e === 0 ? 0.4 : e === 1 ? 0.84 : 1;
-      const lump = 0.84 + 0.22 * r() + 0.07 * Math.sin(s * 0.9), wob = (r() - 0.5) * 0.3, fat = 0.9 + 0.2 * r(), tone = r();
-      const cx = (o[0] + q[0]) / 2, cz = (o[1] + q[1]) / 2, hx = (o[0] - q[0]) / 2 * fat * end, hz = (o[1] - q[1]) / 2 * fat * end, y0 = gy(cx, cz) - 0.08;
-      for (let k = 0; k < R; k++) { const a = Math.PI * k / (R - 1), c = Math.cos(a), t = Math.pow(Math.max(Math.sin(a), 0), 0.42), w = Math.sign(c) * Math.pow(Math.abs(c), 0.38) + wob * t;
-        pos.push(cx + hx * w, y0 + t * h * 1.12 * lump * (0.45 + 0.55 * end), cz + hz * w);
-        col.push(...mix(mix(LO, MID, Math.min(1, t * 1.5)), HI, Math.max(0, t - 0.5) * 2 * (0.45 + 0.55 * tone))); } });
+    st.forEach(([o, q, h0], s) => { const e = Math.min(s, n - 1 - s), end = e === 0 ? 0.86 : 1, h = h0 * (1.05 + 0.06 * r()), tone = r();
+      const cx = (o[0] + q[0]) / 2, cz = (o[1] + q[1]) / 2, hx = (o[0] - q[0]) / 2 * end, hz = (o[1] - q[1]) / 2 * end, half = Math.hypot(hx, hz) || 1, y0 = gy(cx, cz) - 0.08;
+      const bv = Math.min(0.16, h * 0.25), wb = 1 - bv / half - 0.03, top = mix(MID, HI, 0.55 + 0.45 * tone);
+      const W = [-1, -0.97, -wb, wb, 0.97, 1], Y = [0, h - bv, h, h, h - bv, 0], C = [LO, MID, top, top, MID, LO];
+      for (let k = 0; k < R; k++) { pos.push(cx + hx * W[k], y0 + Y[k], cz + hz * W[k]); col.push(...C[k]); } });
     for (let s = 0; s < n - 1; s++) for (let k = 0; k < R - 1; k++) { const a = s * R + k, b = a + 1, c = a + R, d = c + 1; idx.push(a, b, c, b, d, c); }
-    for (let k = 1; k < R - 1; k++) idx.push(0, k + 1, k, (n - 1) * R, (n - 1) * R + k, (n - 1) * R + k + 1); // close the noses
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.computeVertexNormals();
-    if (g.attributes.normal.getY((R - 1) / 2 + R) < 0) { for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } g.setIndex(idx); g.computeVertexNormals(); }
-    return g.toNonIndexed(); };
+    for (let k = 1; k < R - 1; k++) idx.push(0, k + 1, k, (n - 1) * R, (n - 1) * R + k, (n - 1) * R + k + 1); // end faces
+    const make = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx); const f = g.toNonIndexed(); f.computeVertexNormals(); return f; };
+    let g = make(); // the first station's top quad is triangles 4, 5: it must face up
+    if (g.attributes.normal.getY(4 * 3) < 0) { for (let i = 0; i < idx.length; i += 3) { const t = idx[i + 1]; idx[i + 1] = idx[i + 2]; idx[i + 2] = t; } g = make(); }
+    return g; };
   const flush = () => { if (O.length > 1) put(F, shrub(O, I, Hs), '#55703c', true); O = []; I = []; Hs = []; }; // olive, not lawn green (May 2011 photos, "view of the Oval"); the real shrubs are flecked with white blossom // olive, not lawn green (May 2011 photos, "view of the Oval"); the real shrubs are flecked with white blossom
   smooth.forEach((p, i) => { const dx = CX - p[0], dz = CZ - p[1], L = Math.hypot(dx, dz), keep = p[1] < -215 && !GAPS.some(g => Math.hypot(g[0] - p[0], g[1] - p[1]) < 3.2);
     if (!keep) { flush(); return; }
