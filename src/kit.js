@@ -150,6 +150,7 @@ Object.assign(U, {
   uCanopyMap: { value: null }, uKomoA: { value: new THREE.Vector4(0, 0, 9, 1) }, uKomoB: { value: new THREE.Vector4(1, 0, 1, 0) },
   uKomoT: { value: new THREE.Vector4(1.6, 0.3, 1.5, 1) },
   uKomoTime: U.uTime, uKomoWind: U.uWind, uKomoNight: U.uNight, // the same values under names no host shader declares
+  uBrushTex: U.uCloudTex, // TOON's brush noise: the same texture object, so sky.js filling uCloudTex fills this too
 });
 export const SHADOW = /* glsl */`
 uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex, uCanopyMap, uKomoTex; uniform mat4 uShadowMatrix; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH, uKomoTime, uKomoNight; uniform vec2 uShadowTexel, uCloudDrift, uKomoWind; uniform vec3 uCloudSun; uniform vec4 uKomoA, uKomoB, uKomoT;
@@ -239,7 +240,7 @@ void lodFade(vec3 origin){
 // toonShade(col, n, d, sh, s): d = dot(n, light), sh = shadow-map visibility (0..1), s = shade strength.
 // Hosts declare uShadeColor and uSunTint themselves.
 export const TOON = /* glsl */`
-uniform vec3 uFill, uBounce, uDeep; uniform float uShadeModel, uGold, uSunBurn, uBrush;
+uniform vec3 uFill, uBounce, uDeep; uniform float uShadeModel, uGold, uSunBurn, uBrush; uniform sampler2D uBrushTex; // the shared noise (uCloudTex) under a name of its own: not every host includes SHADOW, which declares that one
 // ---- The light, as the film post expects it (scene-referred, linear):
 //   sunlit       = albedo * uSunTint                      (the exposure anchor: the tone curve leaves it where it is)
 //   open shade   = albedo * uDeep                         (the sky's blue fill: about 2 to 2.5 stops under the sun by day)
@@ -257,7 +258,7 @@ vec3 shadeCap(vec3 shade, vec3 lit){
 // The brush: one read of the shared tileable noise, pinned to the world (a sheared plan projection, so walls get it
 // too) and stretched into strokes. b: dab-sized cells, a: the slow drift between dabs. Mip-mapped, so it melts into
 // its average with distance: far things are painted in fewer, plainer touches and nothing shimmers.
-vec4 brushAt(vec3 wp){ vec2 q = wp.xz + wp.y * vec2(0.37, 0.53); return texture2D(uCloudTex, vec2(q.x * 0.131 + q.y * 0.036, q.y * 0.087 - q.x * 0.024)); }
+vec4 brushAt(vec3 wp){ vec2 q = wp.xz + wp.y * vec2(0.37, 0.53); return texture2D(uBrushTex, vec2(q.x * 0.131 + q.y * 0.036, q.y * 0.087 - q.x * 0.024)); }
 vec3 toonShadeW(vec3 col, vec3 n, float d, float sh, float s, vec3 wp){
   float burn = max(sh - 1.0, 0.0); sh = min(sh, 1.0);
   vec3 lit = col * uSunTint;
