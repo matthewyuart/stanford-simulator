@@ -63,7 +63,7 @@ float gustAt(vec2 p, vec2 wd, float t){
 // Beyond the blades the ground wears their average colour; under them, their root colour. far: xy = centre of the
 // outer blade ring, z = its radius. The same value shades the blade roots, so there is no ring where blades end.
 float turfFar(vec2 p, vec3 far, float camDist){
-  return max(smoothstep(far.z * 0.6, far.z * 0.97, distance(p, far.xy)), smoothstep(45.0, 110.0, camDist)); }
+  return max(smoothstep(far.z * 0.6, far.z * 0.97, distance(p, far.xy)), smoothstep(28.0, 60.0, camDist)); }
 // (seen side-on a field shows mostly tips; from above, mostly the depths between the blades)
 vec3 turfCanopy(vec3 root, vec3 tip, vec3 sheen, float gust, float sheenAmt, vec3 wp, vec3 cam){
   float k = mix(0.5, 0.18, smoothstep(0.15, 0.75, abs(normalize(wp - cam).y)));
@@ -174,7 +174,7 @@ export function grass({ height, mask, colors, lush = null, dry = null, count = 9
       float span = 2.0 * uRadius;
       vec2 wxz = aOffset + span * floor((uCenter.xz - aOffset) / span + 0.5);
       float d = length(wxz - uCenter.xz);
-      float m = grassMask(wxz), lu = lushWarp(wxz, grassLush(wxz), 1.0); // (mask first: the map's lush field reuses its sample)
+      float m = grassMask(wxz), lu = lushWarp(wxz, grassLush(wxz), smoothstep(0.72, 0.97, m)); // (no stray clumps of the other kind right on an edge) // (mask first: the map's lush field reuses its sample)
       // height: full in open turf, shrinking to nothing into an edge (the presence ramp) and at the rim of the tile
       float h = uBladeH * (1.0 + uHeightVar * (aRand.y - 0.5)) * turfCover(wxz, m, lu) * smoothstep(0.54, 0.92, m) * (1.0 - 0.6 * turfRim(wxz, lu)) * (1.0 - smoothstep(uRadius * 0.62, uRadius * 0.98, d));
       if (uInner > 0.) h *= smoothstep(uInner * 0.85, uInner * 1.15, length(wxz - uHole.xz));

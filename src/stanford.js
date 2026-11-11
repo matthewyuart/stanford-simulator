@@ -375,23 +375,14 @@ const SURF = ['#cdc6b8', '#62666f', '#c0ae8e', '#6a6966', '#c9c2b4']; // concret
 const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)', EDGE_LINE = 'rgba(96,86,54,0.18)';
 const CLS_PAVED = '#000080', CLS_ASPHALT = '#0000ff', ASPHALT = '#62666f';
 const cullOf = R => R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + (R.h ?? R.s) + 40]; // R.h: a strip of a window
-const CURB = '#d6d0c3', QUAD_PAVE = '#8c8074', QUAD_BAND = '#b3a58f', SAND_CURB = '#c9ad84';
-// Inner Quad surfaces (photos, e.g. Commons "Stanford University Quad Memorial Church.JPG"): the court is laid in
-// grey-brown brick pavers; the arcade walks in big square tiles set on the diagonal, pale stone alternating with rose.
-const QUAD_TILES = ['#c7bcb0', '#9c6e60'], QUAD_TILE_M = 0.6, ARCADE_W = 4.3;
-const quadPatterns = (() => { const cache = new WeakMap(); return c => {
-  let P = cache.get(c); if (P) return P;
-  const mk = (n, f) => { const cv = document.createElement('canvas'); cv.width = cv.height = n; f(cv.getContext('2d')); return cv; };
-  const tiles = mk(2, g => { g.fillStyle = QUAD_TILES[0]; g.fillRect(0, 0, 2, 2); g.fillStyle = QUAD_TILES[1]; g.fillRect(0, 0, 1, 1); g.fillRect(1, 1, 1, 1); });
-  const r = (k => () => (k = (k * 16807) % 2147483647) / 2147483647)(7);
-  const pave = mk(16, g => { for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { const v = 0.95 + r() * 0.1, b = [0x8c, 0x80, 0x74].map(x => Math.round(x * v));
-    g.fillStyle = `rgb(${b})`; g.fillRect(i, j, 1, 1); } });
-  const deg = AXIS * 180 / Math.PI;
-  P = { tiles: c.createPattern(tiles, 'repeat'), pave: c.createPattern(pave, 'repeat') };
-  P.tiles.setTransform(new DOMMatrix().rotate(deg + 45).scale(QUAD_TILE_M));
-  P.pave.setTransform(new DOMMatrix().rotate(deg).scale(0.22, 0.44));
-  cache.set(c, P); return P;
-}; })();
+const CURB = '#d6d0c3', SAND_CURB = '#c9ad84';
+// Inner Quad surfaces (photos: Commons "Stanford University Quad Memorial Church.JPG", "Stanford University Main Quad -
+// 7 June 2009.jpg"): the court is one even field of rose-beige unit pavers, edged in pale stone against the arcades,
+// with a pale stone disc in front of the church and eight kerbed planted circles; the arcade walks are big square tiles
+// set on the diagonal, cream alternating with grey-mauve. The paint only carries flat fallbacks; groundMat draws all of
+// it from the court's rectangle (joints, bands, tiles and kerbs stay crisp underfoot and fade to flat tone far away).
+const QUAD_PAVE = '#a39487', QUAD_BAND = '#cdbfa6', QUAD_TILES = ['#d2c9ba', '#9f8f8a'], QUAD_TILE_M = 0.62, ARCADE_W = 4.3;
+const QUAD_PLANTER_R = 8.7, QUAD_KERB = 0.55, QUAD_DISC = [17, 6.5]; // m: lawn radius, kerb width; the disc's distance from the church edge, its radius
 const CORE = [60, -120], CORE_R = [620, 900]; // the developed campus, where buildings get irrigated planting
 const GLOBAL = { x0: GX0, z0: GZ0, s: GS };
 function canvas(N, R = GLOBAL) {
@@ -697,7 +688,8 @@ function paintDinkPlaza(c) { // dark asphalt with brick strips: fanning off the 
   for (const d of [-30, -15, 0, 15, 30]) { c.moveTo(-3.2, 370.5 + d * 0.33); c.lineTo(-34, 370.5 + d); } // five, fanning from the foot of the steps (Street View 2011; the Stanford Jazz Workshop photo has them reach the bottom step)
   c.stroke(); c.restore();
 }
-const PAVED = [DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts).map(r => (r.osm = true, r)), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r), osm: !!r.osm }));
+const CLAW_PLAZA = Array.from({ length: 48 }, (_, i) => [72 + 11.8 * Math.cos(i / 48 * 2 * Math.PI), 269 + 11.8 * Math.sin(i / 48 * 2 * Math.PI)]); // White Plaza's fountain stands in paving, out past its ring of seat walls (fountain-presets.js claw)
+const PAVED = [CLAW_PLAZA, DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts).map(r => (r.osm = true, r)), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r), osm: !!r.osm }));
 const PAVED_OVER = PAVED.filter(a => !a.osm); // laid by hand, and painted over the mapped roads
 function paintBookstoreApron(c, fine) { // after the roads: interlocking pavers in a staggered bond, darker patches of wear, mulch beds and tree pits
   if (!inView(bbox(BOOK_APRON)) && !inView(bbox(BOOK_LINK))) return;
@@ -1126,10 +1118,11 @@ function paintGroundInto(c, R) {
   if (inView(bbox(GREEN_FORECOURT))) { c.fillStyle = SURF[0]; trace(c, [GREEN_FORECOURT]); c.fill(); } // ...but no lawn to cut on the Green Library forecourt: the mapped walks crossing it would show as two dark streaks
   for (const k of [2, 0, 4, 3]) strokeRoads(c, cls => cls === k, () => SURF[k]);
   if (R !== GLOBAL && R.s <= 256) { // concrete walks, underfoot only: a faint expansion joint every 3 m
-    c.beginPath(); c.lineCap = 'butt'; c.strokeStyle = 'rgba(96,88,74,0.3)'; c.lineWidth = 0.05;
-    for (const { w, cls, p, box } of ROADS) { if (cls !== 0 || !inView(box)) continue; let s = 1.5;
+    const jg = c.createRadialGradient(R.x0 + R.s / 2, R.z0 + R.s / 2, 50, R.x0 + R.s / 2, R.z0 + R.s / 2, 100); jg.addColorStop(0, 'rgba(96,88,74,0.3)'); jg.addColorStop(1, 'rgba(96,88,74,0)');
+    c.beginPath(); c.lineCap = 'butt'; c.strokeStyle = jg; c.lineWidth = 0.05;
+    for (const { w, cls, p, box } of ROADS) { if (cls !== 0 || !inView(box)) continue; let s = 1.5, left = p.reduce((a, q, i) => i ? a + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0, 0) - 1.5 * w, done = 0; if (left < 3) continue; s = 1.5 * w;
       for (let k = 0; k + 1 < p.length; k++) { const [ax, az] = p[k], [bx, bz] = p[k + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-3) continue; const tx = (bx - ax) / L, tz = (bz - az) / L;
-        for (; s < L; s += 3) { const x = ax + tx * s, z = az + tz * s; c.moveTo(x - tz * w / 2, z + tx * w / 2); c.lineTo(x + tz * w / 2, z - tx * w / 2); } s -= L; } }
+        for (; s < L; s += 3) { if (done + s > left) break; const x = ax + tx * s, z = az + tz * s; c.moveTo(x - tz * w / 2, z + tx * w / 2); c.lineTo(x + tz * w / 2, z - tx * w / 2); } s -= L; done += L; } }
     c.stroke(); c.lineCap = 'round'; }
   strokeRoads(c, (k, r) => r.curb, () => GUTTER); // gutter pans, then the asphalt between them
   strokeRoads(c, k => k === 1, () => SURF[1], r => r.curb ? -2 * GUTTER_W : 0);
@@ -1159,21 +1152,13 @@ function paintGroundInto(c, R) {
       c.beginPath(); c.moveTo(ax + ux * -200 + uz * k * -1 + 0, az + uz * -200 + ux * k); c.lineTo(ax + ux * 200 - uz * k, az + uz * 200 + ux * k); c.stroke();
     }
     c.restore();
-    discs(c, SEQ_TREES.map(([x, z, r]) => [x, z, r + 0.18]), '#bdb5a6'); discs(c, SEQ_TREES, '#6b5a45');
+    const pits = SEQ_TREES.map(([x, z, r]) => [x, z, Math.min(r * 0.4, 1.5)]); // tree pits, not the crowns' footprints (one crown is 8 m: a brown blob across the plaza)
+    discs(c, pits.map(([x, z, r]) => [x, z, r + 0.18]), '#bdb5a6'); discs(c, pits, '#6b5a45');
   }
-  if (inView(bbox(court))) { // Inner Quad: terracotta piazza, sandstone bands at the arcade edge and on both axes, eight planted circles
-    const fine = R !== GLOBAL, QP = fine ? quadPatterns(c) : null;
-    if (fine) c.imageSmoothingEnabled = false;
-    c.strokeStyle = fine ? QP.tiles : '#b29a8c'; c.lineWidth = 2 * ARCADE_W; trace(c, [court]); c.stroke(); // tiled arcade walks (outer half)
-    c.fillStyle = fine ? QP.pave : QUAD_PAVE; trace(c, [court]); c.fill();
-    c.imageSmoothingEnabled = true;
-    c.save(); trace(c, [court]); c.clip();
-    c.strokeStyle = QUAD_BAND; c.lineWidth = 2.4; trace(c, [court]); c.stroke();
-    const t = [Math.cos(AXIS), Math.sin(AXIS)], n = [-t[1], t[0]], L = courtLen;
-    c.lineWidth = 3; c.beginPath(); c.moveTo(courtC[0] - n[0] * L, courtC[1] - n[1] * L); c.lineTo(courtC[0] + n[0] * L, courtC[1] + n[1] * L); c.stroke();
-    c.lineWidth = 1.2; c.beginPath(); c.moveTo(courtC[0] - t[0] * L, courtC[1] - t[1] * L); c.lineTo(courtC[0] + t[0] * L, courtC[1] + t[1] * L); c.stroke();
-    c.restore();
-    discs(c, PLANTERS.map(p => [...p, 9.2]), SAND_CURB); discs(c, PLANTERS.map(p => [...p, 8.7]), LAWN);
+  if (inView(bbox(court))) { // Inner Quad
+    c.strokeStyle = '#b8aca1'; c.lineWidth = 2 * ARCADE_W; trace(c, [court]); c.stroke(); // arcade walks (outer half), court, planters: flat; groundMat draws the paving
+    c.fillStyle = QUAD_PAVE; trace(c, [court]); c.fill();
+    discs(c, PLANTERS.map(p => [...p, QUAD_PLANTER_R + QUAD_KERB]), SAND_CURB); discs(c, PLANTERS.map(p => [...p, QUAD_PLANTER_R]), LAWN);
   }
   CULL = null;
 }
@@ -1506,12 +1491,16 @@ function groundMat(gp, turfFar) {
   return new THREE.ShaderMaterial({
     uniforms: { ...U, uGround: { value: gp.gTex }, uMaskTex: { value: gp.mTex }, uGroundL: { value: gp.lgTex }, uRectL: { value: gp.rectL },
       uGroundM: { value: gp.mgTex }, uMaskM: { value: gp.mmTex }, uRectM: { value: gp.rectM },
-      uRect: { value: new THREE.Vector3(GX0, GZ0, GS) }, uField: C(FIELD), uAsphalt: C(ASPHALT), uTurfFar: turfFar, uGustK: { value: new THREE.Vector2(G.shared.gust, G.shared.sheen) },
+      uRect: { value: new THREE.Vector3(GX0, GZ0, GS) }, uField: C(FIELD), uAsphalt: C(ASPHALT),
+      uQuad: { value: new THREE.Vector4(courtC[0], courtC[1], Math.cos(AXIS), Math.sin(AXIS)) }, uQuadHalf: { value: new THREE.Vector2(courtLen / 2, courtWid / 2) },
+      uQuadPl: { value: Array.from({ length: 8 }, (_, i) => new THREE.Vector2(...(PLANTERS[i] ?? [1e6, 1e6]))) },
+      uQuadCol: { value: [QUAD_PAVE, QUAD_BAND, QUAD_TILES[0], QUAD_TILES[1], SAND_CURB].map(h => new THREE.Color(h)) }, uTurfFar: turfFar, uGustK: { value: new THREE.Vector2(G.shared.gust, G.shared.sheen) },
       uLushA: C(LUSH[0]), uLushB: C(LUSH[1]), uLushS: C(LUSH[2]), uDryA: C(DRY[0]), uDryB: C(DRY[1]), uDryS: C(DRY[2]) },
     vertexShader: /* glsl */`varying vec3 vWorld, vN;
       void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; vN = normal; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */`${FOG}${SHADOW}
     uniform vec3 uLightDir, uShadeColor, uSunTint, uField, uAsphalt, uLushA, uLushB, uLushS, uDryA, uDryB, uDryS; uniform float uShade, uTime;
+    uniform vec4 uQuad; uniform vec2 uQuadHalf, uQuadPl[8]; uniform vec3 uQuadCol[5];
     uniform sampler2D uGround, uMaskTex, uGroundL, uGroundM, uMaskM; uniform vec3 uRect, uRectL, uRectM, uTurfFar; uniform vec2 uWind, uGustK;
     varying vec3 vWorld, vN;
     ${LIGHT}
@@ -1539,6 +1528,26 @@ function groundMat(gp, turfFar) {
         float fade = 1.0 - smoothstep(25.0, 70.0, cd), peb = smoothstep(0.66, 0.74, vnoise(p * 19.0 + 5.0)) * smoothstep(0.42, 0.58, vnoise(p * 61.0));
         col *= 1.0 + dg * fade * ((vnoise(p * 37.0) - 0.5) * 0.26 + (vnoise(p * 83.0 + 2.3) - 0.5) * 0.2 - 0.24 * peb);
       }
+      // The Inner Quad, drawn from its rectangle (u along the long arcades, v toward the church): rose-beige pavers in
+      // running bond, a pale stone edge and a pale disc before the church, kerbed planted circles, diagonal arcade tiles.
+      vec2 qd = p - uQuad.xy, qu = vec2(dot(qd, uQuad.zw), dot(qd, vec2(-uQuad.w, uQuad.z)));
+      float qe = max(abs(qu.x) - uQuadHalf.x, abs(qu.y) - uQuadHalf.y); // m outside the court's edge
+      if (qe < ${ARCADE_W.toFixed(1)}) {
+        float aa = max(fwidth(qe), 1e-3);
+        vec2 t = vec2(qu.x + qu.y, qu.x - qu.y) * ${(0.70711 / QUAD_TILE_M).toFixed(4)}, tw = max(fwidth(t), 1e-4), tf = abs(fract(t * 0.5) - 0.5) * 2.0 - 0.5;
+        vec2 sq = clamp(tf / tw, -0.5, 0.5); float tfade = 1.0 - smoothstep(0.3, 0.8, max(tw.x, tw.y));
+        vec3 tile = mix(uQuadCol[2], uQuadCol[3], mix(0.5, 0.5 - 2.0 * sq.x * sq.y, tfade));
+        vec2 b = qu / vec2(0.4, 0.2), bw = fwidth(b); b.x += 0.5 * mod(floor(b.y), 2.0);
+        vec2 bf = fract(b), jd = min(bf, 1.0 - bf) * vec2(0.4, 0.2); float jw = max(bw.x * 0.4, bw.y * 0.2), pfade = 1.0 - smoothstep(0.2, 0.55, max(bw.x, bw.y));
+        float joint = 1.0 - smoothstep(0.003, 0.006 + jw, min(jd.x, jd.y));
+        vec3 pv = uQuadCol[0] * (1.0 + pfade * ((nhash(floor(b)) - 0.5) * 0.1 - 0.2 * joint));
+        float edge = smoothstep(-1.5 - aa, -1.5 + aa, qe), dd = length(qu - vec2(0.0, uQuadHalf.y - ${QUAD_DISC[0].toFixed(1)})) - ${QUAD_DISC[1].toFixed(1)};
+        pv = mix(pv, uQuadCol[1] * (1.0 - 0.07 * pfade * joint), max(edge, 1.0 - smoothstep(-aa, aa, dd)));
+        pv *= 1.0 - 0.1 * (smoothstep(-1.5 - 0.06 - aa, -1.5 - aa, qe) * (1.0 - edge) + smoothstep(0.06 + aa, aa, dd) * step(0.0, dd)); // a dark joint line round the pale stone
+        float pd = 1e6; for (int i = 0; i < 8; i++) pd = min(pd, distance(p, uQuadPl[i]));
+        pd -= ${(QUAD_PLANTER_R + QUAD_KERB).toFixed(2)}; pv = mix(pv, uQuadCol[4], 1.0 - smoothstep(-aa, aa, pd)); pv *= 1.0 - 0.14 * smoothstep(0.1 + aa, aa, pd) * step(0.0, pd); // kerbs, and their contact line
+        col = mix(mix(pv, tile, smoothstep(-aa, aa, qe)), col, smoothstep(${(ARCADE_W - 0.3).toFixed(1)}, ${ARCADE_W.toFixed(1)}, qe));
+      }
       float p120 = vnoise(p / 120.0), p45 = vnoise(p / 45.0 + 7.0), p12 = vnoise(p / 12.0 + 3.0);
       col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // paint: warm/cool tint drift
       col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // and value blotches
@@ -1548,7 +1557,7 @@ function groundMat(gp, turfFar) {
       // Turf, in the blades' own colours (nature.js): their root colour under them, their average beyond them.
       vec2 wd = normalize(uWind), mow;
       float detail = 1.0 - smoothstep(70.0, 180.0, cd);
-      float lush = lushWarp(p, mg.g, detail), te = turfCover(p, mk.x, lush) * (1.0 - paved);
+      float lush = lushWarp(p, mg.g, detail * smoothstep(0.72, 0.97, mk.x)), te = turfCover(p, mk.x, lush) * (1.0 - paved);
       // paved walks: calm, with a faintly darker edge. Bare dirt patches: a darker rim inside their outline, a few pebbles.
       col *= 1.0 - 0.09 * paved * smoothstep(0.47, 0.3, mk.y);
       if (lush < 1.0 && paved < 1.0) { float bn = turfBareN(p), peb = smoothstep(0.8, 0.84, vnoise(p * 6.3 + 1.0)) * smoothstep(60.0, 20.0, cd);
