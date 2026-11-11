@@ -177,17 +177,18 @@ class Rig {
   }
 }
 
-// ---------------------------------------------------------------- the student (~1.73 m)
-// Low-poly on purpose: a slightly large head with a faceted cap of hair and two dot eyes (nothing else on the face),
-// a boxy hoodie, straight jeans, chunky sneakers, mitten hands, a small backpack. Seen from behind most of the time,
-// so the silhouette from there (hair, hood, pack, sleeves) is what is modelled.
+// ---------------------------------------------------------------- the student (1.74 m)
+// Low-poly on purpose, with an adult's real proportions: head 23 cm tall and 15.5 wide (7.5 heads to the body),
+// shoulders 42 cm, hips 33, hip joints at 0.90 m and the crotch at 0.80, arms to mid-thigh, sneakers 27 x 10 cm with
+// the ankle 8 cm up. A close faceted cap of hair and two dot eyes (nothing else on the face), a boxy hoodie,
+// straight jeans, mitten hands, a small backpack.
 //
-// The skeleton is the motion data's own (the oil-paint demo's "starter man") at 0.9 of its size, joint for joint,
-// so the clips play on it without any re-fitting and the feet meet the ground where the clips put them.
+// The trunk and hips are the motion data's own skeleton (the oil-paint demo's "starter man") at 0.9 of its size;
+// the legs are a person's (his ankle is 15 cm up), and the clips are fitted to them when the tables are made.
 const POSE_BONES = ['hips', 'torso', 'head', 'uArmL', 'fArmL', 'uArmR', 'fArmR', 'thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR', 'chest', 'neck', 'handL', 'handR'];
-const LEG = [0.36, 0.387], ARM = [0.247, 0.245];
-const HIPS_Y = 0.95, HIPW = 0.08, HIPJ = 0.05, SPINE = 0.055, CHEST = 0.238, SHOULDER = [0.173, 0.113]; // bone offsets (IK walks this chain)
-const FOOT_H = 0.153, BALL = [0.073, 0.134];       // ankle above the sole; the toes' hinge: height, and how far ahead of the ankle
+const LEG = [0.40, 0.42], ARM = [0.28, 0.26];
+const HIPS_Y = 0.95, HIPW = 0.08, HIPJ = 0.05, SPINE = 0.055, CHEST = 0.238, SHOULDER = [0.165, 0.177]; // bone offsets (IK walks this chain)
+const FOOT_H = 0.08, BALL = [0.028, 0.125];        // ankle above the sole; the toes' hinge: height, and how far ahead of the ankle
 const KNEE_Y = FOOT_H + LEG[1], HIP_Y = KNEE_Y + LEG[0], SHO_Y = HIPS_Y + SPINE + CHEST + SHOULDER[1], ELB_Y = SHO_Y - ARM[0], WR_Y = ELB_Y - ARM[1];
 
 function buildStudent(seed, lo = false) {
@@ -197,11 +198,11 @@ function buildStudent(seed, lo = false) {
   B.hips = R.bone('hips', B.root, 0, HIPS_Y, 0);
   B.torso = R.bone('torso', B.hips, 0, HIPS_Y + SPINE, 0);
   B.chest = R.bone('chest', B.torso, 0, HIPS_Y + SPINE + CHEST, 0);
-  B.neck = R.bone('neck', B.chest, 0, 1.4, 0);
-  B.head = R.bone('head', B.neck, 0, 1.47, 0);
-  B.hair = R.bone('hair', B.head, 0, 1.6, 0);
-  B.hoodUp = R.bone('hoodUp', B.head, 0, 1.6, 0);
-  B.hoodDown = R.bone('hoodDown', B.chest, 0, 1.4, -0.1);
+  B.neck = R.bone('neck', B.chest, 0, 1.46, 0);
+  B.head = R.bone('head', B.neck, 0, 1.52, 0);
+  B.hair = R.bone('hair', B.head, 0, 1.62, 0);
+  B.hoodUp = R.bone('hoodUp', B.head, 0, 1.62, 0);
+  B.hoodDown = R.bone('hoodDown', B.chest, 0, 1.44, -0.1);
   B.glider = R.bone('glider', B.root, 0, 1.96, 0.04);
   for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
     B['uArm' + k] = R.bone('uArm' + k, B.chest, SHOULDER[0] * s, SHO_Y, 0);
@@ -213,70 +214,68 @@ function buildStudent(seed, lo = false) {
     B['toe' + k] = R.bone('toe' + k, B['foot' + k], HIPW * s, BALL[0], BALL[1]);
   }
   const X = THREE.BoxGeometry, ball = (r, x, y, z) => T(new THREE.IcosahedronGeometry(r, 0), x, y, z);
-  const HD = L.hoodie, HDK = shade(HD, 0.78), PT = L.pants, PDK = shade(PT, 0.8), CUFF = mixHex(PT, '#dfe6ee', 0.35);
+  const HD = L.hoodie, HDK = shade(HD, 0.78), PT = L.pants, CUFF = mixHex(PT, '#dfe6ee', 0.35);
   const PK = L.pack, PKD = shade(PK, 0.72), PKL = mixHex(PK, '#ffffff', 0.14);
   const SH = L.shoe, SOLE = lum(SH) > 0.6 ? '#cfc8b8' : '#efece4';
 
   // ---- jeans: the seat, then thigh and shin as rigid prisms that share a ball at the knee
-  R.loft(N8, [[0.79, 0.07, 0.075], [0.835, 0.142, 0.1], [0.94, 0.146, 0.104]], { e: 3, bone: B.hips, col: PT });
+  R.loft(N8, [[0.78, 0.07, 0.075], [0.83, 0.155, 0.1], [0.94, 0.16, 0.105]], { e: 3, bone: B.hips, col: PT });
   for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
     const x = HIPW * s, th = B['thigh' + k], sh = B['shin' + k], ft = B['foot' + k], toe = B['toe' + k];
-    R.loft(N6, [[KNEE_Y - 0.02, 0.064, 0.068, 0, x], [KNEE_Y + 0.05, 0.07, 0.077, 0, x], [HIP_Y - 0.07, 0.084, 0.093, 0, x], [HIP_Y + 0.02, 0.076, 0.084, 0, x], [HIP_Y + 0.06, 0.04, 0.045, 0, x]], { bone: th, col: PT, off: 0.5 });
-    R.add(ball(0.072, x, KNEE_Y, 0.004), sh, PT);
-    R.loft(N6, [[0.2, 0.056, 0.06, 0, x], [0.21, 0.061, 0.066, 0, x, CUFF], [0.25, 0.061, 0.066, 0, x, CUFF], [0.251, 0.056, 0.062, 0, x], [0.35, 0.065, 0.076, -0.006, x], [KNEE_Y - 0.03, 0.065, 0.07, 0, x], [KNEE_Y + 0.02, 0.055, 0.06, 0, x]], { bone: sh, col: PT, off: 0.5 });
-    // sneakers: a thick sole and a high collar round the ankle; the toe box is its own piece and hinges at the
-    // ball of the foot, so the heel can lift while the toes stay flat on the ground
+    R.loft(N6, [[KNEE_Y - 0.02, 0.055, 0.06, 0, x], [KNEE_Y + 0.05, 0.062, 0.068, 0, x], [HIP_Y - 0.08, 0.08, 0.088, 0, x], [HIP_Y + 0.02, 0.074, 0.082, 0, x], [HIP_Y + 0.06, 0.04, 0.045, 0, x]], { bone: th, col: PT, off: 0.5 });
+    R.add(ball(0.064, x, KNEE_Y, 0.004), sh, PT);
+    R.loft(N6, [[0.1, 0.04, 0.045, 0, x], [0.11, 0.049, 0.053, 0, x, CUFF], [0.15, 0.049, 0.053, 0, x, CUFF], [0.151, 0.044, 0.049, 0, x], [0.33, 0.056, 0.066, -0.006, x], [KNEE_Y - 0.03, 0.057, 0.062, 0, x], [KNEE_Y + 0.02, 0.05, 0.054, 0, x]], { bone: sh, col: PT, off: 0.5 });
+    // sneakers (27 cm): a sole and a low upper; the toe box is its own piece and hinges at the ball of the foot, so
+    // the heel can lift while the toes stay flat on the ground
     const along = new THREE.Matrix4().set(1, 0, 0, x, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 1); // a prism along z: ring "y" is z, ring z is height
     const shoe = (sec, bone) => { // sections [z, half-width, top]; the sole below, the upper above
-      R.loft(4, sec.map(([z, w]) => [z, w + 0.004, 0.017, 0.017]), { e: 6, off: 0.5, bone, col: SOLE, m: along });
-      R.loft(N6, sec.map(([z, w, top]) => [z, w, (top - 0.03) / 2, 0.03 + (top - 0.03) / 2]), { e: 3, bone, col: SH, m: along });
+      R.loft(4, sec.map(([z, w]) => [z, w + 0.003, 0.0125, 0.0125]), { e: 6, off: 0.5, bone, col: SOLE, m: along });
+      R.loft(N6, sec.map(([z, w, top]) => [z, w, (top - 0.022) / 2, 0.022 + (top - 0.022) / 2]), { e: 3, bone, col: SH, m: along });
     };
-    shoe([[-0.088, 0.036, 0.1], [-0.07, 0.05, 0.19], [0.03, 0.054, 0.19], [0.075, 0.057, 0.12], [BALL[1] + 0.004, 0.06, 0.092]], ft);
-    shoe([[BALL[1] - 0.03, 0.054, 0.08], [BALL[1], 0.06, 0.09], [0.19, 0.057, 0.078], [0.225, 0.04, 0.052]], toe);
-    if (!lo) R.add(T(new X(0.07, 0.012, 0.05), x, 0.172, 0.052, 1, 1, 1, 0.75), ft, shade(SH, 0.86)); // the tongue
+    shoe([[-0.07, 0.03, 0.06], [-0.055, 0.042, 0.108], [0.02, 0.046, 0.108], [0.06, 0.048, 0.076], [BALL[1] + 0.004, 0.05, 0.06]], ft);
+    shoe([[BALL[1] - 0.025, 0.046, 0.052], [BALL[1], 0.05, 0.058], [0.175, 0.047, 0.05], [0.2, 0.034, 0.036]], toe);
   }
 
   // ---- hoodie: one prism from the hem to the collar, bending with the spine; a pocket; the hood lying on the back
   const hb = B.hips, tb = B.torso, cb = B.chest;
-  R.loft(N8, [[0.865, 0.146, 0.104, 0.002, 0, HDK, hb], [0.875, 0.158, 0.114, 0.002, 0, HDK, hb], [0.915, 0.158, 0.114, 0.002, 0, HDK, hb], [0.916, 0.154, 0.111, 0.002, 0, HD, hb],
-    [1.0, 0.152, 0.11, 0.002, 0, HD, hb, tb, 0.6], [1.12, 0.148, 0.108, 0, 0, HD, tb], [1.24, 0.15, 0.11, -0.002, 0, HD, tb, cb, 0.7], [1.34, 0.152, 0.106, -0.004, 0, HD, cb],
-    [1.395, 0.12, 0.09, -0.006, 0, HD, cb], [1.43, 0.066, 0.064, -0.006, 0, HDK, cb]], { e: 3.2, off: 0.5, col: HD });
-  if (!lo) R.add(T(new X(0.19, 0.11, 0.02), 0, 1.03, 0.108), tb, shade(HD, 0.9));                       // kangaroo pocket
-  R.loft(N6, [[1.33, 0.085, 0.03, -0.115], [1.39, 0.122, 0.058, -0.124], [1.45, 0.1, 0.05, -0.1], [1.47, 0.05, 0.03, -0.085]], { bone: B.hoodDown, col: HD });
+  R.loft(N8, [[0.865, 0.155, 0.104, 0.002, 0, HDK, hb], [0.875, 0.168, 0.114, 0.002, 0, HDK, hb], [0.915, 0.168, 0.114, 0.002, 0, HDK, hb], [0.916, 0.163, 0.111, 0.002, 0, HD, hb],
+    [1.0, 0.158, 0.109, 0.002, 0, HD, hb, tb, 0.6], [1.12, 0.152, 0.106, 0, 0, HD, tb], [1.24, 0.154, 0.108, -0.002, 0, HD, tb, cb, 0.7], [1.37, 0.156, 0.104, -0.004, 0, HD, cb],
+    [1.435, 0.12, 0.086, -0.006, 0, HD, cb], [1.475, 0.062, 0.06, -0.006, 0, HDK, cb]], { e: 3.2, off: 0.5, col: HD });
+  if (!lo) R.add(T(new X(0.18, 0.1, 0.02), 0, 1.03, 0.104), tb, shade(HD, 0.9));                        // kangaroo pocket
+  R.loft(N6, [[1.37, 0.08, 0.028, -0.108], [1.42, 0.112, 0.052, -0.115], [1.475, 0.092, 0.045, -0.095], [1.495, 0.045, 0.028, -0.08]], { bone: B.hoodDown, col: HD });
   // hood, up (only when toggled): a faceted shell over the head and the hair, the face left open
-  if (!lo) R.loft(N8, [[1.44, 0.1, 0.06, -0.06], [1.55, 0.122, 0.1, -0.035], [1.66, 0.126, 0.128, -0.012], [1.73, 0.112, 0.118, -0.014], [1.785, 0.06, 0.07, -0.02]], { e: 2.4, off: 0.5, bone: B.hoodUp, col: HD });
+  if (!lo) R.loft(N8, [[1.49, 0.085, 0.055, -0.055], [1.57, 0.1, 0.086, -0.03], [1.66, 0.102, 0.109, -0.012], [1.725, 0.09, 0.099, -0.014], [1.77, 0.045, 0.055, -0.02]], { e: 2.4, off: 0.5, bone: B.hoodUp, col: HD });
 
-  // ---- arms: sleeve prisms sharing a ball at the elbow, a round shoulder, a ribbed cuff, mitten hands (a touch large)
+  // ---- arms: sleeve prisms sharing a ball at the elbow, a round shoulder, a ribbed cuff, mitten hands
   for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
     const x = SHOULDER[0] * s, uA = B['uArm' + k], fA = B['fArm' + k], hd = B['hand' + k];
-    R.add(ball(0.07, x - 0.006 * s, SHO_Y - 0.006, 0), uA, HD);
-    R.loft(N6, [[ELB_Y - 0.01, 0.053, 0.056, 0, x], [SHO_Y - 0.06, 0.061, 0.067, 0, x], [SHO_Y + 0.02, 0.052, 0.056, 0, x]], { bone: uA, col: HD, off: 0.5 });
-    R.add(ball(0.06, x, ELB_Y, -0.002), fA, HD);
-    R.loft(N6, [[WR_Y + 0.005, 0.042, 0.046, 0, x, HDK], [WR_Y + 0.012, 0.051, 0.055, 0, x, HDK], [WR_Y + 0.05, 0.051, 0.055, 0, x, HDK], [WR_Y + 0.051, 0.048, 0.052, 0, x], [ELB_Y - 0.02, 0.054, 0.058, 0, x], [ELB_Y + 0.02, 0.045, 0.049, 0, x]], { bone: fA, col: HD, off: 0.5 });
-    R.loft(N6, [[WR_Y - 0.125, 0.018, 0.03, 0.004, x], [WR_Y - 0.095, 0.028, 0.05, 0.004, x], [WR_Y - 0.04, 0.03, 0.052, 0.002, x], [WR_Y + 0.012, 0.022, 0.034, 0, x]], { e: 3, bone: hd, col: skin, tex: 2 });
-    if (!lo) R.add(T(new X(0.024, 0.055, 0.026), x - 0.004 * s, WR_Y - 0.055, 0.058, 1, 1, 1, -0.35), hd, skin, 2); // thumb
+    R.add(ball(0.058, x - 0.004 * s, SHO_Y - 0.006, 0), uA, HD);
+    R.loft(N6, [[ELB_Y - 0.01, 0.043, 0.046, 0, x], [SHO_Y - 0.06, 0.05, 0.055, 0, x], [SHO_Y + 0.02, 0.044, 0.048, 0, x]], { bone: uA, col: HD, off: 0.5 });
+    R.add(ball(0.049, x, ELB_Y, -0.002), fA, HD);
+    R.loft(N6, [[WR_Y + 0.005, 0.034, 0.038, 0, x, HDK], [WR_Y + 0.012, 0.041, 0.045, 0, x, HDK], [WR_Y + 0.045, 0.041, 0.045, 0, x, HDK], [WR_Y + 0.046, 0.039, 0.043, 0, x], [ELB_Y - 0.02, 0.044, 0.048, 0, x], [ELB_Y + 0.02, 0.038, 0.042, 0, x]], { bone: fA, col: HD, off: 0.5 });
+    R.loft(N6, [[WR_Y - 0.175, 0.012, 0.022, 0.004, x], [WR_Y - 0.14, 0.018, 0.04, 0.004, x], [WR_Y - 0.06, 0.02, 0.042, 0.002, x], [WR_Y + 0.012, 0.018, 0.028, 0, x]], { e: 3, bone: hd, col: skin, tex: 2 });
+    if (!lo) R.add(T(new X(0.018, 0.05, 0.02), x - 0.004 * s, WR_Y - 0.07, 0.046, 1, 1, 1, -0.35), hd, skin, 2); // thumb
   }
 
-  // ---- neck and head: a faceted head, a little larger than life; two dot eyes and nothing else on the face
-  R.loft(N6, [[1.37, 0.044, 0.046, -0.004], [1.5, 0.042, 0.044, 0.002]], { bone: B.neck, col: shade(skin, 0.9), tex: 2 });
-  R.loft(N8, [[1.472, 0.05, 0.052, 0.016], [1.515, 0.086, 0.094, 0.008], [1.585, 0.102, 0.11, 0.002], [1.665, 0.103, 0.113, -0.002], [1.715, 0.086, 0.097, -0.006], [1.74, 0.045, 0.052, -0.008]],
+  // ---- neck and head: a faceted head at life size; two dot eyes and nothing else on the face
+  R.loft(N6, [[1.4, 0.05, 0.052, -0.004], [1.545, 0.046, 0.05, 0.004]], { bone: B.neck, col: shade(skin, 0.9), tex: 2 });
+  R.loft(N8, [[1.512, 0.036, 0.04, 0.02], [1.545, 0.062, 0.075, 0.012], [1.6, 0.076, 0.093, 0.004], [1.665, 0.078, 0.097, 0], [1.715, 0.068, 0.086, -0.004], [1.74, 0.038, 0.046, -0.006]],
     { e: 2.5, off: 0.5, bone: B.head, col: skin, tex: 2 });
-  if (!lo) for (const s of [1, -1]) R.add(T(new X(0.017, 0.024, 0.01), 0.037 * s, 1.6, 0.109), B.head, EYE);
-  // hair: a cap that sits over the crown and the back of the head, a slab of fringe, a tuft; by style a longer
-  // back or a ponytail
-  const HR = hair, HRD = shade(hair, 0.85), hb2 = B.hair, low = L.style === 1 ? 1.5 : 1.565;
-  R.loft(N8, [[low, 0.094, 0.05, -0.068, 0, HRD], [1.61, 0.11, 0.082, -0.042, 0, HRD], [1.668, 0.112, 0.118, -0.006], [1.725, 0.098, 0.108, -0.008], [1.772, 0.05, 0.058, -0.014]],
+  if (!lo) for (const s of [1, -1]) R.add(T(new X(0.013, 0.018, 0.008), 0.029 * s, 1.635, 0.092), B.head, EYE);
+  // hair: a close cap over the crown and the back of the head with a short slab of fringe; by style a longer back
+  // or a ponytail
+  const HR = hair, HRD = shade(hair, 0.85), hb2 = B.hair, low = L.style === 1 ? 1.54 : 1.585;
+  R.loft(N8, [[low, 0.074, 0.045, -0.062, 0, HRD], [1.625, 0.084, 0.07, -0.036, 0, HRD], [1.675, 0.086, 0.102, -0.004], [1.725, 0.077, 0.094, -0.006], [1.76, 0.04, 0.05, -0.012]],
     { e: 2.5, off: 0.5, bone: hb2, col: HR, tex: 3 });
-  R.add(T(new X(0.17, 0.05, 0.03), 0.008, 1.69, 0.103, 1, 1, 1, -0.2, 0, 0.1), hb2, HR, 3);            // fringe, swept a little to one side
-  if (!lo) R.add(T(new THREE.ConeGeometry(0.035, 0.07, 4), -0.03, 1.775, -0.03, 1, 1, 1, -0.5, 0, 0.3), hb2, HR, 3); // a tuft at the crown
-  if (L.style === 2) R.loft(N6, [[1.5, 0.012, 0.012, -0.17], [1.56, 0.034, 0.03, -0.172], [1.66, 0.04, 0.036, -0.15], [1.705, 0.024, 0.024, -0.118]], { bone: hb2, col: HR, tex: 3 });
+  R.add(T(new X(0.135, 0.035, 0.022), 0.006, 1.698, 0.089, 1, 1, 1, -0.2, 0, 0.08), hb2, HR, 3);       // fringe, swept a little to one side
+  if (L.style === 2) R.loft(N6, [[1.53, 0.01, 0.01, -0.15], [1.58, 0.028, 0.026, -0.152], [1.66, 0.032, 0.03, -0.132], [1.7, 0.02, 0.02, -0.105]], { bone: hb2, col: HR, tex: 3 });
 
   // ---- backpack: a bevelled box with a front pocket; two straps over the shoulders
-  R.loft(N8, [[1.01, 0.092, 0.05, -0.178], [1.04, 0.118, 0.066, -0.18], [1.27, 0.118, 0.066, -0.18], [1.325, 0.09, 0.048, -0.172]], { e: 4, off: 0.5, bone: cb, col: PK });
-  R.add(T(new X(0.16, 0.12, 0.03), 0, 1.11, -0.252), cb, PKL);
+  R.loft(N8, [[1.03, 0.085, 0.045, -0.165], [1.06, 0.108, 0.06, -0.168], [1.3, 0.108, 0.06, -0.168], [1.355, 0.085, 0.045, -0.16]], { e: 4, off: 0.5, bone: cb, col: PK });
+  R.add(T(new X(0.15, 0.11, 0.028), 0, 1.13, -0.235), cb, PKL);
   if (!lo) for (const s of [1, -1]) {
-    const pts = [[0.1, 1.33, -0.125], [0.104, 1.418, -0.03], [0.106, 1.405, 0.06], [0.11, 1.32, 0.107], [0.122, 1.12, 0.113]];
-    for (let i = 0; i < pts.length - 1; i++) R.add(strip(v(pts[i][0] * s, pts[i][1], pts[i][2]), v(pts[i + 1][0] * s, pts[i + 1][1], pts[i + 1][2]), 0.036, 0.012), cb, PKD);
+    const pts = [[0.095, 1.36, -0.118], [0.1, 1.452, -0.03], [0.102, 1.44, 0.055], [0.106, 1.36, 0.105], [0.118, 1.14, 0.111]];
+    for (let i = 0; i < pts.length - 1; i++) R.add(strip(v(pts[i][0] * s, pts[i][1], pts[i][2]), v(pts[i + 1][0] * s, pts[i + 1][1], pts[i + 1][2]), 0.034, 0.012), cb, PKD);
   }
 
   // ---- paraglider (fun mode): cardinal and white cells over a light frame, folded away unless gliding
@@ -290,9 +289,24 @@ function buildStudent(seed, lo = false) {
     R.add(seg(v(-0.3, gy + 0.03, 0.06), v(0.3, gy + 0.03, 0.06), 0.014, 0.014, 5), B.glider, '#3a3d44');
   }
   const mesh = R.build();
-  B.head.scale.setScalar(1.1); // a touch larger than life
   B.hoodUp.scale.setScalar(1e-4); B.glider.scale.setScalar(1e-4);
+  castFromFeet(mesh);
   return { mesh, B, skin, hair, look: L, tris: mesh.geometry.attributes.position.count / 3 };
+}
+
+// The sun's depth map compares with a bias worth about 1.1 m along the light (kit.js komoSolid: 0.0008 of the sun
+// camera's 1399 m range), so anything within that of the ground it stands on casts nothing: only the head and
+// shoulders did, as a sliver a metre from the feet. In the depth pass alone the mesh is therefore drawn that far
+// toward the sun (same place in the map, nearer in depth), which cancels the bias: a whole body-shaped shadow,
+// attached at the feet. (The body's own lookup starts 0.55 m toward the sun, so it still never shades itself.)
+function castFromFeet(mesh) {
+  let saved = 0, sx = 0, sy = 0, sz = 0;
+  mesh.onBeforeRender = (r, s, cam) => {
+    if (cam !== window.triton?.sunMaps?.()?.cam) return;
+    const e = mesh.matrixWorld.elements, L = U.uLightDir.value, d = (cam.far - cam.near) * 0.0008 + 0.02;
+    sx = e[12]; sy = e[13]; sz = e[14]; saved = 1; e[12] += L.x * d; e[13] += L.y * d; e[14] += L.z * d;
+  };
+  mesh.onAfterRender = () => { if (saved) { const e = mesh.matrixWorld.elements; e[12] = sx; e[13] = sy; e[14] = sz; saved = 0; } };
 }
 
 // ---------------------------------------------------------------- the bike (commuter / road hybrid)
@@ -389,7 +403,7 @@ function buildBike(color) {
   const KL = (KP.x * tn - KP.y) / (kd.y - kd.x * tn); // reaches the ground with the bike leaned 0.12 rad onto it
   add(seg(KP, KP.clone().addScaledVector(kd, KL), 0.011, 0.009, 5), B.kick, STEEL);
   add(T(new THREE.BoxGeometry(0.03, 0.012, 0.05), KP.x + kd.x * KL, KP.y + kd.y * KL + 0.004, KP.z + kd.z * KL), B.kick, STEEL);
-  const mesh = R.build();
+  const mesh = R.build(); castFromFeet(mesh);
   B.kickUp = new Q().setFromUnitVectors(kd, v(0.03, 0.12, -1).normalize());
   return { mesh, B, G, parkRoll: -th };
 }
@@ -443,37 +457,35 @@ const HIPS = 0, SPN = 1, HEAD = 2, UA = 3, FA = 4, TH = 7, SH = 8, FT = 9, CHS =
 const ua = k => UA + k * 2, fa = k => FA + k * 2, th = k => TH + k * 3, sh = k => SH + k * 3, ft = k => FT + k * 3, hand = k => HAND + k;
 
 // ---------------------------------------------------------------- motion data
-// SOURCE. The tables below are the clips of the "starter man" in blendi's oil-paint demo
-// (https://patch.gg/blendi/oil-paint, commit f376c6e; code MIT, character and clips CC0 1.0): `Walk`,
-// `Jump_Start`, `Jump_Loop`, `Jump_Land` are from Quaternius' Universal Animation Library (CC0); `Run`, `Sprint`
-// and `AM_Idle` are Patch's own clips (CC0). They were read out of public/figure/starter-man-clips.glb with a
-// small script: for each key the script poses the demo's skeleton, then writes down, per joint of this student,
-// the rotation that puts each of our segments exactly along theirs (the knee and the elbow as pure hinges: the
-// angle between the two segments, about the normal of the limb's plane, so a knee can only fold backwards), the
-// hips' place over the ground, and the toes' bend. Lengths are scaled by 0.9 (the student's size), which this
-// skeleton shares, so ankles land where the clips' ankles land. Angles are Euler XYZ in degrees per POSE_BONES
-// bone, three per key; hp is the hips in millimetres; toe is L,R in degrees. Loops start at the left foot's
-// strike. Three corrections the demo's animator makes at run time (src/figure/animator.js) are baked in:
-// applyPosture (the upper spine opened by its 8.1 degrees), uprightTrunk (the run clips lean 20-30 degrees on this
-// body; held to 11 running, 14 sprinting) and evenSpine (the bend shared along the spine). The standing clip is
-// AM_Idle alone (the demo mixes in 0.4 of UAL's slouched Idle; on rigid low-poly legs its bent knees read wrong).
+// SOURCE. The tables below are clips of the "starter man" in blendi's oil-paint demo (https://patch.gg/blendi/oil-paint,
+// commit f376c6e; code MIT, character and clips CC0 1.0): `Walk`, `Jump_Start`, `Jump_Loop`, `Jump_Land` from
+// Quaternius' Universal Animation Library (CC0); `Run` and `AM_Idle` Patch's own (CC0). A small script read them out
+// of public/figure/starter-man-clips.glb: for each key it poses the demo's skeleton and writes down, per POSE_BONES
+// bone, the rotation that puts our segment along theirs (Euler XYZ, degrees, three per key), the hips' place (hp, mm)
+// and the toes' bend (toe: L,R degrees). Trunk, hips and arms are theirs at 0.9 size. The legs are ours (an ankle
+// 8 cm up, not their 15): each ankle is placed where it would ride inside their foot and the knee is solved as a pure
+// hinge between hip and ankle, folding the way their knee points (so a knee can only fold backwards). Loops start
+// at the left foot's strike. Baked in, as the demo's animator does at run time (src/figure/animator.js):
+// applyPosture (upper spine opened 8.1 degrees), uprightTrunk (the Run's 20 degree lean held to 11), evenSpine.
 //
-// WHAT THE CLIPS MEASURE (sagittal, left leg, from the same script), next to figures for people:
-//   Run: 180 steps/min at its own 4.97 m/s, each foot down about 20% of the cycle, the rest flight. Knee 33 at the
-//     strike, 25 in mid-stance, 116 at the top of the swing; hip 27 flexed at the strike, 26 extended at toe-off,
-//     65 flexed in swing; ankle 13 dorsiflexed in mid-stance, 37 plantarflexed after toe-off.
-//   Sprint: 200 steps/min at 6.1 m/s, stance 19-24%, knee 22-120.
-//   Walk: 90 steps/min at 0.94 m/s, each foot down about 65%, knee 14-35 in stance and 88 in swing, hip 32 flexed
-//     to 10 extended.
-//   People, running: toe-off at 39% of the cycle running and 36% sprinting, against about 60% walking (Novacheck,
-//     "The biomechanics of running", Gait & Posture 7, 1998); knee about 25 at the strike and about 90 at most in
-//     swing, hip about 45 at the strike and 55 in swing (secondary summary, taylorfrancis.com 9780203488300 ch. 34).
-//     People, walking: knee about 20 in early stance and 60 in early swing, hip about 25 flexed at contact to 10
-//     extended (table T3 of pmc.ncbi.nlm.nih.gov/articles/PMC555760).
-//   So: the Run and Sprint are a person's run in shape, with a higher knee lift (116-120 against ~90) and a shorter
-//   contact (about 20% against 36-39%), i.e. a quick, light runner's. The Walk is a game walk keyed by hand: in step
-//   with a person's and right at the hip, but its knees are 15-25 degrees more bent throughout. It is used as it is
-//   (it only shows at the slow moves), not corrected by guesswork.
+// FITTED TO A PERSON'S GAIT when baked (nothing below is changed at run time):
+//   Stride. Run: the starter man's own stride at full size, 3.67 m, so 5.5 m/s is 180 steps/min (his cadence).
+//     Walk: the clip strolls (1.25 m strides, 90 steps/min, 0.94 m/s); its strides are lengthened to 1.40 m, so the
+//     game's 1.6 m/s walk is 137 steps/min (a brisk walk; longer strides overreach these legs).
+//   No slide. Through each stance the point of the sole that is on the ground (heel, then ball, then toe tip) is
+//     moved back at exactly stride/cycle and not sideways (corrections up to 4.7 cm run, 17 cm walk, eased out
+//     over the swing).
+//   The Walk's knees. As keyed (by hand, by Quaternius) it carries them 15-25 degrees more bent than a person: 14-35
+//     in stance, 88 in swing. Normal walking (table T3 of pmc.ncbi.nlm.nih.gov/articles/PMC555760; the same figures
+//     as Winter's normative data): about 20 in loading, near straight in mid-stance, 60 in early swing, toe-off at
+//     60-62% of the cycle. So: the swing foot is carried at a fifth of its clearance, the hips 1 cm higher with
+//     0.8 of their bob and never further from a planted ankle than the leg reaches, and the trailing leg is let go
+//     at 56-62% of the cycle instead of the clip's 69%. Result (left knee): 18-24 loading, 8 mid-stance, 30 as the
+//     other heel strikes, straight at toe-off, 70 at the top of the swing; hips bob 5 cm (90.1 to 95.3).
+//   The Run is as made, bar the stride: knee 32 at the strike, 24 mid-stance, 120 at the top of the swing; each
+//     foot down 17% of the cycle, the rest flight. People: toe-off at 36-39% (Novacheck, "The biomechanics of
+//     running", Gait & Posture 7, 1998), knee about 25 at the strike and 90 in swing (secondary summary,
+//     taylorfrancis.com 9780203488300 ch. 34): so a light, quick runner's, with a high heel.
 const IDLE = { n: 12, loop: true, T: 3.5, stride: 0, st: null,
   hp: [-32,950,-17, -8,951,-4, 33,947,15, 57,948,23, 53,945,25, 29,946,21, -2,947,9, -26,949,-10, -35,949,-18, -34,950,-18, -33,951,-17, -33,950,-17],
   toe: [-1,-4, -1,-4, -1,-5, -1,-26, -1,-4, -2,-2, -2,-2, -1,-2, -1,-3, -1,-3, -1,-3, -1,-3],
@@ -484,79 +496,58 @@ const IDLE = { n: 12, loop: true, T: 3.5, stride: 0, st: null,
   fArmL: [0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, 0,0,0, -3,0,0, -3,0,0, -1,0,0],
   uArmR: [11,-8,-7, 10,-1,-7, 9,-3,-7, 8,-1,-6, 9,0,-5, 10,-4,-4, 10,-2,-4, 10,-8,-5, 10,-10,-6, 11,-8,-6, 11,-7,-7, 11,-8,-7],
   fArmR: [-16,0,0, -16,0,0, -16,0,0, -14,0,0, -15,0,0, -16,0,0, -17,0,0, -17,0,0, -15,0,0, -15,0,0, -16,0,0, -16,0,0],
-  thighL: [-3.8,-1.7,2.5, -0.5,-1.7,-1, -4.2,0.4,-3.7, -4.2,-6.3,-4.4, -4.4,-8.8,-5.8, -2.8,-2.5,-6, -4.4,-1.3,-2.3, -3,0.7,0.5, -4.3,2.1,1.9, -4.5,2.1,2.3, -3.8,2.1,2.5, -4,1.6,2.4],
-  shinL: [9.2,0,0, 2.6,0,0, 9.2,0,0, 9.4,0,0, 10.7,0,0, 7.8,0,0, 10.3,0,0, 10,0,0, 9.8,0,0, 9.5,0,0, 9.5,0,0, 9.9,0,0],
-  footL: [-5.2,2.9,-2.9, -2.7,3,-2.9, -6.8,-1.6,-1.9, -6.9,2.5,-0.9, -8.3,5.7,-0.9, -6.1,1.6,-1.8, -6.7,1.6,-2.1, -6.1,3,-2.1, -5.5,2.1,-2.1, -5.1,0.9,-2.5, -5.2,0.2,-3, -5.4,0.5,-2.8],
-  thighR: [-7.2,0.7,-0.2, -7.1,2.9,-3.4, -6.4,2.7,-6.2, -21,-5,-8.4, -6.5,-10.6,-9.6, -7.8,-7.2,-10.2, -8.1,-2.8,-5.7, -7.7,0.3,-2.4, -9,0.9,-1.1, -8.5,1.5,-0.5, -7.1,3,-0.1, -7.4,3,-0.1],
-  shinR: [16.6,0,0, 17.5,0,0, 17.6,0,0, 40.6,0,0, 18.3,0,0, 19.5,0,0, 19.6,0,0, 19.1,0,0, 18.3,0,0, 17.3,0,0, 16.8,0,0, 17.3,0,0],
-  footR: [-7.9,-0.1,-11.3, -8.8,-1.6,-11.9, -10,-3.6,-11.7, 3.5,-3.3,-8.5, -11.7,4.1,-2, -13.2,2.8,-1.3, -12.1,0.1,-3.8, -10.2,0.9,-5.1, -8.8,1.2,-6.1, -8.3,-0.3,-7.4, -8.3,-2.2,-8.9, -8.4,-1.8,-10.1],
+  thighL: [-4,1.6,2.5, -1.3,0,-1.3, -4.3,2.6,-3.7, -4.3,-5.3,-4.4, -4.6,-7.8,-5.8, -2.9,-0.3,-6, -4.4,0.9,-2.3, -3.1,2.9,0.6, -4.4,4.3,1.9, -4.7,4.9,2.3, -3.9,5.4,2.5, -4.1,4.6,2.4],
+  shinL: [9.3,0,0, 4,0,0, 9.3,0,0, 9.4,0,0, 10.7,0,0, 8.1,0,0, 10.2,0,0, 10,0,0, 9.8,0,0, 9.5,0,0, 9.6,0,0, 9.9,0,0],
+  footL: [-5.2,-0.4,-2.7, -3.2,1.3,-2.7, -6.6,-3.8,-1.8, -6.8,1.5,-0.8, -8.1,4.6,-0.9, -6.1,-0.5,-1.7, -6.6,-0.6,-2, -6,0.7,-2, -5.4,-0.2,-1.9, -5.1,-1.8,-2.3, -5.2,-3.1,-2.7, -5.4,-2.5,-2.6],
+  thighR: [-7.4,7.4,-0.1, -6.9,9.6,-3.4, -5.9,9.2,-6.2, -18.7,-3.3,-8.2, -6.2,-9.6,-9.6, -7.6,-6.6,-10.2, -7.8,-0.8,-5.7, -7.3,2.9,-2.5, -8.7,4.2,-1.1, -8.3,5.7,-0.6, -7.1,8.2,-0.2, -7.4,8.8,-0.1],
+  shinR: [17.3,0,0, 18.2,0,0, 18.2,0,0, 41.3,0,0, 17.8,0,0, 18.9,0,0, 19,0,0, 18.6,0,0, 18,0,0, 17.2,0,0, 17,0,0, 17.6,0,0],
+  footR: [-8.4,-6.7,-10.3, -9.2,-8.2,-10.9, -10.3,-10.1,-10.8, 0.8,-4.7,-7.1, -11.3,3.1,-1.9, -12.7,2.2,-1.2, -11.7,-1.8,-3.6, -10,-1.7,-4.6, -8.8,-2,-5.5, -8.4,-4.4,-6.7, -8.4,-7.3,-8.1, -8.6,-7.4,-9.2],
   chest: [-5,3,3, -5,3,2, -5,2,1, -4,0,0, -3,1,-2, -3,2,-4, -3,2,-4, -2,4,-2, -4,5,-1, -5,4,1, -5,3,2, -5,3,2],
   neck: [7,-1,1, 9,-1,2, 9,-1,2, 6,0,1, 7,0,2, 8,0,1, 8,0,2, 8,0,0, 11,0,1, 9,-1,2, 8,-1,2, 8,-1,2],
   handL: [-6,-2,4, 6,-1,3, 0,-2,4, -4,-2,4, 1,-2,4, 1,-2,3, -6,-3,0, -7,-2,0, -12,-2,-1, -10,-2,1, -6,-1,2, -6,-1,3],
   handR: [2,2,1, 5,-4,1, 4,-1,2, -1,0,1, 2,-1,0, 2,4,2, 3,0,-1, 5,3,0, 5,5,-1, 1,2,0, 1,2,1, 2,2,1],
 };
-const WALK = { n: 20, loop: true, T: 1.333, stride: 1.255, st: [0, 0.725, 0.5, 0.725],
-  hp: [-22,919,-2, -15,906,-2, -6,899,-2, 3,903,-2, 13,914,-2, 21,929,-2, 29,942,-2, 34,949,-2, 36,946,-2, 34,934,-2, 29,919,-2, 22,906,-2, 14,899,-2, 4,903,-2, -6,914,-2, -14,929,-2, -22,942,-2, -27,949,-2, -28,946,-2, -26,934,-2],
-  toe: [0,-16, 0,-17, 0,-14, 0,-8, 0,-2, 0,0, -1,0, -6,0, -12,0, -18,0, -23,0, -25,0, -18,0, -5,-1, 0,-3, 0,-5, 0,-8, 0,-10, 0,-13, 0,-15],
-  hips: [0,2,-2, 0,2,-2, 0,2,-2, 0,2,-2, 0,1,-1, 0,1,-1, 0,0,0, 0,0,1, 0,-1,1, 0,-1,2, 0,-1,2, 0,-2,3, 0,-2,2, 0,-2,2, 0,-2,2, 0,-1,1, 0,-1,0, 0,0,-1, 0,1,-1, 0,1,-2],
-  torso: [2,1,-1, 2,2,-1, 3,2,-1, 3,2,-1, 4,2,-1, 4,2,-1, 4,1,0, 4,0,0, 3,0,1, 3,-1,1, 2,-1,1, 2,-2,1, 3,-2,1, 3,-2,1, 4,-2,1, 4,-2,1, 4,-1,1, 4,-1,0, 3,0,0, 3,0,0],
-  head: [6,-1,2, 5,-2,2, 5,-2,2, 5,-2,2, 6,-2,1, 6,-2,1, 6,-1,0, 6,-1,-1, 6,0,-2, 6,0,-2, 6,1,-3, 5,1,-3, 5,2,-3, 4,2,-3, 5,2,-2, 6,2,-2, 7,1,-1, 7,1,0, 7,0,1, 6,0,1],
-  uArmL: [13,-5,15, 14,-4,15, 14,-4,15, 13,-4,15, 12,-5,15, 9,-6,16, 6,-8,17, 3,-10,17, 0,-11,18, -4,-13,18, -7,-14,19, -9,-15,20, -11,-15,20, -9,-15,20, -5,-14,19, 0,-14,18, 5,-12,17, 8,-11,16, 11,-9,15, 12,-7,15],
-  fArmL: [-33,0,0, -32,0,0, -32,0,0, -32,0,0, -32,0,0, -33,0,0, -34,0,0, -35,0,0, -37,0,0, -38,0,0, -39,0,0, -40,0,0, -41,0,0, -41,0,0, -41,0,0, -40,0,0, -39,0,0, -37,0,0, -36,0,0, -34,0,0],
-  uArmR: [-5,14,-19, -9,15,-20, -11,15,-20, -9,14,-20, -5,14,-19, 0,12,-18, 5,10,-17, 8,8,-16, 11,6,-15, 12,3,-15, 13,2,-14, 14,1,-14, 14,0,-14, 13,1,-15, 12,2,-15, 10,4,-16, 8,6,-16, 5,8,-17, 2,10,-18, -2,12,-18],
-  fArmR: [-38,0,0, -40,0,0, -41,0,0, -41,0,0, -41,0,0, -40,0,0, -39,0,0, -37,0,0, -36,0,0, -34,0,0, -33,0,0, -32,0,0, -32,0,0, -32,0,0, -32,0,0, -33,0,0, -34,0,0, -35,0,0, -36,0,0, -37,0,0],
-  thighL: [-35.4,-1.6,3, -26.8,-0.9,2.8, -30.5,-0.9,2.1, -28.8,-0.6,1.4, -23.1,-0.1,0.4, -14.9,0.2,-0.7, -5.7,0.3,-1.9, -0.3,0.3,-3.1, 0.3,0.5,-3.9, 0.4,0.7,-4.4, 2.7,0.7,-4.5, 8.6,0.4,-4.3, 9.9,0.3,-3.9, 9.3,0.4,-3.2, 1.7,0.5,-1.8, -12.3,0.1,-0.1, -28.6,-1.1,1.4, -41.7,-2.3,2.3, -47.3,-2.7,2.7, -44.5,-2.3,3],
-  shinL: [34.4,0,0, 15.3,0,0, 29.1,0,0, 34.7,0,0, 33.2,0,0, 26.4,0,0, 17.4,0,0, 14.8,0,0, 21.4,0,0, 29,0,0, 32.8,0,0, 29.9,0,0, 30.6,0,0, 36.6,0,0, 54.4,0,0, 73.6,0,0, 85.9,0,0, 86.5,0,0, 76.4,0,0, 58.2,0,0],
-  footL: [-16,-1.8,-1.8, -14.1,-2,-1.5, -17.7,-2.1,-0.7, -10.8,-1.9,0.3, -10,-1.4,1, -11.6,-1,1.5, -10.3,-0.5,1.9, -8.8,0.1,1.7, -10.1,0.7,1, -11.6,1,0, -12.8,1,-1.1, -13.4,0.9,-1.9, -12.7,1.4,-1.6, -7.2,1.6,-0.5, 3.6,0.8,-0.9, 15.3,-0.5,-1.3, 26.1,-1.8,-1.1, 26.6,-2.5,-0.9, 9.7,-2.3,-1.4, -8.6,-1.9,-1.8],
-  thighR: [8.6,-0.2,4, 18.6,0.3,3.8, 13.9,0,3.2, 7.2,-0.3,2.2, 0.7,-0.2,1, -12.4,0.3,-0.6, -28.6,1.6,-2, -41.5,2.8,-2.9, -47.1,3.3,-3.3, -44.5,2.9,-3.6, -35.3,2,-3.7, -26.8,1.2,-3.4, -30.8,1.3,-2.7, -29.9,0.9,-1.9, -25.6,0.5,-1, -19.6,0,0, -12.8,-0.3,1.2, -6.3,-0.4,2.2, -1.3,-0.4,3.1, 3.1,-0.4,3.7],
-  shinR: [22.8,0,0, 12.3,0,0, 23.9,0,0, 39.7,0,0, 55.5,0,0, 73.7,0,0, 85.9,0,0, 86.5,0,0, 76.4,0,0, 58,0,0, 33.9,0,0, 15.1,0,0, 29.6,0,0, 36.4,0,0, 37,0,0, 34.2,0,0, 29.6,0,0, 25.4,0,0, 24.2,0,0, 24.6,0,0],
-  footR: [-15.4,-1,1.8, -14.3,-0.9,2.3, -14.2,-1,2.5, -5.1,-1,2.1, 5.2,-0.1,1.6, 15.3,1.2,1.5, 26.1,2.5,1.2, 26.5,3.1,1.3, 9.6,2.6,2.1, -8.5,1.7,2.5, -15.4,1.4,2.3, -14,1.6,2, -17.6,2,1.4, -9.9,2.1,0.5, -8.1,1.7,0.1, -9.1,1.1,0, -8.9,0.5,0.1, -8.7,-0.1,0.3, -10.3,-0.5,0.7, -13,-0.8,1.2],
-  chest: [2,1,-1, 2,2,-1, 3,2,-1, 3,2,-1, 4,2,-1, 4,2,-1, 4,1,0, 4,0,0, 3,0,1, 3,-1,1, 2,-1,1, 2,-2,1, 3,-2,1, 3,-2,1, 4,-2,1, 4,-2,1, 4,-1,1, 4,-1,0, 3,0,0, 3,0,0],
-  neck: [0,-1,2, 0,-1,3, 0,-2,3, -1,-2,2, -1,-2,2, -1,-1,1, -1,-1,0, -1,0,0, 0,0,-1, 0,0,-2, 0,1,-3, 0,1,-3, 0,2,-3, -1,2,-3, -1,2,-2, -1,2,-2, -1,1,-1, -1,1,0, 0,0,1, 0,0,1],
-  handL: [-16,10,2, -12,9,1, -9,8,0, -6,8,0, -5,8,-1, -4,9,-1, -4,10,-1, -6,11,0, -8,12,1, -11,13,1, -14,14,3, -18,15,4, -21,16,5, -23,16,6, -25,15,6, -26,15,6, -26,14,6, -25,13,5, -23,12,4, -20,11,3],
-  handR: [-14,-14,-2, -18,-15,-4, -21,-16,-5, -23,-16,-6, -25,-15,-6, -26,-15,-6, -25,-14,-6, -24,-13,-5, -21,-12,-4, -18,-11,-3, -15,-10,-2, -12,-9,-1, -9,-8,0, -6,-8,0, -5,-8,1, -4,-8,1, -4,-9,1, -5,-10,0, -7,-12,0, -10,-13,-1],
+const WALK = { n: 24, loop: true, T: 0.875, stride: 1.4, st: [0, 0.742, 0.5, 0.738],
+  hp: [-24,908,-2, -20,899,-2, -14,911,-2, -6,914,-2, 2,916,-2, 10,923,-2, 17,932,-2, 24,942,-2, 30,949,-2, 34,951,-2, 36,950,-2, 35,943,-2, 32,913,-2, 27,907,-2, 21,917,-2, 14,914,-2, 6,916,-2, -2,923,-2, -10,932,-2, -17,942,-2, -23,949,-2, -27,953,-2, -28,951,-2, -28,941,-2],
+  toe: [0,-15, 0,-16, 0,-17, 0,-14, 0,-9, 0,-3, 0,0, 0,0, -2,0, -6,0, -11,0, -16,0, -20,0, -24,0, -25,0, -18,0, -7,-1, 0,-3, 0,-4, 0,-6, 0,-8, 0,-10, 0,-12, 0,-14],
+  hips: [0,2,-2, 0,2,-2, 0,2,-2, 0,2,-2, 0,2,-2, 0,2,-2, 0,1,-1, 0,1,-1, 0,0,0, 0,0,1, 0,0,1, 0,-1,2, 0,-1,2, 0,-2,2, 0,-2,3, 0,-2,2, 0,-2,2, 0,-2,2, 0,-2,1, 0,-1,1, 0,-1,0, 0,0,-1, 0,1,-1, 0,1,-2],
+  torso: [3,1,-1, 2,1,-1, 2,2,-1, 3,2,-1, 3,2,-1, 4,2,-1, 4,2,-1, 4,1,-1, 4,1,0, 4,0,0, 3,0,1, 3,-1,1, 2,-1,1, 2,-1,1, 2,-2,1, 3,-2,1, 3,-2,1, 4,-2,1, 4,-2,1, 4,-2,1, 4,-1,1, 4,-1,0, 3,0,0, 3,0,0],
+  head: [6,0,2, 5,-1,2, 5,-2,2, 5,-2,2, 5,-2,2, 6,-2,2, 6,-2,1, 6,-1,0, 6,-1,0, 6,-1,-1, 6,0,-2, 6,0,-2, 6,1,-3, 6,1,-3, 5,2,-3, 5,2,-3, 4,2,-3, 5,2,-2, 5,2,-2, 7,1,-2, 7,1,-1, 7,1,0, 7,1,1, 6,0,1],
+  uArmL: [13,-6,15, 14,-5,15, 14,-4,15, 14,-4,15, 14,-4,15, 12,-5,15, 10,-6,16, 8,-7,16, 6,-8,17, 3,-10,17, 0,-11,18, -3,-12,18, -5,-13,19, -8,-14,19, -10,-15,20, -11,-15,20, -10,-15,20, -7,-15,19, -3,-14,18, 2,-13,17, 6,-12,16, 8,-11,16, 10,-9,15, 12,-8,15],
+  fArmL: [-34,0,0, -33,0,0, -32,0,0, -32,0,0, -32,0,0, -32,0,0, -32,0,0, -33,0,0, -34,0,0, -35,0,0, -36,0,0, -37,0,0, -38,0,0, -39,0,0, -40,0,0, -41,0,0, -41,0,0, -41,0,0, -41,0,0, -40,0,0, -39,0,0, -37,0,0, -36,0,0, -35,0,0],
+  uArmR: [-4,13,-19, -7,14,-19, -9,15,-20, -11,15,-20, -10,14,-20, -7,14,-19, -2,13,-18, 2,12,-18, 6,10,-17, 8,8,-16, 10,6,-15, 12,4,-15, 13,2,-15, 13,1,-14, 14,1,-14, 14,0,-14, 14,1,-15, 13,2,-15, 11,3,-15, 9,4,-16, 7,6,-16, 5,8,-17, 2,10,-18, -1,12,-18],
+  fArmR: [-38,0,0, -39,0,0, -40,0,0, -41,0,0, -41,0,0, -41,0,0, -40,0,0, -40,0,0, -38,0,0, -37,0,0, -36,0,0, -35,0,0, -34,0,0, -33,0,0, -32,0,0, -32,0,0, -32,0,0, -32,0,0, -32,0,0, -33,0,0, -34,0,0, -35,0,0, -36,0,0, -37,0,0],
+  thighL: [-29.6,0.6,3, -32.4,-0.5,3, -32.6,-2.3,2.4, -31.1,-1.5,2.1, -27.2,-1,1.6, -21.7,-0.6,0.8, -16.1,-0.4,-0.1, -8.6,-0.4,-1, -0.7,-0.8,-2, 4.1,-0.9,-3, 7.3,-0.6,-3.7, 8.1,-0.3,-4.2, 4.7,0.1,-4.6, 11.5,-0.1,-4.6, 25.3,-0.7,-4.2, 28.8,-0.7,-3.8, 31.3,-0.7,-3.2, 21.7,-0.2,-2.4, 14.5,0.2,-1.1, -1,0.1,0.4, -18.4,-0.6,1.8, -34.5,-1.6,2.5, -43.3,-2.1,2.8, -34.3,-0.9,3.2],
+  shinL: [3.6,0,0, 18.3,0,0, 28.3,0,0, 31.7,0,0, 30,0,0, 26.2,0,0, 23.7,0,0, 17.2,0,0, 9.4,0,0, 7.7,0,0, 8.8,0,0, 14.7,0,0, 29.9,0,0, 24,0,0, 3.6,0,0, 3.6,0,0, 3.6,0,0, 24.1,0,0, 36.3,0,0, 53.5,0,0, 66.2,0,0, 71.6,0,0, 62.3,0,0, 25,0,0],
+  footL: [18.3,-3.6,-0.7, -7.3,-2.7,-1.6, -21.7,-0.8,-1.4, -19.7,-1.6,-0.8, -9.7,-1.6,0, -4.5,-1.3,0.7, -7.5,-0.8,1.1, -8.4,-0.2,1.5, -6.9,0.5,1.7, -6.1,1.1,1.6, -5.6,1.2,1, -7,1.3,0.2, -14.1,1.4,-0.6, -11.6,1.1,-1.5, -3.6,0.8,-2.1, -4.6,1.1,-1.6, 1.2,1.4,-0.6, 6.3,1.1,-0.6, 18.6,0.2,-1.1, 27.5,-0.9,-1.1, 36,-1.8,-0.7, 34.3,-2.3,-0.6, 26,-2.4,-0.9, 24.2,-2.5,-0.9],
+  thighR: [8.1,-0.4,4, 17.2,-0.1,4.1, 26.2,-0.6,3.7, 29.2,0,3.2, 31.4,0.2,2.5, 20.1,-0.2,1.6, 13.8,-0.3,0.3, -1.5,-0.2,-1.1, -18.6,0.6,-2.4, -34.5,1.8,-3.1, -43.1,2.3,-3.4, -33.8,1,-3.8, -29.2,-0.8,-3.6, -28.6,0,-3.7, -31,1.7,-3.2, -31,1.3,-2.7, -26.9,0.8,-2.1, -23.5,0.4,-1.4, -19.2,0.1,-0.5, -13.8,-0.2,0.4, -7.7,-0.4,1.3, -1.2,-0.4,2.2, 5.5,-0.3,3, 9.9,-0.2,3.6],
+  shinR: [24.6,0,0, 14.6,0,0, 3.6,0,0, 3.6,0,0, 3.6,0,0, 26.9,0,0, 37.3,0,0, 53.9,0,0, 66.5,0,0, 72.1,0,0, 62.8,0,0, 25.2,0,0, 3.6,0,0, 11.9,0,0, 26,0,0, 32.1,0,0, 29.6,0,0, 29.6,0,0, 29.4,0,0, 27,0,0, 23,0,0, 18,0,0, 12.8,0,0, 12,0,0],
+  footR: [-17.3,-0.7,1.4, -15.6,-0.5,1.9, -13.1,0.5,2.5, -9.3,-0.2,2.4, 3.3,-0.5,2, 8.4,-0.3,1.4, 18.7,0.6,1.1, 27.5,1.6,0.9, 35.9,2.4,0.5, 33.8,2.9,0.6, 25.1,2.8,1.2, 23.5,2.6,1.3, 17.9,3.6,1.1, -4.7,2.9,2, -21.1,1.3,1.9, -19.8,1.9,1.4, -8.5,2.2,0.6, -3.5,2,0.1, -5.8,1.5,0, -6.8,1,0, -6.9,0.5,0.1, -6.4,0.1,0.3, -5.9,-0.2,0.6, -7.9,-0.4,1],
+  chest: [3,1,-1, 2,1,-1, 2,2,-1, 3,2,-1, 3,2,-1, 4,2,-1, 4,2,-1, 4,1,-1, 4,1,0, 4,0,0, 3,0,1, 3,-1,1, 2,-1,1, 2,-1,1, 2,-2,1, 3,-2,1, 3,-2,1, 4,-2,1, 4,-2,1, 4,-2,1, 4,-1,1, 4,-1,0, 3,0,0, 3,0,0],
+  neck: [0,0,2, 0,-1,2, 0,-2,3, 0,-2,3, 0,-2,3, -1,-2,2, -1,-2,2, -1,-1,1, -1,-1,0, -1,0,0, 0,0,-1, 0,0,-2, 0,1,-2, 0,1,-3, 0,1,-3, 0,2,-3, -1,2,-3, -1,2,-2, -1,2,-2, -1,1,-1, -1,1,-1, -1,1,0, -1,1,1, 0,0,1],
+  handL: [-18,10,2, -14,10,1, -11,9,1, -9,8,0, -7,8,0, -5,8,-1, -4,8,-1, -4,9,-1, -4,10,-1, -6,11,0, -8,12,0, -10,13,1, -13,14,2, -15,15,3, -18,15,4, -21,16,5, -23,16,6, -25,16,6, -26,15,6, -26,15,6, -26,14,6, -25,13,5, -23,12,4, -21,11,3],
+  handR: [-12,-14,-2, -15,-14,-3, -18,-15,-4, -21,-16,-5, -23,-16,-6, -25,-15,-6, -26,-15,-6, -26,-15,-6, -25,-14,-6, -24,-13,-5, -22,-12,-4, -19,-11,-3, -17,-10,-2, -14,-10,-1, -11,-9,-1, -9,-8,0, -7,-8,0, -5,-8,1, -4,-8,1, -4,-9,1, -4,-9,1, -5,-10,0, -6,-11,0, -8,-12,-1],
 };
-const RUN = { n: 16, loop: true, T: 0.667, stride: 3.311, st: [0, 0.204, 0.5, 0.196],
-  hp: [-12,921,-2, -2,941,-8, 11,945,-12, 21,950,-11, 27,966,-9, 29,975,-6, 26,970,-1, 18,955,5, 11,925,4, 2,939,-1, -11,936,-5, -23,944,-7, -29,963,-9, -30,969,-9, -25,964,-4, -19,949,-1],
-  toe: [-12,9, -15,6, -16,2, -14,-2, -7,-4, 1,-6, 7,-7, 11,-8, 12,-10, 11,-13, 8,-16, 5,-13, 2,-5, -2,3, -5,9, -8,10],
-  hips: [-2,-14,-1, -5,-5,-2, -5,6,-4, -1,14,-5, 3,19,-6, 4,21,-5, 4,17,-4, 2,11,-3, 0,5,-3, -3,-2,-2, -4,-11,1, -1,-19,3, 1,-24,3, 3,-25,3, 3,-22,2, 0,-19,1],
-  torso: [9,8,-5, 10,3,-2, 10,-4,1, 8,-10,3, 6,-15,5, 5,-17,5, 5,-15,5, 6,-12,5, 7,-7,4, 9,-2,2, 10,4,-2, 8,10,-4, 6,14,-6, 5,15,-6, 5,15,-6, 7,12,-5],
-  head: [-16,-1,-1, -17,-1,0, -16,-1,0, -13,-1,2, -11,-1,3, -10,-1,5, -10,-1,4, -11,-1,3, -13,-1,1, -16,-1,-1, -16,-1,-3, -14,-1,-4, -12,-1,-4, -11,-1,-3, -12,-1,-2, -13,-1,-1],
-  uArmL: [53,13,13, 36,9,16, 16,3,17, 0,-2,17, -12,-5,17, -15,-6,17, -11,-7,17, 2,-7,16, 19,-6,15, 38,-3,15, 53,1,14, 66,6,14, 74,9,13, 78,11,13, 75,12,13, 66,13,12],
-  fArmL: [-93,0,0, -99,0,0, -102,0,0, -103,0,0, -104,0,0, -104,0,0, -103,0,0, -101,0,0, -99,0,0, -98,0,0, -93,0,0, -87,0,0, -83,0,0, -81,0,0, -83,0,0, -87,0,0],
-  uArmR: [11,19,-19, 29,16,-19, 45,10,-19, 61,5,-20, 70,0,-21, 75,-3,-21, 73,-5,-20, 65,-4,-19, 51,-1,-19, 32,3,-18, 9,8,-17, -7,11,-16, -16,14,-15, -18,16,-16, -13,18,-17, -4,20,-19],
-  fArmR: [-97,0,0, -95,0,0, -91,0,0, -87,0,0, -85,0,0, -85,0,0, -85,0,0, -87,0,0, -92,0,0, -97,0,0, -99,0,0, -100,0,0, -100,0,0, -100,0,0, -99,0,0, -98,0,0],
-  thighL: [-30.7,20,9.2, -11,15.4,5.7, 5.1,6.6,7.4, 16,-2,10.4, 24.4,-7.9,12.6, 27.8,-10.3,13.1, 23.6,-10,11.3, 13,-7.4,8.4, -2.6,-2.7,6.3, -21.5,3.3,6.9, -40.6,8,11.2, -56.2,10.7,16.4, -65.3,12.2,20.1, -66.8,14.5,21.1, -60,17.7,18.8, -47.5,20.3,14.4],
-  shinL: [33.1,0,0, 29.2,0,0, 26.1,0,0, 26.3,0,0, 33.2,0,0, 46.4,0,0, 65.1,0,0, 85.3,0,0, 103,0,0, 114.5,0,0, 115.2,0,0, 106,0,0, 89.4,0,0, 69.4,0,0, 51.8,0,0, 39.8,0,0],
-  footL: [-4.4,-8.3,-0.1, -11.2,-11.2,-2.3, -12.4,-11.1,-3.1, -3.5,-8.3,-1.6, 10.6,-5.1,-0.5, 23.9,-3.3,-0.3, 32.6,-2.5,-0.1, 36.9,-2,0.1, 37.4,-1.6,0.4, 35.2,-1.6,0.9, 31.2,-1.8,1.2, 26.1,-1.6,1.1, 20.1,-1.3,1, 13.7,-1.4,1.1, 7.5,-2.5,1.2, 1.6,-5,0.9],
-  thighR: [4.2,8.6,-3.4, -15.5,0.9,-1.5, -35.6,-6.5,-4.2, -52.6,-10.8,-9, -63.1,-12.6,-12.8, -65.3,-14,-13.7, -58.6,-15.8,-11.2, -45.7,-16.8,-6.5, -28.1,-15.3,-1.4, -7.2,-10.1,1, 10.8,-0.7,-2.8, 23.7,9.1,-8.7, 33,14.1,-12.8, 36.4,15.5,-14, 31.9,15.3,-12, 20.9,13.5,-7.9],
-  shinR: [98.2,0,0, 110.9,0,0, 112.7,0,0, 104.7,0,0, 89.1,0,0, 70,0,0, 52.9,0,0, 40.7,0,0, 32.9,0,0, 27.1,0,0, 22.2,0,0, 21.3,0,0, 27.4,0,0, 40.1,0,0, 58.8,0,0, 79.5,0,0],
-  footR: [36.6,-0.5,0.5, 33.1,-0.9,-0.2, 28.2,-1,-0.9, 23,-1.2,-1.4, 17.8,-1.2,-1.7, 12.8,-0.8,-1.8, 8,0.5,-1.6, 3.1,2.8,-1.1, -2.6,5.7,0.1, -10,8.1,2, -11.6,7,2.6, -1.8,2.1,1.5, 13.2,-0.5,1.8, 26.7,-0.4,2.1, 34.6,0.2,1.7, 37.6,0,1.1],
-  chest: [9,8,-5, 10,3,-2, 10,-4,1, 8,-10,3, 6,-15,5, 5,-17,5, 5,-15,5, 6,-12,5, 7,-7,4, 9,-2,2, 10,4,-2, 8,10,-4, 6,14,-6, 5,15,-6, 5,15,-6, 7,12,-5],
-  neck: [8,1,5, 8,1,4, 8,1,2, 9,1,-1, 9,1,-4, 8,1,-6, 8,1,-6, 8,0,-5, 8,0,-4, 7,0,-1, 7,-1,3, 9,-1,5, 10,0,7, 10,0,8, 9,1,7, 8,1,6],
-  handL: [-5,6,-1, -2,6,-3, 4,5,-7, 7,4,-10, 8,3,-10, 7,3,-9, 5,3,-10, 1,4,-12, -4,5,-13, -8,7,-12, -10,7,-8, -9,6,-5, -6,6,-2, -5,6,1, -5,6,2, -6,6,1],
-  handR: [4,-8,13, 1,-10,9, -3,-10,5, -5,-10,3, -7,-10,3, -9,-10,2, -10,-10,2, -9,-10,2, -8,-10,2, -5,-10,3, -1,-9,6, 0,-9,9, 1,-9,12, 3,-9,14, 6,-8,15, 7,-7,15],
-};
-const SPRINT = { n: 16, loop: true, T: 0.6, stride: 3.658, st: [0, 0.188, 0.5, 0.242],
-  hp: [-21,923,-6, -7,943,-10, 10,936,-13, 23,935,-13, 29,945,-10, 31,948,-6, 31,943,1, 28,931,5, 20,913,4, 6,938,1, -11,933,-2, -24,908,-6, -30,891,-9, -33,945,-9, -33,943,-8, -30,934,-5],
-  toe: [-8,8, -12,7, -15,6, -11,4, -4,2, 3,-1, 8,-3, 9,-6, 8,-9, 5,-14, 1,-19, -1,-18, -3,-11, -4,-4, -4,3, -6,6],
-  hips: [-3,-17,2, -4,-6,-1, -3,7,-4, 0,17,-6, 4,23,-7, 6,23,-7, 6,20,-7, 4,15,-7, 0,9,-5, -1,1,-2, -1,-11,1, -1,-21,3, 1,-26,5, 3,-28,5, 2,-28,5, 0,-25,4],
-  torso: [12,7,-7, 13,0,-3, 13,-7,2, 12,-14,6, 10,-17,8, 8,-18,9, 8,-17,9, 9,-14,8, 11,-10,6, 12,-4,3, 11,2,-2, 11,9,-5, 10,14,-7, 9,16,-8, 10,15,-9, 11,13,-8],
-  head: [-19,0,3, -20,0,4, -19,0,5, -17,0,6, -14,0,6, -13,0,6, -14,0,5, -15,0,4, -18,0,2, -20,0,2, -19,0,0, -17,0,-1, -15,0,-2, -14,0,-1, -14,0,0, -16,0,2],
-  uArmL: [49,18,13, 22,13,14, -6,9,15, -27,5,16, -36,3,16, -35,1,16, -25,-1,17, -7,-2,17, 17,-1,16, 42,3,15, 62,7,15, 77,12,16, 87,17,15, 90,21,14, 84,22,12, 70,21,12],
-  fArmL: [-95,0,0, -102,0,0, -106,0,0, -106,0,0, -105,0,0, -105,0,0, -104,0,0, -102,0,0, -99,0,0, -93,0,0, -85,0,0, -78,0,0, -75,0,0, -75,0,0, -79,0,0, -86,0,0],
-  uArmR: [18,20,-17, 44,16,-22, 66,7,-25, 81,-2,-26, 89,-8,-25, 90,-10,-24, 83,-9,-24, 68,-4,-25, 47,3,-23, 21,10,-18, -6,12,-12, -26,11,-10, -36,9,-10, -34,10,-10, -24,13,-11, -6,18,-13],
-  fArmR: [-97,0,0, -93,0,0, -85,0,0, -78,0,0, -73,0,0, -71,0,0, -72,0,0, -77,0,0, -86,0,0, -93,0,0, -97,0,0, -100,0,0, -102,0,0, -103,0,0, -102,0,0, -99,0,0],
-  thighL: [-27.7,25.8,8.8, -6.6,20.8,4.7, 10.8,9.8,7.5, 24.2,-1.2,11.7, 32.5,-7.4,14.9, 33.8,-9.4,15.8, 27.5,-9.3,14.4, 14.3,-7.5,11.3, -4.1,-3.4,8.4, -25,2.3,8.2, -45.3,7.1,11.8, -60.5,9.7,16.9, -68.3,11.8,20.7, -68,15.3,21.9, -60.5,20.3,20.1, -46.6,24.8,15.2],
-  shinL: [33.1,0,0, 26.7,0,0, 22,0,0, 24.8,0,0, 34.4,0,0, 49.8,0,0, 69.4,0,0, 90,0,0, 107.8,0,0, 118.9,0,0, 120.2,0,0, 110.9,0,0, 94.1,0,0, 74.2,0,0, 55.8,0,0, 42.1,0,0],
-  footL: [-3.1,-7.6,1.6, -10.5,-12.3,-1.1, -13.6,-12,-2.7, -3.1,-7.2,-1, 11.2,-3.4,-0.5, 23.9,-2,-0.7, 32.3,-1.6,-0.6, 36.4,-1.3,-0.4, 36.8,-1,-0.1, 34.7,-0.8,0.2, 30.7,-0.5,0.4, 25.5,0.4,0.5, 19.7,1.4,0.8, 13.8,1.7,1.5, 8.2,0.4,2.2, 2.8,-2.9,2.5],
-  thighR: [-1.5,11.9,-7.4, -23.2,3.7,-4.1, -44,-4.5,-5.6, -60,-9.6,-9.9, -68.8,-12.5,-13.4, -69.4,-15.2,-14.2, -62.4,-18.1,-11.8, -49.3,-19.7,-6.7, -31.6,-17.4,-1.2, -11.4,-9.8,1, 7.2,1.5,-2.8, 22.7,13.2,-10.5, 32.8,18.9,-16.6, 36,19.4,-19, 30.9,18.7,-17.7, 17.8,16.8,-13.2],
-  shinR: [103.4,0,0, 114.9,0,0, 116.5,0,0, 107.3,0,0, 90.9,0,0, 71.8,0,0, 54.7,0,0, 42.4,0,0, 34.6,0,0, 29,0,0, 24.3,0,0, 24.4,0,0, 31.2,0,0, 45.3,0,0, 64.4,0,0, 85.2,0,0],
-  footR: [32.3,-1.9,1.6, 29.6,-2.7,1, 25.6,-3.3,0.1, 21.3,-3.8,-0.7, 17.3,-4,-1.5, 13.7,-3.5,-1.9, 10.1,-1.9,-2.1, 5.8,1.1,-1.9, -0.1,4.5,-1, -8.1,6.8,0.8, -12.6,6.7,2.2, -5.1,1.8,1.4, 8.1,-1.5,1.8, 20.5,-1.5,2.4, 28.8,-1.1,2.3, 32.4,-1.3,2],
-  chest: [12,7,-7, 13,0,-3, 13,-7,2, 12,-14,6, 10,-17,8, 8,-18,9, 8,-17,9, 9,-14,8, 11,-10,6, 12,-4,3, 11,2,-2, 11,9,-5, 10,14,-7, 9,16,-8, 10,15,-9, 11,13,-8],
-  neck: [9,1,3, 10,1,0, 11,1,-4, 11,1,-7, 10,0,-9, 9,0,-10, 9,0,-10, 10,-1,-8, 10,-1,-5, 10,-1,-2, 11,-1,2, 11,-1,5, 11,0,7, 10,0,7, 9,0,7, 8,1,5],
-  handL: [-8,-5,-4, -7,-7,-8, -4,-8,-12, -5,-7,-14, -7,-5,-16, -8,-4,-17, -6,-5,-18, -3,-6,-18, -3,-5,-15, -2,-4,-11, -2,-4,-8, -1,-4,-6, 1,-4,-4, 2,-4,-2, -1,-4,-1, -6,-5,-2],
-  handR: [-1,-7,8, -6,-8,6, -10,-7,6, -9,-6,6, -8,-6,5, -7,-5,5, -8,-4,5, -9,-4,4, -8,-4,3, -3,-3,3, 2,-3,6, 4,-3,8, 4,-4,10, 4,-5,11, 4,-5,12, 3,-6,11],
+const RUN = { n: 20, loop: true, T: 0.667, stride: 3.667, st: [0, 0.167, 0.5, 0.163],
+  hp: [-11,916,-3, -2,936,-8, 8,944,-12, 17,943,-12, 24,956,-10, 28,967,-9, 29,974,-6, 27,972,-2, 22,963,3, 16,946,6, 10,920,4, 2,934,0, -8,937,-5, -19,932,-6, -26,951,-8, -30,964,-9, -30,968,-9, -27,966,-6, -22,957,-2, -17,941,0],
+  toe: [-12,9, -15,6, -16,3, -16,0, -12,-3, -6,-5, 0,-6, 6,-7, 9,-7, 12,-8, 12,-10, 11,-13, 9,-15, 7,-15, 4,-11, 1,-4, -1,3, -4,8, -6,10, -9,10],
+  hips: [-3,-13,-1, -5,-5,-2, -5,3,-4, -3,11,-5, 1,16,-5, 3,20,-6, 4,21,-5, 4,19,-5, 3,14,-4, 2,9,-3, 0,4,-3, -2,-1,-2, -4,-8,0, -3,-16,2, -1,-22,3, 1,-24,3, 3,-25,3, 3,-23,3, 2,-21,1, 0,-18,0],
+  torso: [9,8,-4, 10,3,-2, 11,-2,0, 9,-7,3, 7,-12,4, 6,-15,5, 5,-17,5, 5,-16,5, 5,-14,5, 6,-11,5, 8,-7,4, 9,-2,2, 10,2,-1, 9,7,-3, 8,12,-5, 6,14,-6, 5,15,-6, 5,15,-6, 6,14,-6, 7,11,-5],
+  head: [-16,-1,-1, -17,-1,0, -16,-1,0, -14,-1,1, -12,-1,2, -11,-1,4, -10,-1,4, -10,-1,5, -10,-1,4, -11,-1,3, -13,-1,1, -16,-1,-1, -16,-1,-3, -15,-1,-4, -13,-1,-4, -12,-1,-4, -11,-1,-3, -12,-1,-3, -12,-1,-2, -14,-1,-1],
+  uArmL: [51,12,14, 37,9,16, 21,4,17, 7,0,17, -5,-3,17, -13,-5,17, -15,-6,17, -13,-7,17, -5,-7,17, 7,-7,16, 21,-6,15, 36,-3,15, 49,0,14, 61,4,14, 69,7,14, 75,9,13, 77,11,13, 76,12,13, 71,12,12, 63,13,12],
+  fArmL: [-94,0,0, -99,0,0, -102,0,0, -103,0,0, -104,0,0, -104,0,0, -104,0,0, -103,0,0, -102,0,0, -100,0,0, -99,0,0, -98,0,0, -94,0,0, -89,0,0, -85,0,0, -82,0,0, -81,0,0, -82,0,0, -85,0,0, -89,0,0],
+  uArmR: [13,19,-19, 27,16,-19, 41,12,-18, 54,7,-19, 65,3,-20, 72,0,-21, 75,-3,-21, 74,-5,-20, 69,-4,-20, 61,-3,-19, 49,0,-18, 33,3,-18, 15,7,-17, -1,10,-16, -12,12,-16, -17,14,-15, -18,16,-16, -15,18,-17, -9,20,-18, 0,20,-19],
+  fArmR: [-97,0,0, -95,0,0, -92,0,0, -89,0,0, -86,0,0, -85,0,0, -85,0,0, -85,0,0, -86,0,0, -89,0,0, -93,0,0, -97,0,0, -99,0,0, -99,0,0, -100,0,0, -100,0,0, -100,0,0, -100,0,0, -99,0,0, -98,0,0],
+  thighL: [-26,14.4,8, -11.1,12.8,5.6, 3.3,9.9,6.5, 11.9,5.8,9, 21.6,-1.5,11.4, 31.3,-5.8,13.5, 34.9,-7.8,14.2, 32.9,-8.4,13.1, 26.6,-7.5,10.9, 17,-5.1,8.3, 4.7,-1.4,6.4, -9.3,3,6.4, -24.9,7.2,8.6, -40.3,10.1,12.6, -53.2,11.3,16.8, -60.8,11.9,19.5, -62.5,13,20.1, -58.7,14.7,18.8, -50.7,16.1,15.8, -40,16.2,12],
+  shinL: [31.9,0,0, 30.1,0,0, 25.2,0,0, 23.7,0,0, 25.7,0,0, 29.6,0,0, 41.5,0,0, 58.4,0,0, 76.7,0,0, 94.2,0,0, 108.1,0,0, 117.5,0,0, 119.8,0,0, 115.4,0,0, 105.1,0,0, 89.4,0,0, 71.7,0,0, 55.1,0,0, 42.5,0,0, 36,0,0],
+  footL: [-6.4,-3.8,-2.9, -12.4,-8.2,-3.1, -13.4,-12.2,-3.1, -8.9,-13.7,-1.5, 0,-9.4,0, 11.1,-5.7,0.4, 19.5,-3.7,0.3, 24.8,-2.7,0.2, 27.2,-2.1,0.1, 26.9,-1.9,0.1, 24.8,-2,0.1, 20.9,-2.6,0.4, 18,-3.1,0.4, 15.7,-3.2,0.1, 13.7,-2.8,-0.5, 12,-1.9,-1.2, 9.7,-1.1,-1.6, 7.1,-0.7,-1.8, 3.6,-1,-2, -1.2,-2,-2.3],
+  thighR: [11.4,7.5,-4.2, -3.3,1.6,-1.9, -19.7,-4.7,-2.3, -36,-9.6,-5.3, -50.1,-12,-9.2, -59.1,-12.9,-12.1, -61.6,-13.5,-12.8, -58.2,-14.5,-11.4, -50.1,-15.4,-8.2, -38.9,-15.2,-4.3, -23.8,-12.9,-0.4, -7.4,-8.7,1.1, 9.7,-3.4,-1.2, 19.5,2.5,-6.3, 31.7,9.4,-11.2, 42.3,11.7,-15, 44.8,12.7,-16, 41.9,13.3,-14.9, 35,13.1,-12.1, 25,11.4,-8.2],
+  shinR: [102.6,0,0, 113,0,0, 116.4,0,0, 113,0,0, 103.4,0,0, 89,0,0, 72.3,0,0, 56.5,0,0, 44.4,0,0, 37.5,0,0, 31.9,0,0, 28.1,0,0, 19.8,0,0, 18.5,0,0, 17.8,0,0, 19.6,0,0, 32.6,0,0, 50.5,0,0, 69.5,0,0, 87.7,0,0],
+  footR: [24.7,-0.3,0.6, 19.7,-0.4,0.1, 15.9,-0.4,-0.4, 13.1,-0.5,-0.7, 11.3,-0.7,-0.8, 10,-1,-0.7, 8.7,-1,-0.5, 7,-0.5,-0.4, 4.3,0.7,-0.2, -0.1,2.4,0.3, -5.1,4.3,1.3, -11.4,6.3,2.4, -12.1,7.8,2.9, -7.5,6.8,1.5, 2.9,2,1, 15.6,0,1.4, 23.6,-0.1,1.6, 28,0.1,1.5, 29.5,0.1,1.3, 28,-0.1,1],
+  chest: [9,8,-4, 10,3,-2, 11,-2,0, 9,-7,3, 7,-12,4, 6,-15,5, 5,-17,5, 5,-16,5, 5,-14,5, 6,-11,5, 8,-7,4, 9,-2,2, 10,2,-1, 9,7,-3, 8,12,-5, 6,14,-6, 5,15,-6, 5,15,-6, 6,14,-6, 7,11,-5],
+  neck: [8,1,5, 8,1,4, 8,1,2, 9,1,0, 9,1,-2, 9,1,-4, 8,1,-6, 8,1,-6, 8,0,-6, 8,0,-5, 8,0,-3, 7,0,-1, 7,-1,2, 8,-1,4, 9,-1,6, 10,0,7, 10,0,8, 9,0,7, 9,1,7, 8,1,6],
+  handL: [-5,6,-1, -2,6,-3, 2,5,-6, 6,5,-10, 8,4,-11, 8,3,-10, 7,3,-9, 6,3,-10, 3,3,-11, -1,4,-13, -4,6,-13, -7,7,-12, -10,7,-9, -10,7,-6, -8,6,-4, -6,6,-1, -5,6,0, -5,6,1, -5,6,1, -6,6,1],
+  handR: [4,-9,13, 1,-10,10, -2,-10,6, -4,-10,4, -5,-10,3, -7,-10,2, -9,-10,2, -10,-10,2, -10,-10,2, -9,-10,2, -7,-10,2, -5,-10,3, -2,-9,6, 0,-9,8, 0,-9,10, 1,-9,12, 3,-9,14, 5,-8,15, 7,-7,15, 6,-8,15],
 };
 const JUMP_UP = { n: 8, loop: false, T: 1.333, stride: 0, st: null,
   hp: [-14,563,-111, -34,918,-31, -39,925,-33, -37,923,-37, -34,919,-43, -32,915,-50, -30,913,-56, -29,911,-58],
@@ -568,12 +559,12 @@ const JUMP_UP = { n: 8, loop: false, T: 1.333, stride: 0, st: null,
   fArmL: [-32,0,0, -51,0,0, -44,0,0, -33,0,0, -30,0,0, -29,0,0, -28,0,0, -28,0,0],
   uArmR: [-29,7,-37, 52,12,-55, -7,-12,-94, -23,-12,-101, -17,-13,-98, -8,-15,-92, 3,-15,-84, 9,-14,-80],
   fArmR: [-44,0,0, -69,0,0, -64,0,0, -54,0,0, -44,0,0, -36,0,0, -30,0,0, -28,0,0],
-  thighL: [-84.8,-11.8,18.2, -30.6,0.3,33.6, -17.9,-4.7,55, -19.7,2.8,50.7, -25.9,7,48.5, -31.6,8.7,47.4, -36.3,9,46.9, -38.3,8.9,46.7],
-  shinL: [106.1,0,0, 105.1,0,0, 135.2,0,0, 127.4,0,0, 118.6,0,0, 113,0,0, 110.5,0,0, 109.9,0,0],
-  footL: [-25.2,-8.3,-14.7, 17.9,-20.8,-11.8, -21.5,-35.5,-30.1, -27.8,-25.2,-30.2, -21.8,-22.2,-25.2, -20.3,-20.6,-22.9, -21.7,-19.5,-22.1, -22.8,-19.1,-22],
-  thighR: [-59.9,-9.8,-44.6, -5.3,-38.8,-21.6, -59.3,-21.7,-38.8, -41.6,-27.5,-35, -25.2,-34.8,-27.5, -10.1,-40.4,-16.9, -1.2,-42.6,-8.8, 0.5,-43,-6.5],
-  shinR: [114,0,0, 48.4,0,0, 116.9,0,0, 99.4,0,0, 74.4,0,0, 48.6,0,0, 32,0,0, 27.8,0,0],
-  footR: [-60.6,11.4,18.7, 36.2,21.8,-9.9, -12.8,24,-3.9, -21.7,27.6,2.1, -3,27.4,-2.9, 20,24.4,-8.6, 31.7,22.1,-10, 34.2,21.4,-9.9],
+  thighL: [-79.4,-7.5,19, -25.4,5.9,33.2, -14.7,8.9,54.3, -17.4,13.7,50, -23.1,16.1,47.6, -28.9,16.8,46.6, -33.7,16.7,46.1, -35.8,16.4,45.9],
+  shinL: [102.5,0,0, 108.1,0,0, 133.2,0,0, 124.6,0,0, 116.2,0,0, 110.7,0,0, 108,0,0, 107.3,0,0],
+  footL: [-27.6,-8.6,-12.3, 8.1,-19.7,-10.2, -29.2,-33.3,-24.3, -32.6,-24.2,-24.6, -26.4,-21.7,-20.9, -24.5,-20.4,-19.1, -25.3,-19.6,-18.5, -26.1,-19.2,-18.4],
+  thighR: [-59.7,-14.4,-44.5, -3.1,-37.5,-20.3, -51.1,-26.6,-35.5, -36.1,-31.1,-32.2, -20.1,-36.3,-24.5, -6.7,-39.4,-14.8, -0.6,-40.1,-8.4, 0,-40.1,-6.8],
+  shinR: [108.9,0,0, 56,0,0, 113.7,0,0, 95.8,0,0, 73.2,0,0, 51.8,0,0, 39.4,0,0, 36.6,0,0],
+  footR: [-58.2,13.3,16.1, 26.9,21.7,-7.9, -18.7,24.2,-3.2, -24,27.7,1.8, -6.4,27.3,-2.4, 14,23.8,-7, 23.4,21,-7.6, 25.1,20.1,-7.3],
   chest: [25,1,1, 10,0,1, 30,-2,0, 31,-2,0, 28,-2,1, 24,-2,2, 20,-2,2, 18,-2,3],
   neck: [-22,-1,-1, 7,2,-1, -7,5,0, -9,5,0, -8,4,-1, -5,4,-1, -3,3,-1, -2,3,-1],
   handL: [-12,0,-3, -11,27,0, -4,39,-6, -4,25,-7, -4,25,-7, -4,26,-7, -4,27,-7, -4,27,-7],
@@ -589,12 +580,12 @@ const JUMP_AIR = { n: 8, loop: true, T: 2.5, stride: 0, st: null,
   fArmL: [-28,0,0, -24,0,0, -20,0,0, -21,0,0, -24,0,0, -29,0,0, -32,0,0, -31,0,0],
   uArmR: [9,-14,-80, 8,-13,-80, 7,-14,-80, 7,-16,-79, 7,-17,-78, 8,-18,-78, 9,-17,-78, 9,-15,-79],
   fArmR: [-28,0,0, -30,0,0, -34,0,0, -38,0,0, -40,0,0, -38,0,0, -34,0,0, -30,0,0],
-  thighL: [-38.3,8.9,46.7, -36.4,14.2,43.6, -34.5,19.4,39.9, -33.8,22.1,37.7, -35.6,20.4,39, -38.3,15.3,42.4, -39.9,9.5,45.9, -39.7,6.7,47.7],
-  shinL: [109.9,0,0, 105.5,0,0, 100.8,0,0, 98.6,0,0, 100.9,0,0, 105.8,0,0, 110.3,0,0, 112.1,0,0],
-  footL: [-22.8,-19.1,-22, -21.4,-16.9,-21.2, -19.4,-16.2,-19.4, -18.1,-17,-17.7, -18.6,-18.9,-17, -20.2,-20.9,-17.6, -21.9,-21.9,-19.4, -23,-21.2,-21.4],
-  thighR: [0.5,-43,-6.5, -1.1,-42.6,-9.3, -9.5,-40.9,-17.3, -17.4,-38.2,-24, -20.8,-37,-25.9, -18.9,-38.3,-22.9, -12.5,-40.7,-16.5, -4.6,-42.4,-9.7],
-  shinR: [27.8,0,0, 26.2,0,0, 33.9,0,0, 43.4,0,0, 49.4,0,0, 49.6,0,0, 44.1,0,0, 35.6,0,0],
-  footR: [34.2,21.4,-9.9, 35.6,22.5,-10.9, 32.1,22.7,-10.5, 27.3,22,-9.1, 23.8,20.8,-7.6, 23.1,19.8,-6.7, 25.4,19.4,-6.9, 29.7,20.2,-8.3],
+  thighL: [-35.8,16.4,45.9, -33.7,21.1,42.6, -31.4,25.6,38.6, -30.3,27.8,36.1, -31.9,26.3,37.4, -34.7,21.9,41.1, -36.7,16.9,45, -37,14.5,47],
+  shinL: [107.3,0,0, 103,0,0, 98.5,0,0, 96.3,0,0, 98.5,0,0, 103.2,0,0, 107.6,0,0, 109.4,0,0],
+  footL: [-26.1,-19.2,-18.4, -24.5,-17.3,-17.8, -22.4,-16.6,-16.4, -21.1,-17.5,-14.9, -21.7,-19.2,-14.3, -23.5,-21.1,-14.7, -25.4,-22,-16.2, -26.5,-21.3,-17.8],
+  thighR: [0,-40.1,-6.8, -1.7,-39.4,-9.7, -8.3,-38.6,-16.5, -14.9,-37.1,-22.4, -17.7,-36.6,-24, -15.8,-38,-21, -10,-39.8,-15, -3.5,-40.6,-9],
+  shinR: [36.6,0,0, 35.6,0,0, 41.2,0,0, 48.7,0,0, 53.7,0,0, 53.8,0,0, 49.1,0,0, 42.3,0,0],
+  footR: [25.1,20.1,-7.3, 26.1,21,-8, 23.7,21.6,-8.1, 19.9,21.4,-7.2, 17,20.4,-6.1, 16.4,19.4,-5.4, 18.3,19,-5.5, 21.9,19.4,-6.4],
   chest: [18,-2,3, 18,-3,2, 18,-3,2, 18,-3,1, 18,-3,1, 18,-3,2, 18,-2,2, 18,-2,3],
   neck: [-2,3,-1, -2,3,-2, -2,3,-2, -2,2,-2, -2,3,-1, -2,3,-1, -2,3,-1, -2,3,-1],
   handL: [-4,27,-7, -4,27,-7, -4,27,-7, -4,27,-7, -4,27,-7, -4,27,-7, -4,27,-7, -4,27,-7],
@@ -610,18 +601,18 @@ const JUMP_LAND = { n: 10, loop: false, T: 0.95, stride: 0, st: null,
   fArmL: [-32,0,0, -22,0,0, -24,0,0, -35,0,0, -47,0,0, -51,0,0, -50,0,0, -47,0,0, -43,0,0, -39,0,0],
   uArmR: [6,-12,-75, -8,-15,-71, -24,-6,-61, -37,3,-47, -44,7,-38, -42,8,-34, -35,8,-32, -24,8,-30, -12,8,-29, 0,8,-28],
   fArmR: [-40,0,0, -42,0,0, -44,0,0, -44,0,0, -44,0,0, -44,0,0, -44,0,0, -44,0,0, -44,0,0, -44,0,0],
-  thighL: [-37.1,32,31.4, -86.7,-12.6,17.9, -105.9,-20.2,14.5, -99.9,-15.6,15.9, -86.1,-8.3,17.4, -69.9,-1.6,17.5, -52.9,3.9,16.4, -36.8,8.1,14.6, -26.8,10,13.5, -22.6,10.5,13.3],
-  shinL: [23.9,0,0, 107.6,0,0, 119,0,0, 110.1,0,0, 93.8,0,0, 73.7,0,0, 52,0,0, 31.4,0,0, 21.5,0,0, 21.6,0,0],
-  footL: [41.1,-30.6,18, -25.3,-8.2,-15.1, -24.8,-7.9,-22.9, -25,-6.5,-22, -23,-5.9,-18.3, -17.9,-6,-15.3, -10.5,-6.2,-13.1, -2.6,-6.5,-11.5, 1,-6.8,-10.3, 0.2,-7.1,-9.5],
-  thighR: [-4,-42.1,-14.4, -60.4,-8.5,-43.6, -68,4.1,-32.1, -68.6,-0.8,-31.6, -62.3,-8.8,-30.7, -51.5,-16.9,-29, -37.9,-24.7,-25.9, -23.3,-31.4,-21.6, -12.9,-35.7,-19, -7.7,-38.2,-18.9],
-  shinR: [22.4,0,0, 115.7,0,0, 128.7,0,0, 118.7,0,0, 100.6,0,0, 79.2,0,0, 56.8,0,0, 35.7,0,0, 23.9,0,0, 20.8,0,0],
-  footR: [11.5,18.1,5.6, -61.4,10,18.9, -67,-4.5,21.6, -61.6,-3.4,18.8, -53,-1.8,15.4, -42.9,0.3,13.5, -32.4,2.7,12.7, -22.6,5.1,12.7, -17.5,7.4,13.2, -16.6,9.4,14],
+  thighL: [-35.6,26.7,30.6, -81.2,-8.2,18.8, -98.9,-14.2,16.3, -94.5,-10.3,16.9, -82.2,-4,17.7, -67.3,1.9,17.4, -51.4,7.2,16.2, -36.4,11.8,14.5, -27.1,14.5,13.5, -22.8,14.6,13.4],
+  shinL: [34.2,0,0, 103.9,0,0, 115.5,0,0, 106.8,0,0, 90.9,0,0, 71.6,0,0, 51,0,0, 31.7,0,0, 22.6,0,0, 22.4,0,0],
+  footL: [29.7,-28.4,12.7, -27.8,-8.6,-12.6, -28.8,-7.6,-18.9, -28,-6.8,-18.4, -24.8,-6.9,-15.6, -19.1,-7.4,-13.2, -11.7,-8.2,-11.3, -3.9,-9.6,-9.8, -0.5,-10.9,-8.6, -1.2,-10.9,-8],
+  thighR: [-3.9,-44.2,-14.4, -60.2,-13.1,-43.5, -67.6,-1.2,-32, -67.9,-5.2,-31.5, -61.6,-12.2,-30.6, -51.1,-19.8,-28.9, -38.2,-27.4,-26.1, -24.7,-34.9,-22.4, -15.8,-40.9,-20.8, -11.6,-44.4,-21.5],
+  shinR: [25.7,0,0, 110.5,0,0, 122.9,0,0, 113.4,0,0, 96.2,0,0, 75.9,0,0, 54.7,0,0, 34.9,0,0, 24.3,0,0, 21.6,0,0],
+  footR: [8.1,19.9,4.4, -59,11.9,16.2, -64.5,-2.5,17.9, -59.3,-1.6,16, -51,-0.1,13.5, -41.3,2.2,12.1, -31.2,5.1,11.6, -22,8.8,11.8, -17.4,13,12.6, -16.7,16.3,13.5],
   chest: [14,-2,3, 16,1,1, 20,1,1, 24,1,1, 27,1,0, 27,1,1, 25,1,1, 22,1,1, 18,1,1, 13,0,1],
   neck: [2,3,-1, -13,-1,-1, -17,-1,-1, -22,-1,-1, -24,-1,-1, -24,-1,-1, -22,-1,-1, -19,-1,-1, -15,-1,-1, -10,-1,-2],
   handL: [-4,27,-7, -4,13,-8, -6,10,-7, -9,11,-5, -11,6,-3, -12,3,-2, -12,3,-2, -12,2,-2, -12,2,-3, -12,1,-3],
   handR: [-14,-8,5, -14,-4,5, -13,-1,5, -12,-4,2, -12,-10,0, -12,-11,-1, -12,-11,-1, -12,-9,0, -12,-7,1, -13,-5,3],
 };
-const CLIPS = [IDLE, WALK, RUN, SPRINT, JUMP_UP, JUMP_AIR, JUMP_LAND];
+const CLIPS = [IDLE, WALK, RUN, JUMP_UP, JUMP_AIR, JUMP_LAND];
 { // tables -> quaternions (signs kept continuous along each bone's track), metres, radians
   const e = new THREE.Euler(), k = new Q(), D = PI / 180, NB = POSE_BONES.length;
   for (const c of CLIPS) {
@@ -655,40 +646,22 @@ function sampleClip(c, u, P) {
 }
 
 // ---------------------------------------------------------------- gait: which clips, how fast, feet that don't slide
-// The game moves faster than a person: 4.8 m/s by default, 16 m/s sprinting (a walk is 1.4, a jog 3, a sprint 8+).
-// So the default is the Run clip itself (it was made at 4.97 m/s: an easy run, 174 steps a minute at 4.8), walking
-// is only for the slow moves (aiming 2.6, charging a jump 1.4), and the Sprint clip takes over from 6.5 m/s.
-//   speed      0      1.3     4.8     6.5 ....... 16
-//   clip       Idle   Walk    Run     Sprint
+// The game's speeds are a person's: a brisk walk at 1.6 m/s, a run at 5.5 (Shift), slower when aiming or crouched.
+//   speed      0      1.6     5.5
+//   clip       Idle   Walk    Run        (137 steps/min walking, 180 running)
 // Between two anchors the two clips are mixed. As in the demo's animator, all loops share one phase (0 = left foot
 // strikes) and the phase advances by distance covered over the mix's stride length, never by time: the body moves
 // exactly one stride per cycle, so a planted foot stays where it was put.
-// Above 7.6 m/s that would spin the legs faster than anyone's (the cadence is capped at 1.25x the Sprint clip's:
-// 250 steps a minute, a sprinter's). What a real runner does instead to go faster is spend less time on the ground
-// and more in the air, so past the cap the cycle is re-timed that way: each stance plays quicker by exactly what
-// keeps its foot still on the ground, and the flight between stances takes up the rest.
-const ANCHOR = [0, 1.3, 4.8, 6.5], LOOPS = [IDLE, WALK, RUN, SPRINT], CAD_MAX = 1.25 / SPRINT.T;
+const ANCHOR = [0, 1.6, 5.5], LOOPS = [IDLE, WALK, RUN];
 function gaitOf(sp, G) {
-  const w = G.w ?? (G.w = [0, 0, 0, 0]);
-  let i = 0; while (i < 2 && sp > ANCHOR[i + 1]) i++;
-  const t = clamp((sp - ANCHOR[i]) / (ANCHOR[i + 1] - ANCHOR[i]), 0, 1);
-  w[0] = w[1] = w[2] = w[3] = 0; w[i] = 1 - t; w[i + 1] = t;
+  const w = G.w ?? (G.w = [0, 0, 0]);
+  const i = sp > ANCHOR[1] ? 1 : 0, t = clamp((sp - ANCHOR[i]) / (ANCHOR[i + 1] - ANCHOR[i]), 0, 1);
+  w[0] = w[1] = w[2] = 0; w[i] = 1 - t; w[i + 1] = t;
   let stride = 0, sw = 0, beta = 0;
-  for (let j = 1; j < 4; j++) if (w[j] > 0) { stride += LOOPS[j].stride * w[j]; beta += LOOPS[j].st[1] * w[j]; sw += w[j]; }
+  for (let j = 1; j < 3; j++) if (w[j] > 0) { stride += LOOPS[j].stride * w[j]; beta += LOOPS[j].st[1] * w[j]; sw += w[j]; }
   stride /= sw || 1; beta /= sw || 1;
-  let cyc = sp > 0.02 ? sp / stride : 0, k = 1;
-  if (cyc > CAD_MAX) { k = CAD_MAX / cyc; cyc = CAD_MAX; }
-  G.sp = sp; G.cyc = cyc; G.k = k; G.stride = stride; G.beta = beta * k; G.mv = smooth(0.15, 1.0, sp);
+  G.sp = sp; G.cyc = sp > 0.02 ? Math.min(sp, 6.5) / stride : 0; G.stride = stride; G.beta = beta; G.mv = smooth(0.15, 1.0, sp);
   return G;
-}
-// game phase -> clip phase (they differ only past the cadence cap: stances shortened by k, flights stretched)
-function clipPhase(u, k) {
-  if (k > 0.999) return u;
-  const sl = SPRINT.st[1], r0 = SPRINT.st[2], sr = SPRINT.st[3];
-  if (u < sl * k) return u / k;
-  if (u < r0) return sl + (u - sl * k) * (r0 - sl) / (r0 - sl * k);
-  if (u < r0 + sr * k) return r0 + (u - r0) / k;
-  return r0 + sr + (u - r0 - sr * k) * (1 - r0 - sr) / (1 - r0 - sr * k);
 }
 const makeLegs = () => ({ ph: 0, live: false, drop: 0, G: gaitOf(0, {}), feet: [0, 1].map(() => ({ w: v(), off: 0, a: v(), q: new Q(), lock: false, lw: v(), dl: v() })) });
 
@@ -696,9 +669,9 @@ const makeLegs = () => ({ ph: 0, live: false, drop: 0, G: gaitOf(0, {}), feet: [
 const _mixP = newPose(), _G = {};
 function poseLoco(P, ph, sp, t, G = null) {
   if (!G) G = gaitOf(sp, _G);
-  const w = G.w, u = clipPhase(ph - Math.floor(ph), G.k);
+  const w = G.w, u = ph - Math.floor(ph);
   let acc = 0;
-  for (let j = 0; j < 4; j++) {
+  for (let j = 0; j < 3; j++) {
     if (w[j] <= 0) continue;
     const dst = acc > 0 ? _mixP : P;
     sampleClip(LOOPS[j], j ? u : t / IDLE.T, dst);
@@ -768,7 +741,7 @@ function groundLegs(Lg, dt, c, P, o) {
     const f = Lg.feet[k];
     legFK(P, k, _hj, _an, _fw); // for the hip joint and the pole (the way the knee already points)
     _an.copy(f.a); _an.y += f.off;
-    ik2(_hj, _an, _pole, LEG[0], LEG[1], P.q[HIPS], P.q[th(k)], P.q[sh(k)], 1, _wl, 0.99 + 0.0095 * o.pin); // moving, never quite straight: the knee keeps 16 degrees
+    ik2(_hj, _an, _pole, LEG[0], LEG[1], P.q[HIPS], P.q[th(k)], P.q[sh(k)], 1, _wl, 0.9995);
     P.q[ft(k)].copy(_wl).invert().multiply(f.q);
   }
 }
@@ -960,7 +933,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
         const thr = !wantOff && held.forward, brk = wantOff || held.back;
         const steerIn = (held.left ? 1 : 0) - (held.right ? 1 : 0);
         const sprint = thr && held.sprint;
-        const top = sprint ? 11 : 8, acc = sprint ? 3.2 : 2.3;
+        const top = sprint ? 9 : 5.5, acc = sprint ? 2.8 : 2.2; // cruising 20 km/h, sprinting 32
         let v0 = bike.v;
         if (thr && v0 < top) v0 = Math.min(top, v0 + acc * dt * (1 - 0.55 * Math.max(0, v0) / top));
         else if (thr && v0 > top) v0 = Math.max(top, v0 - 1.2 * dt);
@@ -975,8 +948,8 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
         const rollT = clamp(-v0 * w / 9.81 * 1.15, -0.436, 0.436) + bike.stand * 0.07 * Math.sin(bike.crank);
         bike.roll = damp(bike.roll, rollT, 5, dt);
         bike.steer = damp(bike.steer, clamp(av > 0.4 ? Math.atan(w * 2 * HUB / Math.max(av, 1)) + steerIn * 0.05 : steerIn * 0.45, -0.6, 0.6), 10, dt);
-        bike.pedal = thr && v0 > 0.1 ? 1 : 0;
-        bike.coast = damp(bike.coast, !thr && av > 1.5 ? 1 : 0, 3, dt); // freewheeling: sit up and let it roll
+        bike.pedal = thr && v0 > 0.1 && v0 < top + 0.3 ? 1 : 0; // above the speed it is pedalled to (a downhill, or easing off the sprint) it coasts
+        bike.coast = damp(bike.coast, !bike.pedal && av > 1.5 ? 1 : 0, 3, dt); // freewheeling: sit up and let it roll
         bike.brake = brk && av > 0.5 ? 1 : 0;
         if (wantOff && av < 1.2) api.dismount();
         api._sprint = sprint;
@@ -1035,7 +1008,10 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
 
       // wheels + crank (freewheel: when coasting the cranks settle level)
       bike.wheel += bike.v * dt / WR;
-      if (bike.pedal) bike.crank += bike.v * dt / WR / 2.8;
+      // one turn of the cranks is `gear` turns of the wheel (2.1 m round): 2.2 cruising (71 rpm at 5.5 m/s), shifting
+      // up to 3.0 for the sprint (86 rpm at 9 m/s); not pedalling, it freewheels
+      bike.gear = damp(bike.gear ?? 2.2, bike.stand > 0.5 || Math.abs(bike.v) > 6.6 ? 3.0 : 2.2, 3, dt);
+      if (bike.pedal) bike.crank += bike.v * dt / WR / bike.gear;
       else if (mode !== 'mount') { const level = Math.round((bike.crank - PI / 2) / PI) * PI + PI / 2; bike.crank = damp(bike.crank, level, 4, dt); }
       bike.pop = Math.min(1, bike.pop + dt / 0.35);
 

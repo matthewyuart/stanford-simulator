@@ -1711,7 +1711,7 @@ export function createApp(cfg) {
     const moving = !riding && wish.lengthSq() > 0;
     if (moving) wishDir.copy(wish).normalize(); else wishDir.set(0, 0, 0);
     let sprint = moving && !aiming && held.sprint && mv.charge === 0 && mv.mode !== 'wall';
-    if (moving) wish.normalize().multiplyScalar(aiming ? 2.6 : mv.charge > 0 ? 1.4 : sprint ? cfg.sprintSpeed ?? 9.5 : 4.8);
+    if (moving) wish.normalize().multiplyScalar(aiming ? 1.2 : mv.charge > 0 ? 0.8 : sprint ? cfg.sprintSpeed ?? 5.5 : 1.6); // a brisk walk; Shift runs
     mv.t += dt; mv.contactT += dt; mv.webCD -= dt; mv.wallCD -= dt; mv.ledgeCD -= dt;
     mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
     if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either
@@ -1752,7 +1752,7 @@ export function createApp(cfg) {
       fx.wallSide = mv.mode === 'wall' && !mv.vert ? -Math.sign(mv.wallN.x * Math.cos(facing) - mv.wallN.z * Math.sin(facing)) || 1 : 0;
       avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx, look: yaw + Math.PI, lookPitch: pitch });
     }
-    const rideK = avatar ? avatar.rideAmount : 0, rideV = avatar?.riding ? avatar.speed / 11 : 0;
+    const rideK = avatar ? avatar.rideAmount : 0, rideV = avatar?.riding ? avatar.speed / 9 : 0;
     if (riding) sprint = false; // the riding camera has its own speed response
 
     // camera rig: the follow point chases the character on springs (soft vertically: stairs, platforms, jumps)
@@ -1770,7 +1770,7 @@ export function createApp(cfg) {
     shoulder = damp(shoulder, side * (aiming ? 0.75 : 0.55) * Math.min(1, R.dist / 6 + 0.4), 8, dt);
     origin.copy(pivot).addScaledVector(right, shoulder);
     // a walk is felt in the frame: a few millimetres of footfall, gone by a sprint (and with Camera motion off)
-    const gait = avatar?.gait, stepK = gait ? gait.amount * (1 - smooth01(Math.min(1, Math.max(0, (speed - 3) / 6)))) : 0;
+    const gait = avatar?.gait, stepK = gait ? gait.amount * (1 - smooth01(Math.min(1, Math.max(0, (speed - 2) / 3.5)))) : 0;
     const bob = M * 0.009 * stepK * Math.cos(4 * Math.PI * (gait?.phase ?? 0));
     origin.y += bob;
 
