@@ -305,7 +305,7 @@ export function createSky(U, FOG, tier) { // tier: () => 0 | 1 | 2, the quality 
 
       // the clouds: one lookup into the baked panorama (sky-clouds.js), coloured here from the palette
       vec4 cl = h > -0.01 ? cloudPano(v) : vec4(0.0);
-      cl *= smoothstep(0.14, 0.52, cl.a) / max(cl.a, 1e-3);                 // firm the painted edge up (the panorama is softer than the screen)
+      cl *= smoothstep(0.2, 0.5, cl.a) / max(cl.a, 1e-3);                 // firm the painted edge up (the panorama is softer than the screen)
       float A = cl.a, clear = (1.0 - A) * (1.0 - A);
 
       // sun: an HDR disc the bloom spreads, hidden behind cloud
@@ -314,11 +314,11 @@ export function createSky(U, FOG, tier) { // tier: () => 0 | 1 | 2, the quality 
 
       if (A > 0.003) {
         float F = max(cl.b, 1e-3), lr = clamp(cl.r / F, 0.0, 1.0), hr = clamp(cl.g / F, 0.0, 1.0);
-        lr = smoothstep(0.08, 0.8, lr * (0.6 + 0.4 * smoothstep(0.0, 0.5, hr)));  // bases sit in their own shade
-        float b3 = lr * 3.0; lr = mix(lr, (floor(b3) + smoothstep(0.2, 0.8, fract(b3))) / 3.0, 0.55); // soft stepped light bands
+        lr = smoothstep(0.08, 0.8, lr * (0.4 + 0.6 * smoothstep(0.03, 0.4, hr)));  // bases sit in their own shade
+        float b3 = lr * 3.0; lr = mix(lr, (floor(b3) + smoothstep(0.3, 0.7, fract(b3))) / 3.0, 0.8); // soft stepped light bands
         float ck = max(dot(v, uKeyDir), 0.0), fwd = ck * ck; fwd *= fwd;
         vec3 lit = mix(uCloudLit, uRimCol, fwd) * (1.1 + 0.45 * fwd);          // luminous sunlit sides, into HDR toward the sun
-        vec3 shade = mix(uCloudShade * 0.88, mix(uCloudShade, uCloudLit, 0.32), hr); // lavender bases, lighter tops
+        vec3 shade = mix(uCloudShade * 0.8, mix(uCloudShade, uCloudLit, 0.32), hr); // lavender bases, lighter tops
         vec3 body = mix(shade, lit, lr);
         body += uRimCol * pow(ck, 24.0) * clear * 1.6;                          // silver lining where thin cloud crosses the sun
         vec3 pm = body * cl.b + airColor(v, 0.03) * max(A - cl.b, 0.0);        // far towers sink into the horizon haze

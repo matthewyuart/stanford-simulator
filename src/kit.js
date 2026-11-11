@@ -67,7 +67,7 @@ export const U = {
   // z height-fog falloff 1/m, w height-fog base y; uFogMisc: x max fog, y aerial desaturation
   uFogExp: { value: new THREE.Vector4(0, 0, 0.03, 0) }, uFogMisc: { value: new THREE.Vector2(1, 0) },
   // cloud shadows (SHADOW): the sky's cloud deck projected along uCloudSun onto the world; uCloudShadow = darkening
-  uCloudTex: { value: null }, uCloudShadow: { value: 0 }, uCloudCover: { value: 0.5 }, uCloudH: { value: 1800 },
+  uCloudTex: { value: null }, uCloudShadow: { value: 0 }, uCloudCover: { value: 0.5 }, uCloudH: { value: 2300 },
   uCloudSun: { value: new V3(0, 1, 0) }, uCloudDrift: { value: new THREE.Vector2(1, 0) }, // drift: (cos, sin) of the cloud field's turn
 };
 // the fog's view of the sky gradient (FOG airColor): the same colours as uSkyTop / uSkyMid under names no host shader declares
@@ -100,7 +100,7 @@ uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex; uniform m
 ${WEATHER}
 float cloudShadow(vec3 wp){
   if (uCloudShadow <= 0.0) return 1.0;
-  return 1.0 - uCloudShadow * smoothstep(0.3, 0.8, cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 0.0).x); // the part of the cover thick enough to be a visible cloud
+  return 1.0 - uCloudShadow * smoothstep(0.3, 0.8, cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 2.0).x); // the part of the cover thick enough to be a visible cloud
 }
 float shadowAt(vec3 wp){
   float cs = cloudShadow(wp);
