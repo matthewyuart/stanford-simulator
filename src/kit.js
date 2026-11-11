@@ -298,7 +298,7 @@ vec3 toonShadeW(vec3 col, vec3 n, float d, float sh, float s, vec3 wp){
   // Three mixes, as a painter lays them: light, half-tone, shade. The edge of a shadow is where the dabs change
   // mix, so it runs ragged along the brush instead of fading through a gradient; each mix drifts a little warm or
   // cool from dab to dab (light and shade drift opposite ways).
-  float L = nl * sh, Lp = L + dab * 2.2 * L * (1.0 - L) * 4.0;
+  float L = nl * sh, Lp = L + dab * ground * 2.2 * L * (1.0 - L) * 4.0; // ground and foliage only: on walls a half shadow stays a clean tone (hatching it read as stray patches on towers and facades)
   float t1 = smoothstep(0.10, 0.24, Lp), t2 = smoothstep(0.50, 0.72, Lp);
   lit *= 1.0 + drift * vec3(0.14, 0.03, -0.16) + dab * 0.06;
   shade *= 1.0 + drift * vec3(-0.20, 0.0, 0.18) - dab * 0.12;
