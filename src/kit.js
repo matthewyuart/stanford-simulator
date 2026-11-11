@@ -268,8 +268,10 @@ vec3 toonShadeW(vec3 col, vec3 n, float d, float sh, float s, vec3 wp){
   float amp = uBrush * mix(0.45, 1.0, ground), dab = (bn.b - 0.42) * amp, drift = (bn.a - 0.5) * amp; // quiet on architecture, stronger on ground and foliage
   float nl = smoothstep(-0.05, 0.12, d + dab * 0.35);                 // the terminator wanders by a dab
   float k = min(s * 1.72, 1.0);                                       // the usual shade strength (0.58) is the whole fill
-  vec3 full = col * mix(vec3(1.0), uDeep, k), away = col * mix(vec3(1.0), min(uDeep * 1.3 + 0.02, vec3(1.0)), k); // faces turned from the sun see more sky than a cast shadow does
-  vec3 shade = shadeCap(mix(full, away, 1.0 - nl) + col * uBounce * (max(-n.y, 0.0) * 0.35 + wall * 0.06), lit);
+  // Faces turned from the sun see the whole sky and the sunlit ground in front of them: a lighter, warmer shade than
+  // a cast shadow's (a shaded sandstone front stays buff, not grey-blue).
+  vec3 full = col * mix(vec3(1.0), uDeep, k), away = col * mix(vec3(1.0), mix(uDeep, uFill, 0.8), k);
+  vec3 shade = shadeCap(mix(full, away, 1.0 - nl) + col * uBounce * (max(-n.y, 0.0) * 0.35 + wall * mix(0.1, 0.8, 1.0 - nl)), lit);
   // Sunlit walls step down as they turn from the sun, so two lit faces of a box differ. Ground and roofs stay at full lit.
   float ramp = mix(1.0, mix(0.8, 1.0, smoothstep(0.1, 0.6, d)), wall);
   // Same for walls turned away: darker as they face further from the sun. After shadeCap, which would flatten it, and it never touches cast shadow (d > -0.05).
@@ -280,11 +282,18 @@ vec3 toonShadeW(vec3 col, vec3 n, float d, float sh, float s, vec3 wp){
   // mix, so it runs ragged along the brush instead of fading through a gradient; each mix drifts a little warm or
   // cool from dab to dab (light and shade drift opposite ways).
   float L = nl * sh, Lp = L + dab * 2.2 * L * (1.0 - L) * 4.0;
-  float t1 = smoothstep(0.16, 0.30, Lp), t2 = smoothstep(0.56, 0.74, Lp);
+  float t1 = smoothstep(0.10, 0.24, Lp), t2 = smoothstep(0.50, 0.72, Lp);
   lit *= 1.0 + drift * vec3(0.14, 0.03, -0.16) + dab * 0.06;
   shade *= 1.0 + drift * vec3(-0.20, 0.0, 0.18) - dab * 0.12;
-  vec3 mid = mix(shade, lit, 0.40) * vec3(1.08, 0.99, 0.90);         // the half-tone runs warm: light through the edge
-  return mix(mix(shade, mid, t1), lit, t2) + lit * burn;
+  // The half-tone is the light's own penumbra: most of the way to lit and warm (light bleeding out of a sun patch),
+  // so the rim of a fleck glows instead of reading as a dark contour between the shade and the burn.
+  // What burns pales toward the sun's own colour, as film does: a fleck on grass is a light warm sage, not neon.
+  vec3 pale = uSunTint * dot(lit, vec3(0.2126, 0.7152, 0.0722)) * 1.15;
+  vec3 rim = mix(lit, pale, 0.3) * 1.12, mid = mix(shade, rim * vec3(1.05, 1.0, 0.9), 0.8);
+  // shade -> half-tone -> a pale warm rim -> light (-> burn): the rim sits just inside every sun patch's edge, so a
+  // fleck's edge leads into its burn through lighter tones, and only a hair of plain light is left between them.
+  vec3 c = mix(mix(mix(shade, mid, t1), rim, t2), lit, smoothstep(0.94, 1.0, L));
+  return mix(c, pale, 0.42 * (1.0 - exp(-burn * 8.0))) * (1.0 + burn);
 }
 // (a macro, so every host's call picks up its own world position: all of them carry vWorld)
 #define toonShade(col, n, d, sh, s) toonShadeW(col, n, d, sh, s, vWorld)

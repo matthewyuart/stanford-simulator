@@ -325,6 +325,7 @@ export function createSky(U, FOG, tier) { // tier: () => 0 | 1 | 2, the quality 
       if (A > 0.003) {
         float F = max(cl.b, 1e-3), lr = clamp(cl.r / F, 0.0, 1.0), hr = clamp(cl.g / F, 0.0, 1.0);
         lr = smoothstep(0.14, 0.92, lr * (0.4 + 0.6 * smoothstep(0.03, 0.4, hr)));  // bases sit in their own shade
+        lr = max(lr, 0.6 * smoothstep(0.1, 0.6, hr));                               // only bases and deep hollows take the full shade: a shaded upper face is a half-tone
         float b3 = lr * 3.0; lr = mix(lr, (floor(b3) + smoothstep(0.36, 0.64, fract(b3))) / 3.0, 0.9); // three painted tones: light, half-tone, shade
         float ck = max(dot(v, uKeyDir), 0.0), fwd = ck * ck; fwd *= fwd;
         vec3 lit = mix(uCloudLit, uRimCol, fwd) * (1.0 + 0.55 * fwd);          // luminous sunlit sides, into HDR toward the sun
