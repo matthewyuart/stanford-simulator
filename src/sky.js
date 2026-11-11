@@ -3,7 +3,7 @@
 // Sky: one dome shader. The clear-sky gradient (deep zenith -> mid -> luminous horizon, darker opposite the sun) is
 // airColor() in kit.js FOG, shared with the fog; on top come the sunset/sunrise band, a three-lobe sun halo, an HDR
 // sun disc, a phase-lit moon, rotating stars, the painted Santa Cruz ridge, and the clouds: a volumetric cumulus deck
-// and cirrus baked into a panorama (sky-clouds.js) and coloured here from the palette, one texture read per pixel.
+// painted into a panorama (sky-clouds.js) and coloured here from the palette, one bilinear read per pixel.
 //
 // The fog's in-scatter colour, `fogColor(dir)`, is that same sky function looking along the ground, and it is what the
 // dome shows at and below the horizon, so distant terrain melts into the sky whichever way you look.
@@ -116,43 +116,43 @@ const KEYS = [
   K(5.9, { // sunrise: peach horizon, pink band, first light, the marine layer in the valley
     skyTop: '#365c9e', skyMid: '#8fa4cc', horizon: '#ffc8a2', band: '#ff9e88', bandAmt: 0.74, glow: '#ff9440',
     sun: '#ffb27c', shade: '#5a6ca4', shadeAmt: 0.59, fill: [0.42, 0.46, 0.64], deep: [0.46, 0.50, 0.66], bounce: [0.30, 0.22, 0.16],
-    cloudLit: '#f9a78f', cloudShade: '#8780a6', rim: '#f8bfaa', cover: 0.58,
-    fog: [0.00081, 0.0013, 1 / 20, 0.94, 0.28], shadow: 0.35, cshadow: 0.08, grade: 0.7, gradeMul: '#b4a4b4', desat: 0.12, halo: 1.02, bloom: 0, stars: 0, leaf: 0.55, lamps: 0.4, gold: 0.7, burn: 0.6 }),
+    cloudLit: '#f9a78f', cloudShade: '#948cb0', rim: '#f8bfaa', cover: 0.44,
+    fog: [0.00081, 0.0013, 1 / 20, 0.94, 0.28], shadow: 0.35, cshadow: 0, grade: 0.7, gradeMul: '#b4a4b4', desat: 0.12, halo: 1.02, bloom: 0, stars: 0, leaf: 0.55, lamps: 0.4, gold: 0.7, burn: 0.6 }),
   K(6.5, { // low morning sun, misty
     skyTop: '#3f74b0', skyMid: '#96b6d4', horizon: '#ffe2bd', band: '#ffc29b', bandAmt: 0.46, glow: '#ff9d59',
     sun: '#ffcc98', shade: '#5c789c', shadeAmt: 0.58, fill: [0.42, 0.47, 0.63], deep: [0.30, 0.34, 0.50], bounce: [0.32, 0.23, 0.14],
-    cloudLit: '#fadcc4', cloudShade: '#8f9cbc', rim: '#fae4cc', cover: 0.6,
-    fog: [0.00037, 0.0005, 1 / 22, 0.92, 0.25], shadow: 0.8, cshadow: 0.15, grade: 0.15, gradeMul: '#e0d4cc', desat: 0.05, halo: 1.06, bloom: 0, stars: 0, leaf: 0.72, lamps: 0, gold: 1, burn: 1.8 }),
+    cloudLit: '#fadcc4', cloudShade: '#a4b4d0', rim: '#fae4cc', cover: 0.44,
+    fog: [0.00037, 0.0005, 1 / 22, 0.92, 0.25], shadow: 0.8, cshadow: 0, grade: 0.15, gradeMul: '#e0d4cc', desat: 0.05, halo: 1.06, bloom: 0, stars: 0, leaf: 0.72, lamps: 0, gold: 1, burn: 1.8 }),
   K(9, { // crisp morning
-    skyTop: '#3a80b2', skyMid: '#5aa2c6', horizon: '#b4d0de', band: '#ffffff', bandAmt: 0, glow: '#3b3326',
+    skyTop: '#2c80b8', skyMid: '#3c9ccb', horizon: '#a2dce6', band: '#ffffff', bandAmt: 0, glow: '#3b3326',
     sun: '#fff6e6', shade: '#527a98', shadeAmt: 0.56, fill: [0.42, 0.50, 0.60], deep: [0.17, 0.265, 0.47], bounce: [0.30, 0.22, 0.12],
-    cloudLit: '#f4f3ee', cloudShade: '#84a6bc', rim: '#ffffff', cover: 0.5,
-    fog: [0.00022, 0.00014, 1 / 30, 0.9, 0.22], shadow: 1, cshadow: 0.28, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.86, bloom: 0, stars: 0, gold: 0.08, burn: 1.6 }),
+    cloudLit: '#fbf9f2', cloudShade: '#b4d2e8', rim: '#ffffff', cover: 0.4,
+    fog: [0.00022, 0.00014, 1 / 30, 0.9, 0.22], shadow: 1, cshadow: 0, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.86, bloom: 0, stars: 0, gold: 0.08, burn: 1.6 }),
   K(13, { // noon: deep cerulean, towering white cumulus
-    skyTop: '#3581b0', skyMid: '#4a96bc', horizon: '#a2c2d4', band: '#ffffff', bandAmt: 0, glow: '#262420',
+    skyTop: '#267ab6', skyMid: '#3094c8', horizon: '#94d6e4', band: '#ffffff', bandAmt: 0, glow: '#262420',
     sun: '#fffaf0', shade: '#4c7696', shadeAmt: 0.56, fill: [0.40, 0.52, 0.62], deep: [0.16, 0.26, 0.50], bounce: [0.30, 0.22, 0.12],
-    cloudLit: '#f4f3ee', cloudShade: '#7c9eb6', rim: '#ffffff', cover: 0.52,
-    fog: [0.0002, 0.00007, 1 / 35, 0.9, 0.22], shadow: 1, cshadow: 0.3, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.75, bloom: 0, stars: 0, burn: 1.6 }),
+    cloudLit: '#fbf9f2', cloudShade: '#b0d0e8', rim: '#ffffff', cover: 0.42,
+    fog: [0.0002, 0.00007, 1 / 35, 0.9, 0.22], shadow: 1, cshadow: 0, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.75, bloom: 0, stars: 0, burn: 1.6 }),
   K(17.5, { // golden afternoon
-    skyTop: '#3a80ae', skyMid: '#589cbc', horizon: '#bcd0d2', band: '#ffd6ad', bandAmt: 0.14, glow: '#3d2a12',
+    skyTop: '#2c7cb4', skyMid: '#3c98c6', horizon: '#aad6dc', band: '#ffd6ad', bandAmt: 0.14, glow: '#3d2a12',
     sun: '#fff0d6', shade: '#527698', shadeAmt: 0.56, fill: [0.40, 0.48, 0.62], deep: [0.17, 0.255, 0.48], bounce: [0.34, 0.24, 0.12],
-    cloudLit: '#f6efe2', cloudShade: '#829fb6', rim: '#fff2d8', cover: 0.52,
-    fog: [0.0002, 0.00009, 1 / 32, 0.9, 0.18], shadow: 1, cshadow: 0.28, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.91, bloom: 0, stars: 0, gold: 0.3, burn: 1.7 }),
+    cloudLit: '#fcf5e6', cloudShade: '#b4cee4', rim: '#fff2d8', cover: 0.42,
+    fog: [0.0002, 0.00009, 1 / 32, 0.9, 0.18], shadow: 1, cshadow: 0, grade: 0, gradeMul: '#ffffff', desat: 0, halo: 0.91, bloom: 0, stars: 0, gold: 0.3, burn: 1.7 }),
   K(19.4, { // golden hour: orange light, blue-grey shade (sunlit wall ~#c89951 against ~#6b6c77)
     skyTop: '#3a6ea6', skyMid: '#82a6c6', horizon: '#ffdaa6', band: '#ffb27b', bandAmt: 0.58, glow: '#ff9941',
     sun: '#ffb878', shade: '#5c6c9a', shadeAmt: 0.66, fill: [0.36, 0.42, 0.64], deep: [0.31, 0.34, 0.50], bounce: [0.42, 0.26, 0.10],
-    cloudLit: '#fad4b5', cloudShade: '#586694', rim: '#fae4bd', cover: 0.6,
-    fog: [0.00023, 0.0002, 1 / 30, 0.92, 0.15], shadow: 1, cshadow: 0.2, grade: 0.2, gradeMul: '#e6d4c0', desat: 0.03, halo: 1.06, bloom: 0, stars: 0, leaf: 0.68, lamps: 0, gold: 1, burn: 2.0 }),
+    cloudLit: '#fad4b5', cloudShade: '#8f9cc4', rim: '#fae4bd', cover: 0.44,
+    fog: [0.00023, 0.0002, 1 / 30, 0.92, 0.15], shadow: 1, cshadow: 0, grade: 0.2, gradeMul: '#e6d4c0', desat: 0.03, halo: 1.06, bloom: 0, stars: 0, leaf: 0.68, lamps: 0, gold: 1, burn: 2.0 }),
   K(19.62, { // late golden hour, the same picture a stop darker: final values, so BAKED doesn't apply again
     skyTop: '#3a66a4', skyMid: '#8aa0c4', horizon: '#ffe1a9', band: '#ffab78', bandAmt: 0.6266, glow: '#ff953e',
     sun: '#ffb776', shade: '#5a6a98', shadeAmt: 0.6528, fill: [0.3623, 0.4155, 0.6377], deep: [0.32, 0.35, 0.51], bounce: [0.4177, 0.2555, 0.1],
-    cloudLit: '#facdae', cloudShade: '#56628e', rim: '#fae0ba', cover: 0.6,
-    fog: [0.000627, 0.000529, 1 / 30, 0.92, 0.15], shadow: 0.9207, cshadow: 0.183, grade: 0.62, gradeMul: '#c6b9ae', desat: 0.0357, leaf: 0.58, lamps: 0.04, gold: 0.9773, halo: 1.0528, bloom: 0, stars: 0, burn: 1.8, final: true }),
+    cloudLit: '#facdae', cloudShade: '#8a96be', rim: '#fae0ba', cover: 0.44,
+    fog: [0.000627, 0.000529, 1 / 30, 0.92, 0.15], shadow: 0.9207, cshadow: 0, grade: 0.62, gradeMul: '#c6b9ae', desat: 0.0357, leaf: 0.58, lamps: 0.04, gold: 0.9773, halo: 1.0528, bloom: 0, stars: 0, burn: 1.8, final: true }),
   K(20.45, { // sunset: orange all the way up, peach into a muted blue, not pink or purple
     skyTop: '#44538e', skyMid: '#cf8b78', horizon: '#fcb069', band: '#f07a47', bandAmt: 0.81, glow: '#f37a30',
     sun: '#ffa070', shade: '#5c5aa4', shadeAmt: 0.61, fill: [0.30, 0.31, 0.56], deep: [0.44, 0.45, 0.62], bounce: [0.32, 0.18, 0.09],
-    cloudLit: '#f27f6b', cloudShade: '#58507a', rim: '#f8bea9', cover: 0.6,
-    fog: [0.00037, 0.00034, 1 / 30, 0.92, 0.15], shadow: 0.3, cshadow: 0.05, grade: 0.6, gradeMul: '#a88a80', desat: 0.16, halo: 1.03, bloom: 0, stars: 0, leaf: 0.42, lamps: 0.1, gold: 0.8, burn: 0.8 }),
+    cloudLit: '#f27f6b', cloudShade: '#84749c', rim: '#f8bea9', cover: 0.44,
+    fog: [0.00037, 0.00034, 1 / 30, 0.92, 0.15], shadow: 0.3, cshadow: 0, grade: 0.6, gradeMul: '#a88a80', desat: 0.16, halo: 1.03, bloom: 0, stars: 0, leaf: 0.42, lamps: 0.1, gold: 0.8, burn: 0.8 }),
   K(21.05, { // dusk: afterglow under a deepening blue
     skyTop: '#141f6a', skyMid: '#4c3f96', horizon: '#d67c6c', band: '#c8587a', bandAmt: 0.8, glow: '#6a2414',
     sun: '#c098b4', shade: '#424892', shadeAmt: 0.56, fill: [0.36, 0.36, 0.58], deep: [0.64, 0.64, 0.76], bounce: [0.20, 0.14, 0.10],
@@ -313,27 +313,23 @@ export function createSky(U, FOG, tier) { // tier: () => 0 | 1 | 2, the quality 
       }
       c += vec3(0.5, 0.58, 0.85) * (pow(max(cm, 0.0), 900.0) * 0.35 + pow(max(cm, 0.0), 60.0) * 0.06) * uNight * mVis;
 
-      // the clouds: one lookup into the baked panorama (sky-clouds.js), coloured here from the palette
-      vec4 cl = h > -0.01 ? cloudPano(v) : vec4(0.0);
-      cl *= smoothstep(0.2, 0.5, cl.a) / max(cl.a, 1e-3);                 // firm the painted edge up (the panorama is softer than the screen)
-      float A = cl.a, clear = (1.0 - A) * (1.0 - A);
+      // the clouds: one bilinear lookup into the painted panorama (sky-clouds.js), coloured here from the palette
+      vec4 cl = h > -0.01 && h < CLOUD_TOP ? cloudPano(v) : vec4(0.0);
+      float A0 = max(cl.a, 1e-3), A = smoothstep(0.3, 0.56, cl.a), clear = (1.0 - A) * (1.0 - A); // the panorama's soft edge, cut crisp
 
       // sun: an HDR disc the bloom spreads, hidden behind cloud
       float sAA = fwidth(cs) * 1.5, cr = 0.99982;                       // cos(1.1 deg)
       c = mix(c, uSunCol * 10.0, smoothstep(cr - sAA, cr + sAA, cs) * uSunVis * clear);
 
       if (A > 0.003) {
-        float F = max(cl.b, 1e-3), lr = clamp(cl.r / F, 0.0, 1.0), hr = clamp(cl.g / F, 0.0, 1.0);
-        lr = smoothstep(0.14, 0.92, lr * (0.4 + 0.6 * smoothstep(0.03, 0.4, hr)));  // bases sit in their own shade
-        lr = max(lr, 0.6 * smoothstep(0.1, 0.6, hr));                               // only bases and deep hollows take the full shade: a shaded upper face is a half-tone
-        float b3 = lr * 3.0; lr = mix(lr, (floor(b3) + smoothstep(0.36, 0.64, fract(b3))) / 3.0, 0.9); // three painted tones: light, half-tone, shade
+        float lr = clamp(cl.r / A0, 0.0, 1.0), hr = clamp(cl.g / A0, 0.0, 1.0), near = clamp(cl.b / A0, 0.0, 1.0);
+        float b3 = smoothstep(0.12, 0.8, lr) * 3.0; lr = (floor(b3) + smoothstep(0.38, 0.62, fract(b3))) / 3.0; // three painted tones: shade, half-tone, light
         float ck = max(dot(v, uKeyDir), 0.0), fwd = ck * ck; fwd *= fwd;
-        vec3 lit = mix(uCloudLit, uRimCol, fwd) * (1.0 + 0.55 * fwd);          // luminous sunlit sides, into HDR toward the sun
-        vec3 shade = mix(uCloudShade * 0.8, mix(uCloudShade, uCloudLit, 0.32), hr); // lavender bases, lighter tops
-        vec3 body = mix(shade, lit, lr);
+        vec3 lit = mix(uCloudLit, uRimCol, fwd) * (1.0 + 0.5 * fwd);            // white tops, into HDR toward the sun
+        vec3 body = mix(uCloudShade, lit, lr);                                  // bases and shaded sides: the sky's own blue, paled
+        body = mix(body, lit * 1.05, (1.0 - smoothstep(0.5, 0.86, cl.a)) * smoothstep(0.12, 0.45, hr)); // a thin bright rim round the top
         body += uRimCol * pow(ck, 24.0) * clear * 1.6;                          // silver lining where thin cloud crosses the sun
-        vec3 pm = body * cl.b + airColor(v, 0.03) * max(A - cl.b, 0.0);        // far towers sink into the horizon haze
-        c = c * (1.0 - A) + pm;
+        c = mix(c, mix(airColor(v, 0.03), body, near), A);                      // the far bank sinks into the horizon haze
       }
 
       // halo: a tight core, a ring and a broad bloom, strongest in the thick air; cloud dims it
