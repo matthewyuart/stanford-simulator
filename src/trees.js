@@ -15,16 +15,19 @@ import { styleMat, segGeo, at, rng, U, FOG, SHADOW, CAMFADE, TOON } from './kit.
 //   treeTint: each tree its own hue, value and saturation (broad ranges: groves get depth),
 //   treeLod: the LOD crossfade. Each tree hands over inside its own narrow slice of the band, with complementary
 //     interleaved-gradient noise on the two tiers (no holes, no Bayer screen-door),
-//   foliageLight: albedo -> cool shade / mid / warm lit in four soft value bands along the puffy crown normal, darker
-//     toward the crown's heart (ao), with a restrained glow when you look through the crown at the sun.
+//   foliageDab: albedo -> three mixes as a painter lays them (cool dark shade, half-tone, light: the species' leaf
+//     colours), stepped, each dab (jit) falling into one a little differently from its neighbours; darker toward the
+//     crown's heart (ao) and under the canopy overhead (sh); a few warmer, lighter dabs where the sun lands squarely;
+//     and where the foliage is thin (thin: the crown's edge leaves) light comes through it against the sun, a
+//     brighter, yellower rim. foliageLight is the same without the per-dab terms (impostors, far canopy).
 // Hosts include CAMFADE, SHADOW and TOON first and declare uLightDir and uSunTint.
 export const FOLIAGE_GLSL = /* glsl */`
 float fHash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float fIgn(vec2 p){ return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 vec3 treeTint(vec3 c, vec2 o){
   float h = fHash(o), h2 = fract(h * 7.31), h3 = fract(h * 23.71);
-  c *= mix(vec3(1.12, 1.0, 0.78), vec3(0.86, 0.98, 1.10), h) * mix(0.74, 1.10, h2);
-  return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, mix(0.74, 1.06, h3));
+  c *= mix(vec3(1.07, 1.0, 0.86), vec3(0.88, 0.98, 1.10), h) * mix(0.8, 1.12, h2); // cool blue-greens to a few warmer ones: never yellow
+  return mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, mix(0.78, 1.06, h3));
 }
 void treeLod(vec3 o, vec3 band){ // band: x..y metres from the character, z = +1 dissolve out beyond it, -1 dissolve in
   if (band.z == 0.0) return;
@@ -32,17 +35,19 @@ void treeLod(vec3 o, vec3 band){ // band: x..y metres from the character, z = +1
   float k = smoothstep(a, a + w, distance(o.xz, uFocus.xz)), b = fIgn(gl_FragCoord.xy);
   if (band.z > 0.0 ? b < k : b >= k) discard;
 }
-vec3 foliageLight(vec3 alb, vec3 kS, vec3 kL, vec3 n, float sh, float ao, vec3 V){
+vec3 foliageDab(vec3 alb, vec3 kS, vec3 kL, vec3 n, float sh, float ao, vec3 V, float jit, float thin){
   const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
-  float w = (dot(n, uLightDir) * 0.5 + 0.5) * mix(0.62, 1.0, sh) * mix(0.7, 1.0, ao);
-  float t = w * 4.0, q = mix(w, (floor(t) + smoothstep(0.3, 0.7, fract(t))) * 0.25, 0.7);
+  float w = (dot(n, uLightDir) * 0.5 + 0.5) * mix(0.5, 1.0, sh) * mix(0.55, 1.0, ao) + jit * 0.14;
   vec3 sun = mix(vec3(dot(uSunTint, Y)), uSunTint, 0.55) * 1.1; // leaves take the sun's colour only part-way: gold, never orange
-  vec3 shade = alb * kS * (uFill / vec3(0.40, 0.50, 0.62)) * vec3(0.95, 1.24, 0.9), mid = alb * mix(vec3(1.0), sun, 0.5) * vec3(0.98, 1.07, 0.94), lit = alb * kL * sun * vec3(1.04, 1.1, 0.98);
-  vec3 c = mix(shade, mid, smoothstep(0.18, 0.42, q));
-  c = mix(c, lit, smoothstep(0.56, 0.94, q));
-  c += lit * 0.3 * pow(max(dot(V, uLightDir), 0.0), 5.0) * sh * min(uShadowOn, 1.0) * (0.4 + 0.6 * ao); // sun through the leaves
-  return c;
-}`;
+  alb *= 0.67; // the leaf colours are the mixes as they should read on screen: this takes back what the haze and the cards' lighter leaves add
+  vec3 shade = alb * kS * (uFill / vec3(0.40, 0.50, 0.62)) * 0.9, mid = alb * mix(vec3(1.0), sun, 0.5), lit = alb * kL * sun;
+  vec3 c = mix(shade, mid, smoothstep(0.31, 0.39, w));
+  c = mix(c, lit, smoothstep(0.6, 0.68, w));
+  c = mix(c, lit * vec3(1.24, 1.17, 0.9), smoothstep(0.84, 0.9, w + jit * 0.2) * sh); // the sun side's few lighter, warmer dabs
+  float back = max(dot(V, uLightDir), 0.0); back *= back; back *= back * back;
+  return mix(c, lit * vec3(1.7, 1.62, 0.6), back * thin * smoothstep(0.3, 0.9, sh) * min(uShadowOn, 1.0)); // light through thin leaves
+}
+vec3 foliageLight(vec3 alb, vec3 kS, vec3 kL, vec3 n, float sh, float ao, vec3 V){ return foliageDab(alb, kS, kL, n, sh, ao, V, 0.0, 0.25 * ao); }`;
 
 // Leaf-cluster cards. Each card is a small bough: a lumpy clump of many little leaves over a dark heart, so a crown
 // built from a few hundred cards reads as foliage masses with a leafy fringe, not as single giant leaves.
@@ -121,7 +126,7 @@ export function crownMaterial({ size, leaf, baseY, topY, sway = 0, aspect = 1, s
       float a = (aRand - 0.5) * 6.2831 * uSpin + sin(uTime * 1.7 + aRand * 20.0) * 0.06 * min(uSway, 1.0), fade = 1.0;
       if (uBake < 0.5) { // whole cards shrink away near the lens and around the camera-to-character sightline (never a slab in view)
         vec3 ab = uFocus - cameraPosition; float t = dot(wc.xyz - cameraPosition, ab) / max(dot(ab, ab), 1e-4);
-        fade = smoothstep(1.2, 3.8, distance(wc.xyz, cameraPosition));
+        fade = smoothstep(0.9, 2.6, distance(wc.xyz, cameraPosition)); // low boughs stay whole until they are nearly at the lens: dark leaves framing the shot
         if (t > 0.0 && t < 1.0) { float r = mix(4.2, 1.8, t); fade *= smoothstep(r * 0.55, r, distance(wc.xyz, cameraPosition + ab * t)); }
         fade *= max(smoothstep(2.2, 3.4, distance(wc.xz, uFocus.xz)), smoothstep(uFocus.y + 1.6, uFocus.y + 2.8, wc.y)); // head-room pocket
       }
@@ -142,12 +147,14 @@ export function crownMaterial({ size, leaf, baseY, topY, sway = 0, aspect = 1, s
       if (uBake > 1.5) { if (length(vUv - 0.5) > 0.5) discard; gl_FragColor = vec4(0.5 + 0.5 * n * (0.35 + 0.65 * ao), 1.0); return; } // whole discs: the normal map is dilated past the leaf edges
       float dist = distance(vWorld, cameraPosition);
       if (tx.a < (uBake > 0.5 ? 0.5 : mix(0.5, 0.3, smoothstep(30.0, 150.0, dist)))) discard; // far cards keep their coverage as the mips blur the leaves
-      vec3 alb = uLeafMid * (0.62 + 0.5 * tx.r) * mix(0.74, 1.0, ao) * mix(0.88, 1.06, clamp((vLY - uBaseY) / (uTopY - uBaseY), 0., 1.));
+      vec3 alb = uLeafMid * (0.8 + 0.3 * tx.r) * mix(0.84, 1.0, ao) * mix(0.92, 1.06, clamp((vLY - uBaseY) / (uTopY - uBaseY), 0., 1.));
       alb *= mix(vec3(1.07, 1.02, 0.86), vec3(0.93, 1.0, 1.08), fract(vRand * 13.7)); // bough to bough
       if (uBake > 0.5) { gl_FragColor = vec4(alb, 1.0); return; }
       treeLod(vOrigin, uLodFade); // no camFade: near the lens and the character whole cards shrink away (vertex shader), so leaves never screen-door
       if (uTint > 0.) alb = mix(alb, treeTint(alb, vOrigin.xz), uTint);
-      vec3 col = foliageLight(alb, uKS, uKL, n, shadowAt(vWorld + uLightDir * 1.6 + n * 0.8), ao, normalize(vWorld - cameraPosition));
+      // one dab per card: its own step between the mixes; the outer leaves of the crown's edge cards let the sun through
+      vec3 col = foliageDab(alb, uKS, uKL, n, shadowSoft(vWorld + uLightDir * 1.6 + n * 0.8), ao, normalize(vWorld - cameraPosition),
+        fract(vRand * 7.7) - 0.5, smoothstep(0.45, 0.95, vAO) * smoothstep(0.55, 0.9, tx.r));
       gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
     }`,
   });
@@ -184,12 +191,30 @@ export function barkMaterial({ bark, topY, crownY, sway = 0 }) {
       if (uBake > 0.5) { gl_FragColor = vec4(col, 1.0); return; }
       camFade(vWorld); treeLod(vOrigin, uLodFade);
       col *= mix(1.0, 0.86 + 0.26 * fHash(vOrigin.xz + 1.3), uTint);
-      col = toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.08), uShade * 0.85);
+      col = komoGlow(toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.08), uShade * 0.85)); // sun flecks on the trunk burn a little warm
       gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
     }`,
   });
 }
 import { leafMaterial } from './nature.js';
+
+// Komorebi (kit.js SHADOW): crowns cast through the canopy map, not the sun's depth map. Each leaf clump is a low blob
+// drawn additively into it by this material (r: one more leaf mass on this ray to the sun, g: its height above the
+// gap plane), so the map holds how much foliage is overhead and how high. Shared by every tree; only the sun camera
+// draws it (stanford.js forest puts the casters in their own scene).
+export const canopyCasterMat = new THREE.ShaderMaterial({
+  uniforms: { uKomoA: U.uKomoA, uLodFade: { value: new THREE.Vector3() } },
+  vertexShader: /* glsl */`
+    varying float vY;
+    void main(){
+      mat4 m = modelMatrix;
+      #ifdef USE_INSTANCING
+      m = modelMatrix * instanceMatrix;
+      #endif
+      vec4 wp = m * vec4(position, 1.0); vY = wp.y; gl_Position = projectionMatrix * viewMatrix * wp; }`,
+  fragmentShader: /* glsl */`uniform vec4 uKomoA; varying float vY; void main(){ gl_FragColor = vec4(1.0, vY - uKomoA.z, 0.0, 1.0); }`,
+  blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false,
+});
 
 const V3 = THREE.Vector3, DEG = Math.PI / 180;
 
@@ -242,7 +267,7 @@ function tilted(axis, tilt, az) {
 //   radial (tube sides), sway, leaf [shade, mid, lit], bark [dark, light], tall (far blob spans the height: spires).
 export function branchTree(seed, P) {
   const r = rng(seed * 7919 + 13), rr = (a, b) => a + (b - a) * r();
-  const wood = { P: [], N: [], UV: [], I: [] }, clumps = [];
+  const wood = { P: [], N: [], UV: [], I: [] }, stem = { P: [], N: [], UV: [], I: [] }, clumps = [];
   const H = P.height, levels = Math.round(P.levels);
 
   // grows one branch, returns its polyline so children can sprout from it
@@ -260,6 +285,7 @@ export function branchTree(seed, P) {
     }
     if (level === 0 && P.flare > 0) rads[1] = rad * (1 + P.flare * 0.35);
     tube(pts, rads, Math.max(3, Math.round(P.radial) - level), wood);
+    if (level < 2) tube(pts, rads, level ? 4 : 6, stem); // trunk and limbs: what casts a solid shadow
     return { pts, rads, len, level };
   };
   const sample = (b, t) => { // point and radius at fraction t along a branch
@@ -332,14 +358,17 @@ export function branchTree(seed, P) {
   const g = new THREE.Group(), sway = P.sway ?? 1;
   const woodGeo = toGeo(wood), bark = new THREE.Mesh(woodGeo, barkMaterial({ bark: P.bark, topY: Math.max(top, 1), crownY: clumps.length ? lo + (top - lo) * 0.25 : 1e3, sway }));
   g.add(bark);
-  // Shadow-only canopy: the leaf cards turn to face the camera, so they can't cast into the sun's depth map; a
-  // low blob per clump does instead. Layer 1: only the shadow camera draws it (kit.js renderShadows). The wood rides
-  // along in it, so a tree is one draw call in the shadow pass (userData.noCast: forest() keeps the bark out of it).
+  // Shadows. The leaf cards turn to face the camera, so they can't cast. Instead (both on layer 1: only the sun camera
+  // draws them, kit.js renderShadows):
+  //   the trunk and limbs cast a solid shadow into the sun's depth map (a lighter copy of the wood; the twigs stay out),
+  //   each leaf clump is a low blob in the canopy map (userData.canopy; canopyCasterMat), which turns into dappled
+  //   shade with sun flecks where it is received (kit.js SHADOW).
   if (clumps.length && P.shadow !== 0) {
     const k = 0.8 * (P.shadow ?? 1); bark.userData.noCast = true;
-    const caster = new THREE.Mesh(mergeGeometries([woodGeo.toNonIndexed()].concat(clumps.map(({ c, r: cr, t }) => at(new THREE.IcosahedronGeometry(1, 0), c.x, c.y, c.z, cr * k * stretch, cr * k * flat, cr * k, Math.atan2(-t.z, t.x))))),
-      styleMat('#000', '#000', 0, 1));
-    caster.layers.set(1); caster.userData.shadowOnly = true; g.add(caster);
+    const solid = new THREE.Mesh(toGeo(stem), styleMat('#000', '#000', 0, 1));
+    solid.layers.set(1); solid.userData.shadowOnly = true; g.add(solid);
+    const caster = new THREE.Mesh(mergeGeometries(clumps.map(({ c, r: cr, t }) => at(new THREE.IcosahedronGeometry(1, 0), c.x, c.y, c.z, cr * k * stretch, cr * k * flat, cr * k, Math.atan2(-t.z, t.x)))), canopyCasterMat);
+    caster.layers.set(1); caster.userData.shadowOnly = caster.userData.canopy = true; g.add(caster);
   }
   let leaves = null;
   if (CP.length) {
@@ -437,7 +466,7 @@ void main(){
   vec4 tx = texture2D(uMap, vUv); if (tx.a < 0.38) discard;
   camFade(vWorld); lodFade(vOrigin);
   vec3 n = normalize(vN);
-  float under = gl_FrontFacing ? 0.0 : 1.0, sh = shadowAt(vWorld + n * 0.35), d = dot(n, uLightDir), day = min(uShadowOn, 1.0);
+  float under = gl_FrontFacing ? 0.0 : 1.0, sh = shadowSoft(vWorld + n * 0.35), d = dot(n, uLightDir), day = min(uShadowOn, 1.0);
   // three toon bands across the crown's volume, broken up by the painted leaflets; vF.x: this frond's own value,
   // vF.y: depth inside the crown
   float l = (d * 0.5 + 0.5) * mix(0.74, 1.0, sh) + (tx.r - 0.72) * 0.42 + vF.x - vF.y * 0.26 - under * 0.14;
@@ -460,7 +489,7 @@ void main(){
   camFade(vWorld); lodFade(vOrigin);
   vec3 col = vCol * mix(1.0, 0.5 + 0.72 * texture2D(uMap, vUv * uTile).r, vF.x); // vF.x: how much of the scar pattern shows
   vec3 n = normalize(vN);
-  col = toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.08), uShade * uShadeScale);
+  col = komoGlow(toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.08), uShade * uShadeScale));
   gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
 }`;
 const palmFrondMat = P => new THREE.ShaderMaterial({
@@ -577,6 +606,11 @@ export function palmTree(seed, P, { height } = {}) {
   const g = new THREE.Group();
   g.add(new THREE.Mesh(woodGeo, palmWoodMat(P, new THREE.Vector2(Math.max(3, Math.round(2 * Math.PI * tr / 0.5)), 1 / 0.38))));
   g.add(new THREE.Mesh(frondGeo, palmFrondMat(P)));
+  // Shadow: the same two meshes again as shadow-only casters (layer 1), so what a palm casts never depends on which
+  // palms the view is drawing (stanford.js forest fills casters by place, drawn trees by view). The fronds cast whole:
+  // a palm's shadow is the feathered outline of its fronds, not dappled shade.
+  for (const m of g.children.slice()) { m.userData.noCast = true;
+    const c = new THREE.Mesh(m.geometry, styleMat('#000', '#000', 0, 1)); c.layers.set(1); c.userData.shadowOnly = true; g.add(c); }
   return { group: g, leaves: null, trunkR: tr * (1 + flare * 0.6), size: [top, reach], low };
 }
 
