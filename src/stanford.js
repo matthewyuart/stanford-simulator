@@ -1551,18 +1551,30 @@ function groundMat(gp, turfFar) {
       // Turf, in the grass dabs' own colours (nature.js).
       vec2 wd = normalize(uWind), mow;
       float detail = 1.0 - smoothstep(70.0, 180.0, cd);
-      float lush = lushWarp(p, mg.g, detail * smoothstep(0.72, 0.97, mk.x)), te = turfCover(p, mk.x, lush) * (1.0 - paved);
+      // (Per pixel this shader is the frame's largest cost, and most of it is turf noise: each term below is skipped where its
+      // weight is exactly 0, so the picture is the same to the bit. TURF_REF: the plain version, for checking that.)
+      #ifdef TURF_REF
+      float lush = lushWarpRef(p, mg.g, detail * smoothstep(0.72, 0.97, mk.x)), te = turfCover(p, mk.x, lush) * (1.0 - paved), bn = turfBareN(p);
+      #else
+      float lush = 0.0, te = 0.0, bn = 0.0;
+      if (paved < 1.0) { lush = lushWarp(p, mg.g, detail * smoothstep(0.72, 0.97, mk.x)); if (lush < 1.0) bn = turfBareN(p); te = turfCoverB(p, mk.x, lush, bn) * (1.0 - paved); }
+      #endif
       // paved walks: calm, with a faintly darker edge. Bare dirt patches: a darker rim inside their outline, a few pebbles.
       col *= 1.0 - 0.09 * paved * smoothstep(0.47, 0.3, mk.y);
-      if (lush < 1.0 && paved < 1.0) { float bn = turfBareN(p), peb = smoothstep(0.8, 0.84, vnoise(p * 6.3 + 1.0)) * smoothstep(60.0, 20.0, cd);
+      if (lush < 1.0 && paved < 1.0) { float peb = smoothstep(0.8, 0.84, vnoise(p * 6.3 + 1.0)) * smoothstep(60.0, 20.0, cd);
         col *= 1.0 - smoothstep(0.66, 0.68, bn) * (1.0 - lush) * (0.14 * smoothstep(0.72, 0.68, bn) + 0.16 * peb); }
       if (te > 0.0) {
         // one paint with the dabs (nature.js grass): the half-tone mix in its patch and clump tint, lighter inside a gust
         float near = 1.0 - smoothstep(22.0, 55.0, cd); vec3 clump = near > 0.0 ? turfClump(p) : vec3(0.5), tint = turfTint(p, lush, clump, near > 0.0 ? near * turfClumpK(length(gClumpTo)) : 0.0, mow);
         vec3 turf = turfColor(mix(uDryB, uLushB, lush), mix(uDryS, uLushS, lush), tint, gustAt(p, wd, uTime * uGustK.x), uGustK.y);
         if (near > 0.0) turf = mix(turf, mix(uDryA, uLushA, lush) * tint, mix(0.6, 0.4, lush) * near * turfHeart(lush, mow, clump)); // the shaded heart of a tuft, between its dabs
+        #ifdef TURF_REF
         turf *= 1.0 + mix(0.1, 0.04, lush) * (1.0 - smoothstep(30.0, 85.0, cd)) * (1.0 - 0.5 * mow.x) * turfBrush(p, wd); // brushed along the wind
         turf *= 1.0 - 0.16 * turfRim(p, lush) - 0.22 * lush * smoothstep(0.04, 0.22, mk.y); // darker toward a dirt patch; lawn: a trimmed, darker edge a few cm wide
+        #else
+        if (cd < 85.0) turf *= 1.0 + mix(0.1, 0.04, lush) * (1.0 - smoothstep(30.0, 85.0, cd)) * (1.0 - 0.5 * mow.x) * turfBrush(p, wd); // brushed along the wind
+        turf *= 1.0 - 0.16 * (lush < 1.0 ? smoothstep(0.6, 0.66, bn) * (1.0 - lush) : 0.0) - 0.22 * lush * smoothstep(0.04, 0.22, mk.y); // (turfRim) darker toward a dirt patch; lawn: a trimmed, darker edge a few cm wide
+        #endif
         col = mix(col, turf, te);
       }
       // Asphalt is a material, not paint: one calm grey with broad soft wear and a paler, worn margin along its edge.
@@ -2257,7 +2269,7 @@ function solidQueries(D, push, STEP_UP, BODY_H) {
 // until the worker answers, every query finds nothing. probes: Float64Array of (ax, az, bx, bz, r) lines whose
 // topAlong the worker also answers; onReady(tops) runs once the index is live. No worker: built right here.
 // `?solidsync` in the page URL builds it here too (for comparing).
-function solidIndex(meshes, probes = new Float64Array(0), onReady = null) {
+function solidIndex(meshes, probes = new Float64Array(0), onReady = null, near = null) {
   const jobs = [], srcs = [], I4 = new THREE.Matrix4();
   for (const root of meshes) root.traverse(o => {
     if (!o.isMesh || o.isInstancedMesh || !o.geometry?.attributes?.position) return;
@@ -2267,12 +2279,12 @@ function solidIndex(meshes, probes = new Float64Array(0), onReady = null) {
     if (pa.isInterleavedBufferAttribute || pa.itemSize !== 3 || pa.normalized) { P = new Float32Array(pa.count * 3); for (let i = 0; i < pa.count; i++) { P[i * 3] = pa.getX(i); P[i * 3 + 1] = pa.getY(i); P[i * 3 + 2] = pa.getZ(i); } }
     jobs.push({ P, I: I ? I.array : null, M: o.matrixWorld.equals(I4) ? null : o.matrixWorld.elements.slice() }); srcs.push(o);
   });
-  let Q = null; const masks = new WeakMap();
-  const maskOf = only => { let m = masks.get(only); if (!m) { m = new Uint8Array(srcs.length); srcs.forEach((o, i) => { if (only.has(o)) m[i] = 1; }); masks.set(only, m); } return m; };
+  let Q = null, Qs = srcs, masks = new WeakMap(); // Qs: the meshes Q's source numbers refer to
+  const maskOf = only => { let m = masks.get(only); if (!m) { m = new Uint8Array(Qs.length); Qs.forEach((o, i) => { if (only.has(o)) m[i] = 1; }); masks.set(only, m); } return m; };
   let live; const whenReady = new Promise(r => { live = r; });
   const S = {
     get tris() { return Q ? Q.tris : 0; }, ready: false, whenReady,
-    tri: id => Q.tri(id), src: id => srcs[Q.srcOf(id)],
+    tri: id => Q.tri(id), src: id => Qs[Q.srcOf(id)],
     collideWalls(pos, rad, y) { if (Q) Q.collideWalls(pos, rad, y); },
     surfaceAt: (x, z, y) => Q ? Q.surfaceAt(x, z, y) : -Infinity,
     ceilingAt: (x, z, y0, y1) => Q ? Q.ceilingAt(x, z, y0, y1) : null,
@@ -2280,9 +2292,33 @@ function solidIndex(meshes, probes = new Float64Array(0), onReady = null) {
     topAlong: (ax, az, bx, bz, r) => Q ? Q.topAlong(ax, az, bx, bz, r) : -Infinity,
     raycast: (o, dir, far, only = null) => Q ? Q.raycast(o, dir, far, only && maskOf(only)) : null, // only: a Set of source meshes to test (null: all)
   };
-  const finish = (D, tops) => { const t0 = performance.now(); Q = solidQueries(D, push, STEP_UP, BODY_H); S.ready = true; onReady?.(tops); performance.measure('load:solidReady', { start: t0, end: performance.now() }); live(S); };
+  const finish = (D, tops) => { const t0 = performance.now(); Q = solidQueries(D, push, STEP_UP, BODY_H); Qs = srcs; masks = new WeakMap(); S.ready = true; onReady?.(tops); performance.measure('load:solidReady', { start: t0, end: performance.now() }); live(S); };
   const local = () => { const D = solidBuild(jobs), q = solidQueries(D, { x: 0, z: 0, n: 0 }, 0, 0), tops = new Float64Array(probes.length / 5); for (let i = 0; i < tops.length; i++) tops[i] = q.topAlong(probes[i * 5], probes[i * 5 + 1], probes[i * 5 + 2], probes[i * 5 + 3], probes[i * 5 + 4]); finish(D, tops); };
   if (new URLSearchParams(location.search).has('solidsync')) { local(); return S; }
+  // Until the worker answers (about a second, most of it after the first frame) the player must not walk through what
+  // stands around them: the same index over just the triangles that reach into the square of side 2 near.r around
+  // near (the spawn), built here in a few ms.
+  if (near) {
+    const t0 = performance.now(), lj = [], ls = [], c = new V3(), x0 = near.x - near.r, x1 = near.x + near.r, z0 = near.z - near.r, z1 = near.z + near.r, q = new Float64Array(9);
+    jobs.forEach(({ P, I, M: e }, ji) => {
+      const o = srcs[ji], g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+      c.copy(g.boundingSphere.center).applyMatrix4(o.matrixWorld); const rr = g.boundingSphere.radius * (e ? o.matrixWorld.getMaxScaleOnAxis() : 1);
+      if (c.x + rr < x0 || c.x - rr > x1 || c.z + rr < z0 || c.z - rr > z1) return;
+      const out = [], cnt = I ? I.length : P.length / 3;
+      for (let t = 0; t + 2 < cnt; t += 3) {
+        for (let k = 0; k < 3; k++) { // (the same arithmetic as solidBuild)
+          const v = (I ? I[t + k] : t + k) * 3, x = P[v], y = P[v + 1], z = P[v + 2];
+          if (e) { const w = 1 / (e[3] * x + e[7] * y + e[11] * z + e[15]); q[k * 3] = (e[0] * x + e[4] * y + e[8] * z + e[12]) * w; q[k * 3 + 1] = (e[1] * x + e[5] * y + e[9] * z + e[13]) * w; q[k * 3 + 2] = (e[2] * x + e[6] * y + e[10] * z + e[14]) * w; }
+          else { q[k * 3] = x; q[k * 3 + 1] = y; q[k * 3 + 2] = z; }
+        }
+        if (Math.max(q[0], q[3], q[6]) < x0 || Math.min(q[0], q[3], q[6]) > x1 || Math.max(q[2], q[5], q[8]) < z0 || Math.min(q[2], q[5], q[8]) > z1) continue;
+        out.push(q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], q[8]);
+      }
+      if (out.length) { lj.push({ P: new Float64Array(out), I: null, M: null }); ls.push(o); }
+    });
+    Q = solidQueries(solidBuild(lj), push, STEP_UP, BODY_H); Qs = ls;
+    performance.measure('load:solidNear', { start: t0, end: performance.now(), detail: { tris: Q.tris } });
+  }
   try {
     const url = URL.createObjectURL(new Blob([`const B = (${solidBuild}), Q = (${solidQueries});
       onmessage = e => { const D = B(e.data.jobs), q = Q(D, { x: 0, z: 0, n: 0 }, 0, 0), p = e.data.probes, tops = new Float64Array(p.length / 5);
@@ -3061,6 +3097,12 @@ createApp({
     }
     const loTiles = mergeLoTiles({ THREE, scene, material: gm, tiles, size: TILE }); // far tiles: a draw call per block, not per tile
     world.noCast.push(...loTiles.meshes); stanfordDebugLayers.ground.push(...loTiles.meshes);
+    // The terrain's shader is the dearest per pixel in the frame, and three draws opaque things in material order, which put it
+    // first: every wall, trunk, leaf card and person in front of it was shaded on top of ground already paid for. Drawn after
+    // the other opaque things (leaf cards are 2), the depth test throws those pixels out before they are shaded.
+    // Drawn first it lost every depth tie (things laid exactly on it were drawn over it); drawn last it must still lose them.
+    for (const m of stanfordDebugLayers.ground) m.renderOrder = 3;
+    gm.depthFunc = THREE.LessDepth;
     const terrainLOD = pos => { for (const t of tiles) { const near = Math.hypot(t.cx - pos.x, t.cz - pos.z) < 480; t.hi.visible = near; loTiles.setFar(t, !near); } loTiles.flush(); };
 
     stage('terrain');
@@ -3341,7 +3383,7 @@ createApp({
         if (top === -Infinity) top = heightAt((x0 + x1) / 2, (z0 + z1) / 2) + 1.2;
         if (k) addSeg(x0, z0, x1, z1, r, top); else { s[2] = x1; s[3] = z1; s[5] = top; }
       });
-    });
+    }, { x: start.x, z: start.z, r: 80 });
     stage('solidIndex');
     world.height = (x, z, y) => { const g = drawnHeightAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y), SOLID.surfaceAt(x, z, y)); };
     world.ceiling = (x, z, y0, y1) => SOLID.ceilingAt(x, z, y0, y1);
