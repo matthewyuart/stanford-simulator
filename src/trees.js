@@ -44,8 +44,13 @@ vec3 foliageDab(vec3 alb, vec3 kS, vec3 kL, vec3 n, float sh, float ao, vec3 V, 
   vec3 c = mix(shade, mid, smoothstep(0.31, 0.39, w));
   c = mix(c, lit, smoothstep(0.6, 0.68, w));
   c = mix(c, lit * vec3(1.24, 1.17, 0.9), smoothstep(0.84, 0.9, w + jit * 0.2) * sh); // the sun side's few lighter, warmer dabs
+  // Light through thin leaves: only at the crown's outline against the sun (the soft normal across the view), never on
+  // the faces turned to the eye. From underneath a crown is its dark leaf masses, with a thin bright rim.
   float back = max(dot(V, uLightDir), 0.0); back *= back; back *= back * back;
-  return mix(c, lit * vec3(1.7, 1.62, 0.6), back * thin * smoothstep(0.3, 0.9, sh) * min(uShadowOn, 1.0)); // light through thin leaves
+  float rim = 1.0 - smoothstep(0.25, 0.6, abs(dot(n, V)));
+  float under = max(smoothstep(0.1, 0.7, -n.y), smoothstep(0.3, 0.8, V.y) * (1.0 - rim)); // faces turned down, and whatever is seen from below
+  c = mix(c, shade * 0.8, under * 0.85); // undersides sit in the crown's own shade
+  return mix(c, lit * vec3(1.7, 1.62, 0.6), back * thin * rim * smoothstep(0.3, 0.9, sh) * min(uShadowOn, 1.0));
 }
 vec3 foliageLight(vec3 alb, vec3 kS, vec3 kL, vec3 n, float sh, float ao, vec3 V){ return foliageDab(alb, kS, kL, n, sh, ao, V, 0.0, 0.25 * ao); }`;
 
@@ -203,7 +208,7 @@ import { leafMaterial } from './nature.js';
 // gap plane), so the map holds how much foliage is overhead and how high. Shared by every tree; only the sun camera
 // draws it (stanford.js forest puts the casters in their own scene).
 export const canopyCasterMat = new THREE.ShaderMaterial({
-  uniforms: { uKomoA: U.uKomoA, uLodFade: { value: new THREE.Vector3() } },
+  uniforms: { uKomoA: U.uKomoA, uLodFade: { value: new THREE.Vector3() }, uAmt: { value: 1 } },
   vertexShader: /* glsl */`
     varying float vY;
     void main(){
@@ -212,7 +217,7 @@ export const canopyCasterMat = new THREE.ShaderMaterial({
       m = modelMatrix * instanceMatrix;
       #endif
       vec4 wp = m * vec4(position, 1.0); vY = wp.y; gl_Position = projectionMatrix * viewMatrix * wp; }`,
-  fragmentShader: /* glsl */`uniform vec4 uKomoA; varying float vY; void main(){ gl_FragColor = vec4(1.0, vY - uKomoA.z, 0.0, 1.0); }`,
+  fragmentShader: /* glsl */`uniform vec4 uKomoA; uniform float uAmt; varying float vY; void main(){ gl_FragColor = vec4(1.0, vY - uKomoA.z, 0.0, 1.0) * uAmt; }`,
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false,
 });
 
@@ -492,6 +497,8 @@ void main(){
   col = komoGlow(toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.08), uShade * uShadeScale));
   gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
 }`;
+const frondCasterMat = canopyCasterMat.clone(); // (clone copies the uniforms: tie the shared ones back)
+frondCasterMat.uniforms.uKomoA = U.uKomoA; frondCasterMat.uniforms.uAmt.value = 0.4; frondCasterMat.side = THREE.DoubleSide;
 const palmFrondMat = P => new THREE.ShaderMaterial({
   side: THREE.DoubleSide, defines: { FROND: 1 }, vertexShader: PALM_VS, fragmentShader: FROND_FS,
   uniforms: { ...U, uMap: { value: frondTexture() }, uSway: { value: P.sway ?? 1 }, uTint: { value: 0.6 }, uLodFade: { value: new V3() },
@@ -606,11 +613,13 @@ export function palmTree(seed, P, { height } = {}) {
   const g = new THREE.Group();
   g.add(new THREE.Mesh(woodGeo, palmWoodMat(P, new THREE.Vector2(Math.max(3, Math.round(2 * Math.PI * tr / 0.5)), 1 / 0.38))));
   g.add(new THREE.Mesh(frondGeo, palmFrondMat(P)));
-  // Shadow: the same two meshes again as shadow-only casters (layer 1), so what a palm casts never depends on which
-  // palms the view is drawing (stanford.js forest fills casters by place, drawn trees by view). The fronds cast whole:
-  // a palm's shadow is the feathered outline of its fronds, not dappled shade.
-  for (const m of g.children.slice()) { m.userData.noCast = true;
-    const c = new THREE.Mesh(m.geometry, styleMat('#000', '#000', 0, 1)); c.layers.set(1); c.userData.shadowOnly = true; g.add(c); }
+  // Shadow: shadow-only casters (layer 1), so what a palm casts never depends on which palms the view is drawing
+  // (stanford.js forest fills casters by place, drawn trees by view). The trunk casts solid into the sun's depth map; the
+  // fronds go into the canopy map as thin foliage (each card under half a leaf mass), so the crown throws feathered,
+  // fleck-broken shade like the other trees (kit.js SHADOW).
+  for (const m of g.children.slice()) m.userData.noCast = true;
+  { const c = new THREE.Mesh(woodGeo, styleMat('#000', '#000', 0, 1)); c.layers.set(1); c.userData.shadowOnly = true; g.add(c);
+    const f = new THREE.Mesh(frondGeo, frondCasterMat); f.layers.set(1); f.userData.shadowOnly = f.userData.canopy = true; g.add(f); }
   return { group: g, leaves: null, trunkR: tr * (1 + flare * 0.6), size: [top, reach], low };
 }
 

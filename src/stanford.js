@@ -2366,23 +2366,26 @@ const stanfordDebugLayers = {}; // named scene layers, for profiling from the co
 // Clipped hedges are plain green boxes in the landmark chunks (buildingMat). There they are painted like the trees, in
 // leaf dabs: the face is cut into small soft-edged dabs (the nearest of a jittered grid, pinned to the world, elongated
 // like privet leaves), each one flat tone out of three (shade, half-tone, light), a little warmer or cooler than its
-// neighbours, lighter on the clipped top and toward the sun, laid over a darker ground that shows between them. Each dab also tips
+// neighbours, laid over a slightly darker ground that shows between them: larger, with clear light dabs, on the clipped
+// top; small and quiet on the sides. Each dab also tips
 // the normal its own way, so the sun/shade edge runs round a corner as a ragged line of whole dabs. Past ~35 m the dabs
 // melt into the plain colour (no shimmer).
 const HEDGE_GLSL = /* glsl */`
 vec3 hedgeLook(vec3 col, inout vec3 n, vec3 wp){
   if (col.r > col.g * 0.8 || col.b > col.g * 0.4) return col; // leaf greens only: painted greens (sage, teal) carry more blue
   float d = distance(wp, cameraPosition), k = 1.0 - smoothstep(30.0, 80.0, d), top = smoothstep(0.45, 0.8, n.y);
-  vec2 q = mix(vec2(wp.x * 0.8 + wp.z * 0.6, wp.y * 1.2 + (wp.x - wp.z) * 0.25), wp.xz, top) * 11.0, g = q - 0.5, id = floor(g), f = g - id;
+  // tops: fewer, larger dabs (about 20 cm); sides: smaller and much quieter
+  vec2 q = mix(vec2(wp.x * 0.8 + wp.z * 0.6, wp.y * 1.2 + (wp.x - wp.z) * 0.25) * 7.5, wp.xz * 4.6, top), g = q - 0.5, id = floor(g), f = g - id;
   float best = 9.0; vec3 hb = vec3(0.5);
   for (int i = 0; i < 4; i++) { vec2 o = vec2(float(i & 1), float(i >> 1)); vec3 h = komoHash(id + o + 7.0);
-    vec2 dv = o + (h.xy - 0.5) * 0.8 - f; float a = h.z * 6.2831; dv = vec2(dv.x * cos(a) - dv.y * sin(a), (dv.x * sin(a) + dv.y * cos(a)) * 1.7); // each dab a leaf-shaped touch at its own angle
-    float dd = dot(dv, dv) / (0.6 + 0.8 * h.x);
+    vec2 dv = o + (h.xy - 0.5) * 0.8 - f; float a = h.z * 6.2831; dv = vec2(dv.x * cos(a) - dv.y * sin(a), (dv.x * sin(a) + dv.y * cos(a)) * 1.6); // each dab a leaf-shaped touch at its own angle
+    float dd = dot(dv, dv) / (0.5 + 0.9 * h.x);
     if (dd < best) { best = dd; hb = h; } }
-  float dab = 1.0 - smoothstep(0.2, 0.34, best), tone = hb.z + 0.2 * top + 0.3 * (dot(n, uLightDir) * 0.5 + 0.5) - 0.25;
-  float v = mix(0.86, 1.04, smoothstep(0.3, 0.36, tone)) + 0.22 * smoothstep(0.78, 0.84, tone); // three flat mixes
-  n = normalize(n + (hb - 0.5) * 0.8 * k * dab + vec3(0.0, 0.3, 0.0));
-  col *= mix(1.0, mix(0.8, v, dab), k) * mix(vec3(1.0), mix(vec3(1.06, 1.0, 0.88), vec3(0.92, 1.0, 1.1), hb.y), k * dab) * mix(0.9, 1.1, top); // dabs over the darker paint between them
+  float dab = 1.0 - smoothstep(0.24, 0.3, best), tone = fract(hb.z * 5.3 + hb.x);
+  // three flat mixes: the ground tone between dabs, half-tone dabs, and on the top a share of clear light dabs
+  float v = mix(1.0, mix(1.07, 1.0 + 0.34 * top, step(mix(0.82, 0.5, top), tone)), dab);
+  n = normalize(n + (hb - 0.5) * 0.35 * k * dab * top + vec3(0.0, 0.3, 0.0)); // (the sides keep their plain normal: one calm tone in shade)
+  col *= mix(1.0, v * mix(0.93, 0.9, top), k) * mix(vec3(1.0), mix(vec3(1.05, 1.0, 0.9), vec3(0.94, 1.0, 1.08), hb.y), k * dab) * mix(0.88, 1.1, top);
   return col * vec3(0.9, 0.98, 0.96);
 }`;
 const SUN_EXTENT = 150; // half-width of the sun's shadow box (createApp's sun.extent)
