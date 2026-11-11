@@ -2608,6 +2608,10 @@ function forest(scene, protos, noCast, renderer) {
       cellsAround(s, pos, R, (it, d) => { if (d < R) near.push([d, it]); });
       near.sort((a, b) => a[0] - b[0]);
       s.near = near.slice(0, s.bush ? MAX_BUSH : MAX_INST).map(e => e[1]); s.shown.fill(-1);
+      // Instance buffers sized to this pick, not to the cap: cull() rewrites them whenever the view moves, and three sends the whole
+      // buffer each time (2500-6000 slots a part, ~5 MB a frame across the sets: the 0.1-2 s frames of a fast ride were these uploads).
+      const slots = Math.max(8, s.near.length);
+      for (const im of s.parts) if (im.instanceMatrix.count !== slots) { im.dispose(); im.instanceMatrix = new THREE.InstancedBufferAttribute(new Float32Array(slots * 16), 16); im.count = 0; }
     }
     cullAt = null; // re-cull against the camera next frame
   };
@@ -2646,7 +2650,7 @@ function forest(scene, protos, noCast, renderer) {
       } }
       s.nAll = n;
       if (n !== s.parts[0].count) dirty = true;
-      if (dirty) for (const im of s.parts) { const a = im.instanceMatrix; im.count = n; a.clearUpdateRanges?.(); a.addUpdateRange?.(0, n * 16); a.needsUpdate = true; } // only the slots in use: the whole buffer (2500-6000 slots a part) was ~5 MB a frame while moving
+      if (dirty) for (const im of s.parts) { im.count = n; im.instanceMatrix.needsUpdate = true; }
     }
   };
   const shadowPass = on => { for (const s of sets) if (s.cast && s.nAll !== undefined) for (const im of s.parts) im.count = on ? s.nCast : s.nAll; };
@@ -3319,6 +3323,46 @@ createApp({
       blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC); turfFar.value.set(st.pos.x + farAhead.x, st.pos.z + farAhead.z, FOLIAGE.grass.far.radius);
       trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos); lanes.userData.update(st.pos); curbs.update(st.pos, !curbsReady); curbsReady = true;
       for (const u of lmUpdates) u(dt, t, st);
+      warmDraws();
+    };
+    // First-draw stalls. A compiled program still costs the driver a pipeline build the first time it draws in a given
+    // target (measured: about a second in a frame, on a busy GPU, when the first coloured bike came into view, and again
+    // for its shadow). So after the first frames every kind of thing in the scene (material x plain / instanced /
+    // coloured instances / skinned x vertex layout) is drawn once, three vertices into one scissored pixel of the same
+    // targets, a few kinds a frame: the stalls happen in the first seconds, a few ms at a time, not mid-ride.
+    // `?nowarm` in the URL turns it off (for comparing).
+    const warm = { main: null, depth: null, queue: null, kinds: null, frame: 0, off: new URLSearchParams(location.search).has('nowarm') };
+    scene.onBeforeRender = (r, s, cam, rt) => { // where the scene really goes: the post chain's target, and the sun's depth target with its material
+      if (s !== scene || !rt) return;
+      if (scene.overrideMaterial) warm.depth ??= { cam, rt, mat: scene.overrideMaterial }; else if (cam === camera) warm.main ??= { cam, rt };
+    };
+    const kindOf = o => (o.isInstancedMesh ? 1 : 0) | (o.instanceColor ? 2 : 0) | (o.isSkinnedMesh ? 4 : 0);
+    const standIn = o => { // the same object, drawn as one triangle (one instance), wherever the camera looks
+      const p = Object.create(o), g = Object.create(o.geometry); g.drawRange = { start: 0, count: 3 };
+      p.geometry = g; p.visible = true; p.frustumCulled = false; p.children = []; if (o.isInstancedMesh) p.count = 1;
+      return p;
+    };
+    const drawOnce = (W, list, mat) => {
+      const st = Object.create(scene), rt0 = renderer.getRenderTarget(), ac = renderer.autoClear; st.children = list; st.overrideMaterial = mat;
+      W.rt.scissor.set(0, 0, 1, 1); W.rt.scissorTest = true; renderer.autoClear = false;
+      renderer.setRenderTarget(W.rt); renderer.render(st, W.cam);
+      W.rt.scissorTest = false; W.rt.scissor.set(0, 0, W.rt.width, W.rt.height); renderer.autoClear = ac; renderer.setRenderTarget(rt0);
+    };
+    const warmDraws = () => {
+      if (warm.off || !warm.main || ++warm.frame < 4) return;
+      if (!warm.queue) { // one object for each kind: the one with the fewest vertices (its buffers go up with it)
+        const by = new Map(), kinds = new Map();
+        scene.traverse(o => {
+          if (!o.isMesh || !o.geometry?.attributes?.position || !o.material) return;
+          const k = kindOf(o), key = [o.material].flat().map(m => m.uuid).join() + ':' + k + ':' + Object.keys(o.geometry.attributes).sort().join(), n = o.geometry.attributes.position.count, e = by.get(key);
+          if (!e || n < e.n) by.set(key, { o, n });
+          const d = kinds.get(k); if (!d || n < d.n) kinds.set(k, { o, n });
+        });
+        warm.queue = [...by.values()].map(e => e.o); warm.kinds = [...kinds.values()].map(e => e.o);
+      }
+      if (warm.kinds && warm.depth) { drawOnce(warm.depth, warm.kinds.map(standIn), warm.depth.mat); warm.kinds = null; return; }
+      if (warm.queue.length) drawOnce(warm.main, warm.queue.splice(0, 3).map(standIn), null);
+      else if (!warm.kinds) { warm.off = true; scene.onBeforeRender = () => {}; }
     };
     // Everything that reads the chunks whole (tucking, coplanar, grass, collision) is done: split them for drawing (far-lod.js).
     // Camera collision: the chunks through the grid index (brute-force rays over them cost ~1.7 ms a frame), landmark proxies as before.
