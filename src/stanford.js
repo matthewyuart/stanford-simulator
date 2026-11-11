@@ -362,7 +362,7 @@ const heightField = {
 const GX0 = -1200, GZ0 = -1400, GS = 2600; // painted rectangle; beyond it the hills are open field
 // Surface palette from the streetscape research (data/styles/streetscape.json): only watered showpiece
 // lawns stay green; everything unirrigated is California gold; oaks stand in leaf litter, never lawn.
-const FIELD = '#b7ae96', LAWN = '#8f8c66', LITTER = '#8a7350', WOODS = '#97804f', MULCH = '#6b4a32';
+const FIELD = '#a89c7c', LAWN = '#8f8c66', LITTER = '#94805c', WOODS = '#9c8e6c', MULCH = '#6b4a32';
 const SURF = ['#cdc6b8', '#62666f', '#c0ae8e', '#6a6966', '#c9c2b4']; // concrete walk, road, DG path, mall, steps
 // FIELD and LAWN are what lies under the grass (bare tan dirt, damp olive soil): the turf itself is drawn by groundMat
 // in the blades' own colours, so these only show where the turf thins out (path edges, bare patches in the dry fields).
@@ -375,23 +375,14 @@ const SURF = ['#cdc6b8', '#62666f', '#c0ae8e', '#6a6966', '#c9c2b4']; // concret
 const SHOULDER = 'rgba(150,128,92,0.6)', PATH_VERGE = 'rgba(140,116,80,0.4)', EDGE_LINE = 'rgba(96,86,54,0.18)';
 const CLS_PAVED = '#000080', CLS_ASPHALT = '#0000ff', ASPHALT = '#62666f';
 const cullOf = R => R === GLOBAL ? null : [R.x0 - 40, R.z0 - 40, R.x0 + R.s + 40, R.z0 + (R.h ?? R.s) + 40]; // R.h: a strip of a window
-const CURB = '#d6d0c3', QUAD_PAVE = '#8c8074', QUAD_BAND = '#b3a58f', SAND_CURB = '#c9ad84';
-// Inner Quad surfaces (photos, e.g. Commons "Stanford University Quad Memorial Church.JPG"): the court is laid in
-// grey-brown brick pavers; the arcade walks in big square tiles set on the diagonal, pale stone alternating with rose.
-const QUAD_TILES = ['#c7bcb0', '#9c6e60'], QUAD_TILE_M = 0.6, ARCADE_W = 4.3;
-const quadPatterns = (() => { const cache = new WeakMap(); return c => {
-  let P = cache.get(c); if (P) return P;
-  const mk = (n, f) => { const cv = document.createElement('canvas'); cv.width = cv.height = n; f(cv.getContext('2d')); return cv; };
-  const tiles = mk(2, g => { g.fillStyle = QUAD_TILES[0]; g.fillRect(0, 0, 2, 2); g.fillStyle = QUAD_TILES[1]; g.fillRect(0, 0, 1, 1); g.fillRect(1, 1, 1, 1); });
-  const r = (k => () => (k = (k * 16807) % 2147483647) / 2147483647)(7);
-  const pave = mk(16, g => { for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) { const v = 0.95 + r() * 0.1, b = [0x8c, 0x80, 0x74].map(x => Math.round(x * v));
-    g.fillStyle = `rgb(${b})`; g.fillRect(i, j, 1, 1); } });
-  const deg = AXIS * 180 / Math.PI;
-  P = { tiles: c.createPattern(tiles, 'repeat'), pave: c.createPattern(pave, 'repeat') };
-  P.tiles.setTransform(new DOMMatrix().rotate(deg + 45).scale(QUAD_TILE_M));
-  P.pave.setTransform(new DOMMatrix().rotate(deg).scale(0.22, 0.44));
-  cache.set(c, P); return P;
-}; })();
+const CURB = '#d6d0c3', SAND_CURB = '#c9ad84';
+// Inner Quad surfaces (photos: Commons "Stanford University Quad Memorial Church.JPG", "Stanford University Main Quad -
+// 7 June 2009.jpg"): the court is one even field of rose-beige unit pavers, edged in pale stone against the arcades,
+// with a pale stone disc in front of the church and eight kerbed planted circles; the arcade walks are big square tiles
+// set on the diagonal, cream alternating with grey-mauve. The paint only carries flat fallbacks; groundMat draws all of
+// it from the court's rectangle (joints, bands, tiles and kerbs stay crisp underfoot and fade to flat tone far away).
+const QUAD_PAVE = '#a39487', QUAD_BAND = '#cdbfa6', QUAD_TILES = ['#d2c9ba', '#9f8f8a'], QUAD_TILE_M = 0.62, ARCADE_W = 4.3;
+const QUAD_PLANTER_R = 8.7, QUAD_KERB = 0.55, QUAD_DISC = [17, 6.5]; // m: lawn radius, kerb width; the disc's distance from the church edge, its radius
 const CORE = [60, -120], CORE_R = [620, 900]; // the developed campus, where buildings get irrigated planting
 const GLOBAL = { x0: GX0, z0: GZ0, s: GS };
 function canvas(N, R = GLOBAL) {
@@ -697,7 +688,8 @@ function paintDinkPlaza(c) { // dark asphalt with brick strips: fanning off the 
   for (const d of [-30, -15, 0, 15, 30]) { c.moveTo(-3.2, 370.5 + d * 0.33); c.lineTo(-34, 370.5 + d); } // five, fanning from the foot of the steps (Street View 2011; the Stanford Jazz Workshop photo has them reach the bottom step)
   c.stroke(); c.restore();
 }
-const PAVED = [DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts).map(r => (r.osm = true, r)), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r), osm: !!r.osm }));
+const CLAW_PLAZA = Array.from({ length: 48 }, (_, i) => [72 + 11.8 * Math.cos(i / 48 * 2 * Math.PI), 269 + 11.8 * Math.sin(i / 48 * 2 * Math.PI)]); // White Plaza's fountain stands in paving, out past its ring of seat walls (fountain-presets.js claw)
+const PAVED = [CLAW_PLAZA, DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts).map(r => (r.osm = true, r)), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r), osm: !!r.osm }));
 const PAVED_OVER = PAVED.filter(a => !a.osm); // laid by hand, and painted over the mapped roads
 function paintBookstoreApron(c, fine) { // after the roads: interlocking pavers in a staggered bond, darker patches of wear, mulch beds and tree pits
   if (!inView(bbox(BOOK_APRON)) && !inView(bbox(BOOK_LINK))) return;
@@ -1100,7 +1092,7 @@ function paintGroundInto(c, R) {
   fillAreas(c, AREAS.pitch, '#5f9a46'); fillAreas(c, AREAS.stadium.filter(a => a.rings !== STADIUM_RINGS), '#c8baa0');
   discs(c, litter(), LITTER);
   fillAreas(c, AREAS.water, '#5f93a0');
-  fillAreas(c, LAKE_BED, '#c7a866'); // dry lake bed: bleached grass over clay
+  fillAreas(c, LAKE_BED, '#b3a487'); // dry lake bed: bleached grass over clay
   c.strokeStyle = 'rgba(40,30,20,0.16)'; c.lineWidth = 3.2; for (const { b, box } of BLD) if (inView(box)) { trace(c, [b.rings[0]]); c.stroke(); } // contact AO
   c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
   c.fillStyle = SURF[0]; for (const { r, box } of PAVED) if (inView(box)) { trace(c, [r]); c.fill(); }
@@ -1125,6 +1117,13 @@ function paintGroundInto(c, R) {
   strokeRoads(c, k => k === 0 || k === 3, () => EDGE_LINE, 0.35); // concrete walks: lawn cut to the edge, a thin soil line
   if (inView(bbox(GREEN_FORECOURT))) { c.fillStyle = SURF[0]; trace(c, [GREEN_FORECOURT]); c.fill(); } // ...but no lawn to cut on the Green Library forecourt: the mapped walks crossing it would show as two dark streaks
   for (const k of [2, 0, 4, 3]) strokeRoads(c, cls => cls === k, () => SURF[k]);
+  if (R !== GLOBAL && R.s <= 256) { // concrete walks, underfoot only: a faint expansion joint every 3 m
+    const jg = c.createRadialGradient(R.x0 + R.s / 2, R.z0 + R.s / 2, 50, R.x0 + R.s / 2, R.z0 + R.s / 2, 100); jg.addColorStop(0, 'rgba(96,88,74,0.3)'); jg.addColorStop(1, 'rgba(96,88,74,0)');
+    c.beginPath(); c.lineCap = 'butt'; c.strokeStyle = jg; c.lineWidth = 0.05;
+    for (const { w, cls, p, box } of ROADS) { if (cls !== 0 || !inView(box)) continue; let s = 1.5, left = p.reduce((a, q, i) => i ? a + Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0, 0) - 1.5 * w, done = 0; if (left < 3) continue; s = 1.5 * w;
+      for (let k = 0; k + 1 < p.length; k++) { const [ax, az] = p[k], [bx, bz] = p[k + 1], L = Math.hypot(bx - ax, bz - az); if (L < 1e-3) continue; const tx = (bx - ax) / L, tz = (bz - az) / L;
+        for (; s < L; s += 3) { if (done + s > left) break; const x = ax + tx * s, z = az + tz * s; c.moveTo(x - tz * w / 2, z + tx * w / 2); c.lineTo(x + tz * w / 2, z - tx * w / 2); } s -= L; done += L; } }
+    c.stroke(); c.lineCap = 'round'; }
   strokeRoads(c, (k, r) => r.curb, () => GUTTER); // gutter pans, then the asphalt between them
   strokeRoads(c, k => k === 1, () => SURF[1], r => r.curb ? -2 * GUTTER_W : 0);
   paintSternCourts(c);
@@ -1153,21 +1152,13 @@ function paintGroundInto(c, R) {
       c.beginPath(); c.moveTo(ax + ux * -200 + uz * k * -1 + 0, az + uz * -200 + ux * k); c.lineTo(ax + ux * 200 - uz * k, az + uz * 200 + ux * k); c.stroke();
     }
     c.restore();
-    discs(c, SEQ_TREES.map(([x, z, r]) => [x, z, r + 0.18]), '#bdb5a6'); discs(c, SEQ_TREES, '#6b5a45');
+    const pits = SEQ_TREES.map(([x, z, r]) => [x, z, Math.min(r * 0.4, 1.5)]); // tree pits, not the crowns' footprints (one crown is 8 m: a brown blob across the plaza)
+    discs(c, pits.map(([x, z, r]) => [x, z, r + 0.18]), '#bdb5a6'); discs(c, pits, '#6b5a45');
   }
-  if (inView(bbox(court))) { // Inner Quad: terracotta piazza, sandstone bands at the arcade edge and on both axes, eight planted circles
-    const fine = R !== GLOBAL, QP = fine ? quadPatterns(c) : null;
-    if (fine) c.imageSmoothingEnabled = false;
-    c.strokeStyle = fine ? QP.tiles : '#b29a8c'; c.lineWidth = 2 * ARCADE_W; trace(c, [court]); c.stroke(); // tiled arcade walks (outer half)
-    c.fillStyle = fine ? QP.pave : QUAD_PAVE; trace(c, [court]); c.fill();
-    c.imageSmoothingEnabled = true;
-    c.save(); trace(c, [court]); c.clip();
-    c.strokeStyle = QUAD_BAND; c.lineWidth = 2.4; trace(c, [court]); c.stroke();
-    const t = [Math.cos(AXIS), Math.sin(AXIS)], n = [-t[1], t[0]], L = courtLen;
-    c.lineWidth = 3; c.beginPath(); c.moveTo(courtC[0] - n[0] * L, courtC[1] - n[1] * L); c.lineTo(courtC[0] + n[0] * L, courtC[1] + n[1] * L); c.stroke();
-    c.lineWidth = 1.2; c.beginPath(); c.moveTo(courtC[0] - t[0] * L, courtC[1] - t[1] * L); c.lineTo(courtC[0] + t[0] * L, courtC[1] + t[1] * L); c.stroke();
-    c.restore();
-    discs(c, PLANTERS.map(p => [...p, 9.2]), SAND_CURB); discs(c, PLANTERS.map(p => [...p, 8.7]), LAWN);
+  if (inView(bbox(court))) { // Inner Quad
+    c.strokeStyle = '#b8aca1'; c.lineWidth = 2 * ARCADE_W; trace(c, [court]); c.stroke(); // arcade walks (outer half), court, planters: flat; groundMat draws the paving
+    c.fillStyle = QUAD_PAVE; trace(c, [court]); c.fill();
+    discs(c, PLANTERS.map(p => [...p, QUAD_PLANTER_R + QUAD_KERB]), SAND_CURB); discs(c, PLANTERS.map(p => [...p, QUAD_PLANTER_R]), LAWN);
   }
   CULL = null;
 }
@@ -1211,8 +1202,8 @@ function paintPresenceInto(p, R) {
   discs(p, PLANTERS.map(q => [...q, 8.7]), '#fff');
   p.fillStyle = '#000'; for (const { r, box } of [...PAVED, ...LOTS]) if (inView(box)) { trace(p, [r]); p.fill(); }
   p.globalCompositeOperation = 'darken'; // verges: the turf thins out over a couple of metres beside uncurbed roads and dirt paths (never lifts a black)
-  for (const [extra, v] of [[3.6, '#d0d0d0'], [2.4, '#a4a4a4'], [1.2, '#787878']]) strokeRoads(p, (k, r) => k === 1 && !r.curb, () => v, extra);
-  for (const [extra, v] of [[2.4, '#c8c8c8'], [1.2, '#909090']]) strokeRoads(p, k => k === 2, () => v, extra);
+  for (const [extra, v] of [[2.0, '#c4c4c4'], [1.0, '#888888']]) strokeRoads(p, (k, r) => k === 1 && !r.curb, () => v, extra);
+  for (const [extra, v] of [[1.6, '#c4c4c4'], [0.8, '#8c8c8c']]) strokeRoads(p, k => k === 2, () => v, extra);
   p.globalCompositeOperation = 'source-over';
   strokeRoads(p, () => true, () => '#000', r => r.curb ? 0.75 : r.cls === 1 || r.cls === 2 ? 0.3 : 0.1); // curbed: lawn starts behind the curb
   p.lineWidth = 0.75; for (const { r, box, curb } of LOTS) if (curb && inView(box)) { trace(p, [r]); p.stroke(); }
@@ -1357,8 +1348,21 @@ function buildingMat() {
       #ifdef DETAIL_FADE
       if (smoothstep(uDetailFar.x, uDetailFar.y, distance(vWorld, cameraPosition)) > detailBayer(gl_FragCoord.xy)) discard;
       #endif
-      vec3 col = vCol, n = normalize(vN), em = vec3(0.0); float open = 0.0;
-      float type = vWin.x, gmode = vGround.x;
+      vec3 col = vCol, n = normalize(vN), em = vec3(0.0); float open = 0.0, drop = 0.0;
+      float type = vWin.x, gmode = vGround.x, gfl = floor(vGround.y * 0.1 + 0.001), corn = vGround.y - gfl * 10.0; // gfl (facadeOf): 1 not stone, 2 flat roof, 3 both
+      // Sandstone walls (keyed on the buff hue, so plaster, concrete, timber and planting stay plain): ashlar in
+      // staggered courses, a flat tone per block and a crisp joint line, faded out before it can shimmer.
+      float stone = step(abs(n.y), 0.35) * step(0.3, col.r) * smoothstep(1.45, 1.7, col.r / max(col.b, 0.01)) * step(col.r * 0.58, col.g) * step(col.g, col.r) * step(abs(gfl - 2.0), 0.5 + 1.5 * step(gfl, 0.5));
+      if (stone > 0.0) {
+        vec2 hn = normalize(n.xz + 1e-5); float su = dot(vWorld.xz, vec2(-hn.y, hn.x)), cy = vWorld.y / 0.42, row = floor(cy);
+        float bu = su / 1.2 + 0.5 * mod(row, 2.0) + fract(row * 0.37) * 0.3, fwv = fwidth(vWorld.y), fwu = fwidth(su);
+        float kd = (1.0 - smoothstep(0.035, 0.11, max(fwv, fwu))) * (1.0 - smoothstep(40.0, 115.0, distance(vWorld, cameraPosition))) * stone, flatF = step(fwidth(n.x) + fwidth(n.z), 0.01);
+        float bh = fract(sin(dot(vec2(floor(bu), row), vec2(12.9898, 78.233))) * 43758.5453);
+        float dy = (0.5 - abs(fract(cy) - 0.5)) * 0.42, dx = (0.5 - abs(fract(bu) - 0.5)) * 1.2;
+        float joint = max(1.0 - smoothstep(0.011, 0.011 + fwv, dy), flatF * (1.0 - smoothstep(0.011, 0.011 + fwu, dx)));
+        float lip = (1.0 - smoothstep(0.03, 0.05 + fwv, (1.0 - fract(cy)) * 0.42)) * (1.0 - joint); // the block's top arris catches light
+        col *= mix(1.0, (0.975 + 0.05 * bh * flatF + 0.035 * step(0.86, bh) * flatF) * (1.0 - 0.15 * joint) * (1.0 + 0.045 * lip), kd);
+      }
       if (type > 0.5 || gmode > 0.5) {
         float u = vWall.x, v = vWall.y, top = vWall.z, span = vWall.w;
         float ww = vWin.y, wh = vWin.z, sp = vWin.w, sill = vWin2.x, fh = vWin2.y, aspan = vWin2.z, spring = vWin2.w;
@@ -1369,17 +1373,24 @@ function buildingMat() {
         if (gmode > 0.5 && gmode < 1.5) first = max(fh, spring + aspan * 0.5 + 0.7);
         float fl = floor(max(v, 0.0) / fh), fy = v - fl * fh;
         float glass = 0.0, frameM = 0.0, recess = 0.0, arch = 0.0;
-        if (v > first + 0.2 && v > 0.6 && v < top - vGround.y - 0.35) {
+        float wu = dot(vWorld.xz, vec2(-n.z, n.x)), uDir = dFdx(u) * dFdx(wu) + dFdy(u) * dFdy(wu) < 0.0 ? -1.0 : 1.0; // which way u runs on this face (courtyard rings run backwards)
+        float sunU = dot(uLightDir.xz, vec2(-n.z, n.x)) * uDir, sgnU = sunU < 0.0 ? -1.0 : 1.0, revW = 0.05 + 0.16 * min(abs(sunU) * 1.5, 1.0); // the jamb on the sun's side shades the glass beside it
+        if (v > first + 0.2 && v > 0.6 && v < top - corn - 0.35) {
           if (type < 1.5 || (type > 4.5 && type < 5.5)) {                 // punched (or gridded) windows
             vec2 p = vec2(cx, fy - sill - wh * 0.5);
             float i = box(p, vec2(ww * 0.5, wh * 0.5)), o = box(p, vec2(ww * 0.5 + 0.1, wh * 0.5 + 0.1));
             if (type > 4.5) i *= (1.0 - box(p, vec2(0.04, wh))) * (1.0 - box(p, vec2(ww, 0.04)));
-            glass = i * inSpan; frameM = (o - i) * inSpan; recess = i * step(wh * 0.5 - 0.22, p.y);
+            float lit = i * step(ww * 0.5 - 0.07, -p.x * sgnU) * step(type, 1.5);
+            float sl = box(p + vec2(0.0, wh * 0.5 + 0.17), vec2(ww * 0.5 + 0.2, 0.07));
+            glass = i * (1.0 - lit) * inSpan; frameM = max(o - i + lit, sl) * inSpan; recess = i * max(step(wh * 0.5 - 0.22, p.y), step(ww * 0.5 - revW, p.x * sgnU));
+            drop = box(p + vec2(0.0, wh * 0.5 + 0.31), vec2(ww * 0.5 + 0.2, 0.07)) * inSpan;
           } else if (type < 2.5) {                                        // round-arched windows
             float r = ww * 0.5, yb = fy - sill, yc = wh - r;
             float i = max(box(vec2(cx, yb - yc * 0.5), vec2(r, yc * 0.5)), step(length(vec2(cx, yb - yc)), r) * step(yc, yb));
             float o = max(box(vec2(cx, yb - yc * 0.5), vec2(r + 0.12, yc * 0.5 + 0.12)), step(length(vec2(cx, yb - yc)), r + 0.12) * step(yc, yb));
-            glass = i * inSpan; frameM = (o - i) * inSpan; recess = i * step(yc + r * 0.35, yb);
+            float sl = box(vec2(cx, yb + 0.17), vec2(r + 0.22, 0.07));
+            glass = i * inSpan; frameM = max(o - i, sl) * inSpan; recess = i * max(step(yc + r * 0.35, yb), step(r - revW, cx * sgnU));
+            drop = box(vec2(cx, yb + 0.31), vec2(r + 0.22, 0.07)) * inSpan;
           } else if (type < 3.5) {                                        // ribbon windows, mullion at each bay
             float yb = fy - sill, i = step(0.0, yb) * step(yb, wh) * inSpan;
             frameM = max(step(abs(cx), 0.06), step(abs(yb - wh), 0.08) + step(abs(yb), 0.08)) * i;
@@ -1402,9 +1413,9 @@ function buildingMat() {
           glass = max(glass, g * (1.0 - m)); frameM = max(frameM, g * m);
         }
         float avg = type > 3.5 && type < 4.5 ? 0.75 : 0.2;
-        glass = mix(avg * step(0.8, v) * step(v, top - vGround.y), glass, detail);
+        glass = mix(avg * step(0.8, v) * step(v, top - corn), glass, detail);
         arch = mix(gmode > 0.5 && gmode < 1.5 ? 0.45 * step(v, spring + 1.0) : 0.0, arch, detail);
-        frameM *= detail; recess *= detail;
+        frameM *= detail; recess *= detail; drop *= detail * (1.0 - frameM);
         if (uNight > 0.0) { // night: a seeded subset of windows lights up, one by one through dusk; shops and arcades glow
           float wid = floor(u / sp) + fl * 37.0 + dot(vCol, vec3(113.0, 271.0, 397.0)) * 7.0 + floor(atan(n.z, n.x) * 2.0 + 4.0) * 11.0;
           float r = fract(sin(wid * 12.9898) * 43758.5453), r2 = fract(r * 91.7);
@@ -1416,19 +1427,37 @@ function buildingMat() {
           em += vec3(1.0, 0.58, 0.26) * arch * 0.13 * uNight * smoothstep(-0.5, spring + 1.0, v);
         }
         if (uGold > 0.0 && glass > 0.0) em += vec3(1.0, 0.64, 0.28) * glass * uGold * 0.9 * pow(max(dot(n, uLightDir), 0.0), 2.0) * shadowAt(vWorld + n * 0.12); // windows catching the low sun
-        vec3 gl = mix(vGlass, uSkyMid, 0.18 + 0.3 * clamp(fy / max(fh, 1.0), 0.0, 1.0)) * (1.0 - 0.28 * recess);
-        col = mix(col, vTrim, frameM);
+        vec3 gl = mix(vGlass, uSkyMid, 0.18 + 0.3 * clamp(fy / max(fh, 1.0), 0.0, 1.0));
+        float fres = 1.0 - abs(dot(normalize(cameraPosition - vWorld), n)); fres *= fres * fres;
+        float streak = step(abs(fract((cx + fy * 0.7) * 0.37 + floor(u / sp) * 0.31) - 0.5), 0.085) * detail;   // a painted diagonal glint of sky
+        gl = (mix(gl, uSkyMid * 1.1, 0.5 * fres) + uSkyMid * 0.09 * streak) * (1.0 - 0.4 * recess);
+        col = mix(col, vTrim, frameM) * (1.0 - 0.2 * drop);
         col = mix(col, gl, glass);
         col = mix(col, mix(uShadeColor * 0.5, vCol * uFill * 0.42, uShadeModel), arch); // deep arcade shadow
         open = max(glass * 0.5, arch * 0.92);
       }
-      if (abs(n.y) < 0.5) col *= mix(0.8, 1.0, smoothstep(-0.2, 1.3, vWall.y)); // contact darkening at wall bases (fake AO)
+      if (vWall.z < 0.01 && col.g > col.r * 1.1 && col.g > col.b * 1.3 && col.g < 0.4) { // clipped hedges (plain green faces): leaf dabs in three flat tones, a broader shear mottle, light on the top
+        float ld = distance(vWorld, cameraPosition), lk = 1.0 - smoothstep(14.0, 40.0, ld);
+        vec2 q = (abs(n.y) > 0.6 ? vWorld.xz : vec2(vWorld.x + vWorld.z, vWorld.y * 1.4)) * 8.0; q.x += 0.5 * mod(floor(q.y), 2.0);
+        float h1 = fract(sin(dot(floor(q), vec2(12.9898, 78.233))) * 43758.5453), h2 = fract(sin(dot(floor(q * 0.21 + 3.1), vec2(39.346, 11.135))) * 43758.5453);
+        col *= (1.0 + lk * (floor(h1 * 3.0) * 0.5 - 0.5) * 0.24 + (h2 - 0.5) * 0.12 * (1.0 - smoothstep(40.0, 110.0, ld))) * (1.0 + 0.14 * max(n.y, 0.0));
+      }
+      if (abs(n.y) < 0.5) {
+        col *= mix(0.8, 1.0, smoothstep(-0.2, 1.3, vWall.y)); // contact darkening at wall bases (fake AO)
+        if (vWall.z > 0.01) { // walls that know their height: shade gathering under the eave, a lift toward the top, warm light off the ground low down
+          float up = clamp(vWall.y / vWall.z, 0.0, 1.0);
+          col *= mix(gfl > 1.5 ? 1.0 : 0.84, 1.0, smoothstep(0.0, 1.0, vWall.z - vWall.y)) * (0.97 + 0.06 * up);
+          col *= 1.0 + vec3(0.075, 0.045, 0.0) * (1.0 - smoothstep(0.4, 3.4, vWall.y)) * step(0.6, vWall.y + 0.6);
+        }
+      }
       if (n.y > 0.25 && n.y < 0.985 && col.r > col.g * 1.3) { // clay barrel-tile roofs: ridges run downslope, courses along the contour
         vec2 dn = normalize(n.xz + 1e-5), across = vec2(-dn.y, dn.x);
         float tu = dot(vWorld.xz, across) / 0.24, tv = vWorld.y / 0.11;
         float k = 1.0 - smoothstep(0.35, 0.9, max(fwidth(tu), fwidth(tv)));
         float barrel = 0.5 + 0.5 * cos(tu * 6.2831853), course = smoothstep(0.82, 1.0, fract(tv));
-        col *= mix(0.97, 0.84 + 0.2 * barrel - 0.1 * course, k);
+        float th = fract(sin(dot(floor(vec2(tu, tv)), vec2(12.9898, 78.233))) * 43758.5453);            // each tile its own firing
+        float k4 = (1.0 - smoothstep(0.35, 0.9, fwidth(tv) * 0.25)) * (1.0 - k);                          // further off: every fourth course still reads
+        col *= mix(0.97, (0.84 + 0.2 * barrel - 0.1 * course) * (0.94 + 0.12 * th + 0.07 * step(0.9, th)), k) * (1.0 - 0.07 * k4 * smoothstep(0.7, 1.0, fract(tv * 0.25)));
       }
       if (type < 0.5 && gmode < 0.5) col = hedgeLook(col, n, vWorld); // clipped hedges (vegetation section)
       gl_FragColor = vec4(applyFogE(light(col, n, open), em, vWorld), 1.0);
@@ -1462,12 +1491,16 @@ function groundMat(gp, turfFar) {
   return new THREE.ShaderMaterial({
     uniforms: { ...U, uGround: { value: gp.gTex }, uMaskTex: { value: gp.mTex }, uGroundL: { value: gp.lgTex }, uRectL: { value: gp.rectL },
       uGroundM: { value: gp.mgTex }, uMaskM: { value: gp.mmTex }, uRectM: { value: gp.rectM },
-      uRect: { value: new THREE.Vector3(GX0, GZ0, GS) }, uField: C(FIELD), uAsphalt: C(ASPHALT), uTurfFar: turfFar, uGustK: { value: new THREE.Vector2(G.shared.gust, G.shared.sheen) },
+      uRect: { value: new THREE.Vector3(GX0, GZ0, GS) }, uField: C(FIELD), uAsphalt: C(ASPHALT),
+      uQuad: { value: new THREE.Vector4(courtC[0], courtC[1], Math.cos(AXIS), Math.sin(AXIS)) }, uQuadHalf: { value: new THREE.Vector2(courtLen / 2, courtWid / 2) },
+      uQuadPl: { value: Array.from({ length: 8 }, (_, i) => new THREE.Vector2(...(PLANTERS[i] ?? [1e6, 1e6]))) },
+      uQuadCol: { value: [QUAD_PAVE, QUAD_BAND, QUAD_TILES[0], QUAD_TILES[1], SAND_CURB].map(h => new THREE.Color(h)) }, uTurfFar: turfFar, uGustK: { value: new THREE.Vector2(G.shared.gust, G.shared.sheen) },
       uLushA: C(LUSH[0]), uLushB: C(LUSH[1]), uLushS: C(LUSH[2]), uDryA: C(DRY[0]), uDryB: C(DRY[1]), uDryS: C(DRY[2]) },
     vertexShader: /* glsl */`varying vec3 vWorld, vN;
       void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; vN = normal; gl_Position = projectionMatrix * viewMatrix * wp; }`,
     fragmentShader: /* glsl */`${FOG}${SHADOW}
     uniform vec3 uLightDir, uShadeColor, uSunTint, uField, uAsphalt, uLushA, uLushB, uLushS, uDryA, uDryB, uDryS; uniform float uShade, uTime;
+    uniform vec4 uQuad; uniform vec2 uQuadHalf, uQuadPl[8]; uniform vec3 uQuadCol[5];
     uniform sampler2D uGround, uMaskTex, uGroundL, uGroundM, uMaskM; uniform vec3 uRect, uRectL, uRectM, uTurfFar; uniform vec2 uWind, uGustK;
     varying vec3 vWorld, vN;
     ${LIGHT}
@@ -1495,6 +1528,26 @@ function groundMat(gp, turfFar) {
         float fade = 1.0 - smoothstep(25.0, 70.0, cd), peb = smoothstep(0.66, 0.74, vnoise(p * 19.0 + 5.0)) * smoothstep(0.42, 0.58, vnoise(p * 61.0));
         col *= 1.0 + dg * fade * ((vnoise(p * 37.0) - 0.5) * 0.26 + (vnoise(p * 83.0 + 2.3) - 0.5) * 0.2 - 0.24 * peb);
       }
+      // The Inner Quad, drawn from its rectangle (u along the long arcades, v toward the church): rose-beige pavers in
+      // running bond, a pale stone edge and a pale disc before the church, kerbed planted circles, diagonal arcade tiles.
+      vec2 qd = p - uQuad.xy, qu = vec2(dot(qd, uQuad.zw), dot(qd, vec2(-uQuad.w, uQuad.z)));
+      float qe = max(abs(qu.x) - uQuadHalf.x, abs(qu.y) - uQuadHalf.y); // m outside the court's edge
+      if (qe < ${ARCADE_W.toFixed(1)}) {
+        float aa = max(fwidth(qe), 1e-3);
+        vec2 t = vec2(qu.x + qu.y, qu.x - qu.y) * ${(0.70711 / QUAD_TILE_M).toFixed(4)}, tw = max(fwidth(t), 1e-4), tf = abs(fract(t * 0.5) - 0.5) * 2.0 - 0.5;
+        vec2 sq = clamp(tf / tw, -0.5, 0.5); float tfade = 1.0 - smoothstep(0.3, 0.8, max(tw.x, tw.y));
+        vec3 tile = mix(uQuadCol[2], uQuadCol[3], mix(0.5, 0.5 - 2.0 * sq.x * sq.y, tfade));
+        vec2 b = qu / vec2(0.4, 0.2), bw = fwidth(b); b.x += 0.5 * mod(floor(b.y), 2.0);
+        vec2 bf = fract(b), jd = min(bf, 1.0 - bf) * vec2(0.4, 0.2); float jw = max(bw.x * 0.4, bw.y * 0.2), pfade = 1.0 - smoothstep(0.2, 0.55, max(bw.x, bw.y));
+        float joint = 1.0 - smoothstep(0.003, 0.006 + jw, min(jd.x, jd.y));
+        vec3 pv = uQuadCol[0] * (1.0 + pfade * ((nhash(floor(b)) - 0.5) * 0.1 - 0.2 * joint));
+        float edge = smoothstep(-1.5 - aa, -1.5 + aa, qe), dd = length(qu - vec2(0.0, uQuadHalf.y - ${QUAD_DISC[0].toFixed(1)})) - ${QUAD_DISC[1].toFixed(1)};
+        pv = mix(pv, uQuadCol[1] * (1.0 - 0.07 * pfade * joint), max(edge, 1.0 - smoothstep(-aa, aa, dd)));
+        pv *= 1.0 - 0.1 * (smoothstep(-1.5 - 0.06 - aa, -1.5 - aa, qe) * (1.0 - edge) + smoothstep(0.06 + aa, aa, dd) * step(0.0, dd)); // a dark joint line round the pale stone
+        float pd = 1e6; for (int i = 0; i < 8; i++) pd = min(pd, distance(p, uQuadPl[i]));
+        pd -= ${(QUAD_PLANTER_R + QUAD_KERB).toFixed(2)}; pv = mix(pv, uQuadCol[4], 1.0 - smoothstep(-aa, aa, pd)); pv *= 1.0 - 0.14 * smoothstep(0.1 + aa, aa, pd) * step(0.0, pd); // kerbs, and their contact line
+        col = mix(mix(pv, tile, smoothstep(-aa, aa, qe)), col, smoothstep(${(ARCADE_W - 0.3).toFixed(1)}, ${ARCADE_W.toFixed(1)}, qe));
+      }
       float p120 = vnoise(p / 120.0), p45 = vnoise(p / 45.0 + 7.0), p12 = vnoise(p / 12.0 + 3.0);
       col *= mix(vec3(1.04, 1.0, 0.9), vec3(0.94, 1.0, 1.04), p120 * 0.7 + p45 * 0.3);   // paint: warm/cool tint drift
       col *= 0.92 + 0.1 * p45 + 0.06 * p12;                                              // and value blotches
@@ -1503,11 +1556,20 @@ function groundMat(gp, turfFar) {
       float paved = smoothstep(0.25 - aw, 0.25 + aw, mk.y), asph = smoothstep(0.75 - aw, 0.75 + aw, mk.y);
       // Turf, in the blades' own colours (nature.js): their root colour under them, their average beyond them.
       vec2 wd = normalize(uWind), mow;
-      float lush = lushWarp(p, mg.g), te = turfCover(p, mk.x, lush) * (1.0 - paved);
+      float detail = 1.0 - smoothstep(70.0, 180.0, cd);
+      float lush = lushWarp(p, mg.g, detail * smoothstep(0.72, 0.97, mk.x)), te = turfCover(p, mk.x, lush) * (1.0 - paved);
+      // paved walks: calm, with a faintly darker edge. Bare dirt patches: a darker rim inside their outline, a few pebbles.
+      col *= 1.0 - 0.09 * paved * smoothstep(0.47, 0.3, mk.y);
+      if (lush < 1.0 && paved < 1.0) { float bn = turfBareN(p), peb = smoothstep(0.8, 0.84, vnoise(p * 6.3 + 1.0)) * smoothstep(60.0, 20.0, cd);
+        col *= 1.0 - smoothstep(0.66, 0.68, bn) * (1.0 - lush) * (0.14 * smoothstep(0.72, 0.68, bn) + 0.16 * peb); }
       if (te > 0.0) {
         vec3 tint = turfTint(p, lush, mow), root = mix(uDryA, uLushA, lush) * tint;
         vec3 can = turfCanopy(root, mix(uDryB, uLushB, lush) * tint, mix(uDryS, uLushS, lush), gustAt(p, wd, uTime * uGustK.x), uGustK.y, vWorld, cameraPosition);
-        col = mix(col, mix(root, can, turfFar(p, uTurfFar, cd)), te);
+        float far = turfFar(p, uTurfFar, cd);
+        vec3 turf = mix(root, can, far);
+        turf *= 1.0 + far * detail * 0.2 * (vnoise(p * 1.9 + 1.0) * 0.6 + vnoise(p * 4.7) * 0.4 - 0.5); // beyond the blades: a tuft-scale mottle, so a field is not a flat wash
+        turf *= 1.0 - 0.16 * turfRim(p, lush) - 0.22 * lush * smoothstep(0.04, 0.22, mk.y); // darker toward a dirt patch; lawn: a trimmed, darker edge a few cm wide
+        col = mix(col, turf, te);
       }
       // Asphalt is a material, not paint: one calm grey with broad soft wear and a paler, worn margin along its edge.
       if (asph > 0.0) {
@@ -1837,6 +1899,7 @@ function mergeResearch(S, R) {
   if (!R) return S;
   const o = { ...S, win: { ...S.win } };
   if (R.walls?.color) o.wall = R.walls.color;
+  if (R.walls?.material) o.mat = R.walls.material;
   if (R.roof?.color) o.roof = R.roof.color;
   if (R.roof?.shape) o.roofShape = R.roof.shape;
   if (R.roof?.overhang_m != null) o.eave = R.roof.overhang_m;
@@ -1860,7 +1923,7 @@ function facadeOf(S, h) {
     trim: col3(S.trim), glass: col3(S.glass),
     F: [WIN_TYPES[w.type] ?? 1, w.w, Math.min(w.h, fh - 0.8), Math.max(w.sp, w.w + 0.4)],
     G: [Math.min(w.sill, fh - w.h - 0.2), fh, arc.span, arc.spring],
-    D: [GROUND_MODES[S.ground] ?? 0, S.cornice?.h ?? 0],
+    D: [GROUND_MODES[S.ground] ?? 0, Math.min(S.cornice?.h ?? 0, 9) + 10 * ((S.mat && S.mat !== 'sandstone' && S.mat !== 'stone' ? 1 : 0) + (S.roofShape?.startsWith('flat') ? 2 : 0))], // + flags for the shader: researched as not stone (no coursing), flat roof (no eave shade)
   };
 }
 
@@ -2633,7 +2696,8 @@ function streetProps(scene) {
   for (let i = 0; i < ring.length; i++) {
     const [ax, az] = ring[i], [bx, bz] = ring[(i + 1) % ring.length], L = Math.hypot(bx - ax, bz - az);
     for (let t = (30 - acc) % 30; t < L; t += 30) {
-      const x = ax + (bx - ax) * t / L - (bz - az) / L * 2.5, z = az + (bz - az) * t / L + (bx - ax) / L * 2.5;
+      const ez = az + (bz - az) * t / L, off = ez < -215 ? 2.9 + Math.min(1, Math.max(0, (-362 - ez) / 16)) * 1.8 : 2.5; // clear of the border hedge (oval-garden.js: 1.7 m deep, 3.5 m across the Palm Drive end)
+      const x = ax + (bx - ax) * t / L - (bz - az) / L * off, z = ez + (bx - ax) / L * off;
       if (!(FURN?.items ?? []).some(i => FURN.types[i[0]] === 'bench' && Math.hypot(i[1] / 10 - x, i[2] / 10 - z) < 8)) put('bench', x, z, Math.atan2(ovalC[0] - x, ovalC[1] - z)); // a mapped bench wins
     }
     acc = (acc + L) % 30;
@@ -2773,7 +2837,7 @@ createApp({
   floor: 'none', shade: 0.58, shadeModel: 1, grain: 0, poster: 48, bloom: 0.35, bloomThreshold: 0.8, bloomLite: true, diffusion: 0.16, vignette: 0.12,
   grade: { lift: [0, 0.005, 0.02], gain: [0.02, 0.008, 0], sat: 1.05 }, // highlight shoulder + tiny 3-way grade (look-research #6)
   fogNear: 200, fogFar: 4000, fogPow: 1.5,
-  rig: 3, zoom: 1, pauseMenu: true, bounds: 2400, start, sprintSpeed: 16, avatar: 'student', wind: [0.8, 0.5],
+  rig: 0, zoom: 1, pauseMenu: true, bounds: 2400, start, sprintSpeed: 16, avatar: 'student', wind: [0.8, 0.5],
   sun: { dir: [-0.5, 0.55, -0.5], extent: SUN_EXTENT },
   tod: { hour: 15.5 }, // sky.js: the sun/palette follow a 0-24 h clock (real arc, 21 June); 15:30 = clear, warm afternoon
   palette: { skyTop: '#3b78cc', skyMid: '#8db6e4', horizon: '#efe0c9', floor: '#ffffff', shade: '#7f86bd', sun: '#fff0d6' },

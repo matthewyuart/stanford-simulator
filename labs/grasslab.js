@@ -31,7 +31,7 @@ function ground() {
       ${NOISE}
       varying vec3 vWorld, vN;
       void main(){ // the blades' root colour, as the map's ground paints it (nature.js turf functions)
-        float l = lushWarp(vWorld.xz, mix(uLabLush, smoothstep(-6.0, 6.0, vWorld.x), uLabSplit)); vec2 mow;
+        float l = lushWarp(vWorld.xz, mix(uLabLush, smoothstep(-6.0, 6.0, vWorld.x), uLabSplit), 1.0); vec2 mow;
         vec3 col = mix(uDryA, uLushA, l) * turfTint(vWorld.xz, l, mow);
         vec3 n = normalize(vN);
         col = toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.05), uShade);
