@@ -24,6 +24,7 @@ import { ovalHedges } from './oval-garden.js';
 import { santaTeresa } from './santa-teresa.js';
 import { fountainParts } from './fountains.js';
 import FOUNTAINS from './fountain-presets.js';
+import { worldEdge } from './world-edge.js';
 const OFF = typeof location !== 'undefined' && /[?&]nocampus\b/.test(location.search); // ?nocampus: A/B benchmarking
 export const replaces = OFF ? [] : [
   'w232805680', 'w232805660', // Green Library: Bing Wing, East Wing
@@ -3745,5 +3746,5 @@ export function build(ctx) {
     ...santaTeresa({ THREE, ctx, heightAt, frame, gy, begin, put, putAll, box, cyl, merge, face, FX, style, block, hip, solid, post, triGeo, quadT, addSeg, count })];
   for (const f of builders) { try { f(); } catch (e) { console.error('campus landmark failed', f.name, e); } }
   globalThis.campusStats = { tris: Math.round(tris), ...stats }; // hand geometry only (addBuilding walls/roofs not counted)
-  return { solids: [] };
+  return { solids: [], update: worldEdge(ctx) }; // world-edge.js: the land past the map, built on the first frame
 }

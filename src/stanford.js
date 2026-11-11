@@ -2135,19 +2135,33 @@ function hipRect(ch, r, y, rise, col, gable = false) {
 const Q = (E, N) => [-5.55 + 0.9664 * E + 0.2571 * N, -9.5 + 0.2571 * E - 0.9664 * N];
 const qRect = (E0, E1, N0, N1) => [Q(E0, N0), Q(E1, N0), Q(E1, N1), Q(E0, N1)];
 function theDish(scene) {
-  const [x, z] = DISH, g = heightAt(x, z), white = styleMat('#d9dee2', '#ffffff', g, g + 60, { side: THREE.DoubleSide }), steel = styleMat('#9aa3ad', '#d5dbe0', g, g + 30);
-  const R = 44, cap = new THREE.SphereGeometry(R, 40, 8, 0, Math.PI * 2, Math.PI - 0.55, 0.55); cap.translate(0, R, 0);
-  const legs = [];
-  for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) legs.push(segGeo(new V3(x + sx * 11, g - 1, z + sz * 7), new V3(x + sx * 2.5, g + 22, z + sz * 2.5), 0.6, 0.45, 6));
-  legs.push(at(new THREE.BoxGeometry(9, 4, 6), x, g + 22, z));
-  scene.add(new THREE.Mesh(mergeGeometries(legs), steel));
-  const dish = new THREE.Group(); dish.position.set(x, g + 24, z); dish.rotation.set(0.75, 0.6, 0, 'YXZ');
-  dish.add(new THREE.Mesh(cap, white));
-  const feed = [];
-  for (let k = 0; k < 4; k++) { const a = k * Math.PI / 2 + 0.4; feed.push(segGeo(new V3(Math.cos(a) * 22, 4.5, Math.sin(a) * 22), new V3(0, 19, 0), 0.25, 0.2, 5)); }
-  feed.push(at(new THREE.CylinderGeometry(1.2, 1.4, 3.2, 10), 0, 19.5, 0));
-  dish.add(new THREE.Mesh(mergeGeometries(feed), steel));
-  scene.add(dish);
+  // The Dish (1961): a 46 m lattice bowl with a four-strut feed, tipped on an elevation arc over a splayed four-legged steel
+  // tower. From Commons "2019 10 16 stanford-dish-sunrise-walk 083.jpg": pale grey steel, daylight through the back truss.
+  const [x, z] = DISH, g = heightAt(x, z), R = 23, F = 19, TH = 21, LIFT = 2.6, parts = [];
+  const bar = (a, b, r = 0.2) => parts.push(segGeo(a, b, r, r, 4));
+  const SG = [[1, 1], [1, -1], [-1, -1], [-1, 1]], leg = (k, t) => new V3(SG[k][0] * (9.5 - 6 * t), -1 + (TH + 1) * t, SG[k][1] * (9.5 - 6 * t));
+  for (let k = 0; k < 4; k++) {
+    parts.push(segGeo(leg(k, 0), leg(k, 1), 0.5, 0.36, 5));
+    for (let l = 0; l < 3; l++) { const t0 = l / 3, t1 = (l + 1) / 3, n = (k + 1) % 4; bar(leg(k, t1), leg(n, t1), 0.22); bar(leg(k, t0), leg(n, t1)); bar(leg(n, t0), leg(k, t1)); }
+    addSeg(x + SG[k][0] * 9.2, z + SG[k][1] * 9.2, x + SG[k][0] * 9.2, z + SG[k][1] * 9.2, 0.7);
+  }
+  parts.push(at(new THREE.BoxGeometry(8.4, 1.4, 8.4), 0, TH, 0), at(new THREE.BoxGeometry(5, 2.6, 4), 0, 1.3, 0)); // bearing platform, drive house
+  const tilt = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.75, 0.6, 0, 'YXZ')).setPosition(0, TH + 2.2, 0), from = parts.length;
+  const sy = r => r * r / (4 * F) + LIFT, P = (r, a, y) => new V3(Math.cos(a) * r, y, Math.sin(a) * r);
+  parts.push(new THREE.LatheGeometry([0, 0.2, 0.4, 0.6, 0.8, 1].map(t => new THREE.Vector2(Math.max(t * R, 0.01), sy(t * R))), 32)); // the reflector
+  for (let k = 0; k < 16; k++) { // back truss: a straight lower chord under each rib, tied to the skin
+    const a = k * Math.PI / 8, hub = P(1.6, a, 0.2), rim = P(R, a, sy(R) - 0.2);
+    bar(hub, rim, 0.18);
+    for (const t of [0.3, 0.62]) bar(hub.clone().lerp(rim, t), P(R * (t + 0.12), a, sy(R * (t + 0.12)) - 0.1), 0.14);
+  }
+  for (const t of [0.34, 0.68, 1]) parts.push(new THREE.TorusGeometry(R * t, t === 1 ? 0.32 : 0.2, 4, 32).rotateX(Math.PI / 2).translate(0, sy(R * t) - 0.25, 0));
+  parts.push(new THREE.TorusGeometry(9, 0.5, 4, 18, Math.PI).rotateZ(Math.PI).rotateY(Math.PI / 2).translate(0, 1.2, 0)); // elevation arc
+  parts.push(at(new THREE.CylinderGeometry(1.6, 2.2, LIFT, 8), 0, LIFT / 2, 0));
+  for (let k = 0; k < 4; k++) bar(P(R * 0.62, k * Math.PI / 2 + 0.4, sy(R * 0.62)), new V3(0, F + LIFT, 0), 0.2); // feed struts
+  parts.push(at(new THREE.CylinderGeometry(0.9, 1.1, 2.4, 8), 0, F + LIFT - 0.6, 0));
+  for (let k = from; k < parts.length; k++) parts[k].applyMatrix4(tilt);
+  const m = new THREE.Mesh(mergeGeometries(parts).translate(x, g, z), styleMat('#a4aeb8', '#f1f4f6', g, g + 44, { side: THREE.DoubleSide }));
+  scene.add(m);
 }
 
 // ---------------------------------------------------------------- vegetation
