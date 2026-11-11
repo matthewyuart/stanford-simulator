@@ -283,7 +283,7 @@ vec3 toonShadeW(vec3 col, vec3 n, float d, float sh, float s, vec3 wp){
   float ground = smoothstep(0.5, 0.9, abs(n.y)), wall = 1.0 - ground;
   vec4 bn = brushAt(wp);
   float amp = uBrush * mix(0.45, 1.0, ground), dab = (bn.b - 0.42) * amp, drift = (bn.a - 0.5) * amp; // quiet on architecture, stronger on ground and foliage
-  float nl = smoothstep(-0.05, 0.12, d + dab * 0.35);                 // the terminator wanders by a dab
+  float nl = smoothstep(-0.05, 0.12, d);                              // a plain terminator: only tree shade is broken up (SHADOW's komorebi)
   float k = min(s * 1.72, 1.0);                                       // the usual shade strength (0.58) is the whole fill
   // Faces turned from the sun see the whole sky and the sunlit ground in front of them: a lighter, warmer shade than
   // a cast shadow's (a shaded sandstone front stays buff, not grey-blue).
@@ -298,7 +298,7 @@ vec3 toonShadeW(vec3 col, vec3 n, float d, float sh, float s, vec3 wp){
   // Three mixes, as a painter lays them: light, half-tone, shade. The edge of a shadow is where the dabs change
   // mix, so it runs ragged along the brush instead of fading through a gradient; each mix drifts a little warm or
   // cool from dab to dab (light and shade drift opposite ways).
-  float L = nl * sh, Lp = L + dab * ground * 2.2 * L * (1.0 - L) * 4.0; // ground and foliage only: on walls a half shadow stays a clean tone (hatching it read as stray patches on towers and facades)
+  float L = nl * sh, Lp = L; // cast shadows keep a regular clean edge everywhere: the brush no longer hatches or feathers them
   float t1 = smoothstep(0.10, 0.24, Lp), t2 = smoothstep(0.50, 0.72, Lp);
   lit *= 1.0 + drift * vec3(0.14, 0.03, -0.16) + dab * 0.06;
   shade *= 1.0 + drift * vec3(-0.20, 0.0, 0.18) - dab * 0.12;
