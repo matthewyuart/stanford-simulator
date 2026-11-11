@@ -1554,7 +1554,7 @@ function groundMat(gp, turfFar) {
       // Surface class, thresholded with a pixel of antialiasing: these edges are vector-crisp however close you stand.
       float aw = clamp(fwidth(mk.y) * 0.8, 0.003, 0.2);
       float paved = smoothstep(0.25 - aw, 0.25 + aw, mk.y), asph = smoothstep(0.75 - aw, 0.75 + aw, mk.y);
-      // Turf, in the blades' own colours (nature.js): their root colour under them, their average beyond them.
+      // Turf, in the grass dabs' own colours (nature.js).
       vec2 wd = normalize(uWind), mow;
       float detail = 1.0 - smoothstep(70.0, 180.0, cd);
       float lush = lushWarp(p, mg.g, detail * smoothstep(0.72, 0.97, mk.x)), te = turfCover(p, mk.x, lush) * (1.0 - paved);
@@ -1563,11 +1563,11 @@ function groundMat(gp, turfFar) {
       if (lush < 1.0 && paved < 1.0) { float bn = turfBareN(p), peb = smoothstep(0.8, 0.84, vnoise(p * 6.3 + 1.0)) * smoothstep(60.0, 20.0, cd);
         col *= 1.0 - smoothstep(0.66, 0.68, bn) * (1.0 - lush) * (0.14 * smoothstep(0.72, 0.68, bn) + 0.16 * peb); }
       if (te > 0.0) {
-        vec3 tint = turfTint(p, lush, mow), root = mix(uDryA, uLushA, lush) * tint;
-        vec3 can = turfCanopy(root, mix(uDryB, uLushB, lush) * tint, mix(uDryS, uLushS, lush), gustAt(p, wd, uTime * uGustK.x), uGustK.y, vWorld, cameraPosition);
-        float far = turfFar(p, uTurfFar, cd);
-        vec3 turf = mix(root, can, far);
-        turf *= 1.0 + far * detail * 0.2 * (vnoise(p * 1.9 + 1.0) * 0.6 + vnoise(p * 4.7) * 0.4 - 0.5); // beyond the blades: a tuft-scale mottle, so a field is not a flat wash
+        // one paint with the dabs (nature.js grass): the half-tone mix in its patch and clump tint, lighter inside a gust
+        float near = 1.0 - smoothstep(22.0, 55.0, cd); vec3 clump = near > 0.0 ? turfClump(p) : vec3(0.5), tint = turfTint(p, lush, clump, near > 0.0 ? near * turfClumpK(length(gClumpTo)) : 0.0, mow);
+        vec3 turf = turfColor(mix(uDryB, uLushB, lush), mix(uDryS, uLushS, lush), tint, gustAt(p, wd, uTime * uGustK.x), uGustK.y);
+        if (near > 0.0) turf = mix(turf, mix(uDryA, uLushA, lush) * tint, 0.4 * near * turfHeart(lush, mow, clump)); // the shaded heart of a tuft, between its dabs
+        turf *= 1.0 + 0.055 * (1.0 - smoothstep(30.0, 85.0, cd)) * (1.0 - 0.5 * mow.x) * turfBrush(p, wd); // brushed along the wind
         turf *= 1.0 - 0.16 * turfRim(p, lush) - 0.22 * lush * smoothstep(0.04, 0.22, mk.y); // darker toward a dirt patch; lawn: a trimmed, darker edge a few cm wide
         col = mix(col, turf, te);
       }
@@ -3073,17 +3073,19 @@ createApp({
           vec2 uv = (p - uMaskRect.xy) / uMaskRect.z, um = (p - uRectM.xy) / uRectM.z; float wm = localW(um);
           vec4 m = any(lessThan(uv, vec2(0.0))) || any(greaterThan(uv, vec2(1.0))) ? vec4(1.0, 0.0, 0.0, 1.0) : texture2D(uMaskTex, uv);
           gLushRaw = m.g; if (wm > 0.0) m.r = mix(m.r, texture2D(uMaskM, um).r, wm);
-          float h = terrainH(p), sl = length(vec2(terrainH(p + vec2(0.6, 0.0)) - h, terrainH(p + vec2(0.0, 0.6)) - h)) / 0.6;
-          return m.r * smoothstep(0.95, 0.6, sl); }\n`,
+          if (m.r < 0.5) return 0.0; // paving, water, buildings: nothing more to work out
+          float h = terrainH(p); gTurfGrad = vec2(terrainH(p + vec2(0.6, 0.0)) - h, terrainH(p + vec2(0.0, 0.6)) - h) / 0.6; // (nature.js: the dabs are lit as this slope is)
+          return m.r * smoothstep(0.95, 0.6, length(gTurfGrad)); }\n`,
     };
     const lushField = { glsl: name => `float ${name}(vec2 p){ return gLushRaw; }\n` };
-    const turf = { height: heightField, mask: maskField, lush: lushField, turfFar };
-    // Grass shape, light and density live in foliage-presets.js (tuned in grasslab.html): fanned, curling tufts on a
-    // jittered grid, Voronoi clump cells, mown lawns vs meadow, roots coloured like the ground. The dense near ring
-    // reaches 18 m; a sparse, wider ring carries the field to ~45 m.
+    const turf = { height: heightField, mask: maskField, lush: lushField };
+    // Grass shape, light and density live in foliage-presets.js (tuned in grasslab.html): opaque brush dabs in the
+    // ground's own paint, grouped in clumps, mown lawns vs dry fields. A dense near ring, and a sparse ring of larger
+    // dabs around it that carries the field out.
     const blades = grassLayer(FOLIAGE.grass, turf, 'near'), far = grassLayer(FOLIAGE.grass, turf, 'far');
     scene.add(blades, far); world.noCast.push(blades, far);
     stanfordDebugLayers.grass = [blades, far];
+    const GRASS_AHEAD = [FOLIAGE.grass.near.radius * 0.45, FOLIAGE.grass.far.radius * 0.62]; // the rings sit ahead of the view: few dabs behind the camera
 
     const propsUpdate = streetProps(scene);
     const odFrom = scene.children.length; outdoorLandmarks(scene);
@@ -3155,13 +3157,19 @@ createApp({
 
     let curbsReady = false; // the first update builds every tile in range at once
     world.collide = collide; // player.js: checks the called bike's parking spot against walls and trunks
-    const look = new V3(), nearAhead = new V3(), farAhead = new V3(), nearC = new V3();
+    const look = new V3(), nearAhead = new V3(), farAhead = new V3(), nearC = new V3(), feet = [];
     world.update = (dt, t, st) => {
       stanfordDebug.pos = st.pos;
       if (!st.swept) collide(st.pos);
       camera.getWorldDirection(look); look.y = 0; look.normalize();
-      nearAhead.copy(look).multiplyScalar(6); farAhead.copy(look).multiplyScalar(30); nearC.copy(st.pos).add(nearAhead);
-      blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC); turfFar.value.set(st.pos.x + farAhead.x, st.pos.z + farAhead.z, FOLIAGE.grass.far.radius);
+      nearAhead.copy(look).multiplyScalar(GRASS_AHEAD[0]); farAhead.copy(look).multiplyScalar(GRASS_AHEAD[1]); nearC.copy(st.pos).add(nearAhead);
+      blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC);
+      { // what presses the grass: the shoes (on foot), the bike's two wheels (ridden or parked)
+        const pl = window.triton.player, bk = pl?.bike; feet.length = 0;
+        if (!pl?.riding) feet.push([st.pos.x, st.pos.z]);
+        if (bk && bk.pop > 0.5) { const fx = Math.sin(bk.yaw) * 0.53, fz = Math.cos(bk.yaw) * 0.53; feet.push([bk.x + fx, bk.z + fz], [bk.x - fx, bk.z - fz]); }
+        blades.userData.tread(dt, feet);
+      }
       trees.refresh(st.pos); propsUpdate(st.pos); terrainLOD(st.pos); gp.update(st.pos); lanes.userData.update(st.pos); curbs.update(st.pos, !curbsReady); curbsReady = true;
       for (const u of lmUpdates) u(dt, t, st);
     };
@@ -3178,7 +3186,7 @@ createApp({
     };
     // Quality detail (0.45 low .. 1 high): grass density, full-tree and far-blob ranges, prop draw distances.
     world.setDetail = k => {
-      blades.userData.density(0.35 + 0.65 * k); far.userData.density(0.3 + 0.7 * k);
+      blades.userData.density(k < 0.5 ? 0.45 : 0.4 + 0.6 * k); far.userData.density(k < 0.5 ? 0.25 : 0.2 + 0.8 * k);
       LOD.full = 220 * (0.55 + 0.45 * k); LOD.imp = 650 * (0.6 + 0.4 * k); LOD.far = 1500 * (0.55 + 0.45 * k); LOD.bush = 130 * (0.5 + 0.5 * k); LOD.props = 0.5 + 0.5 * k;
       for (const m of trees.leafMats) m.uniforms.uFadeFar.value = LOD.full * 1.06;
       if (stanfordDebug.pos) trees.refresh(stanfordDebug.pos, true);

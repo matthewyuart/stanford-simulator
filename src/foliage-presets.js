@@ -538,54 +538,54 @@ export default {
   },
   "grass": {
     "lush": [
-      "#62a342",
-      "#98cc56",
-      "#c8e480"
+      "#4a7446",
+      "#76a360",
+      "#9cc48c"
     ],
     "dry": [
-      "#b3ad82",
-      "#d6d8ac",
-      "#f0eece"
+      "#8f8d6c",
+      "#b9c0a2",
+      "#dde0c2"
     ],
     "shared": {
       "gust": 0.8,
-      "sheen": 0.4,
-      "lawn": 0.66,
-      "topDown": 1,
-      "clump": 0.04,
-      "taper": 1.1,
-      "heightVar": 1,
-      "spread": 0.06,
-      "splay": 0.05,
-      "curve": 0.15,
-      "ao": 0,
-      "bladeVar": 0.14,
-      "facing": 0.1,
-      "backlight": 0.2,
-      "glow": 0.3
+      "sheen": 0.5,
+      "lawn": 0.44,
+      "heightVar": 0.6,
+      "rootShade": 0.7,
+      "tipLight": 0.7,
+      "backlight": 0.6,
+      "glow": 0.2
     },
     "near": {
       "segs": 3,
-      "spacing": 0.22,
-      "blades": 1,
-      "radius": 18,
-      "bladeH": 0.72,
-      "bladeW": 0.38,
-      "lean": 0.03,
-      "push": 1.4,
-      "flowers": 0.35,
-      "cards": 2
+      "spacing": 0.11,
+      "radius": 11,
+      "bladeH": 0.36,
+      "bladeW": 0.034,
+      "dryW": 0.8,
+      "tuft": 0.4,
+      "lean": 0.4,
+      "thin": 0.8,
+      "grow": 0.08,
+      "push": 1,
+      "flowers": 0.035,
+      "stalks": 0.012
     },
     "far": {
-      "segs": 2,
-      "spacing": 0.55,
-      "blades": 1,
+      "segs": 3,
+      "tuft": 0,
+      "rootShade": 0,
+      "tipLight": 0.25,
+      "spacing": 0.5,
       "radius": 46,
-      "inner": 14,
-      "bladeH": 0.72,
-      "bladeW": 0.65,
-      "lean": 0.15,
-      "cards": 2
+      "inner": 9.5,
+      "bladeH": 0.3,
+      "bladeW": 0.22,
+      "dryW": 0.4,
+      "lean": 0.8,
+      "thin": 0.5,
+      "grow": 0.02
     }
   }
 };

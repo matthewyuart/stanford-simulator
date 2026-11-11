@@ -1,4 +1,4 @@
-// Nature kit for the sunlit practice scenes: terrain, wind grass, fluffy trees,
+// Nature kit for the sunlit practice scenes: terrain, painted grass, fluffy trees,
 // birds and footprints. Everything shares the kit's fog, sun and shadow uniforms.
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -15,15 +15,18 @@ export const NOISE = /* glsl */`
 float nhash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(nhash(i), nhash(i + vec2(1, 0)), f.x), mix(nhash(i + vec2(0, 1)), nhash(i + vec2(1, 1)), f.x), f.y); }
-// Voronoi clump cells ~2.6 m: x = distance to the cell's seed (0 centre .. ~1 border), y/z = cell randoms.
-vec3 clumpCell(vec2 p){
-  vec2 q = p / 2.6, i = floor(q), f = fract(q); float best = 9.0; vec2 id = vec2(0.0);
+// Clump cells ~0.6 m (Voronoi, off the lattice's axes): three randoms shared by every dab rooted in the cell.
+vec2 turfRot(vec2 p){ return vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8); } // off the noise lattice's axes: no boxy outlines
+vec2 gClumpTo; // (set by turfClump: metres from p to the cell's seed, the heart of the tuft)
+vec3 turfClump(vec2 p){
+  vec2 q = turfRot(p) / 0.62, i = floor(q), f = fract(q); float best = 9.0; vec2 id = vec2(0.0);
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 o = vec2(x, y), s = o + vec2(nhash(i + o), nhash(i + o + 31.7)) * 0.8 + 0.1; float d = length(s - f);
+    vec2 o = vec2(x, y), s = o + vec2(nhash(i + o), nhash(i + o + 31.7)) * 0.7 + 0.15 - f; float d = dot(s, s);
     if (d < best) { best = d; id = i + o; } }
-  return vec3(best / 0.85, nhash(id + 5.3), nhash(id + 71.1));
+  vec2 s = (id + vec2(nhash(id), nhash(id + 31.7)) * 0.7 + 0.15 - q) * 0.62; gClumpTo = vec2(s.x * 0.8 + s.y * 0.6, -s.x * 0.6 + s.y * 0.8);
+  return vec3(nhash(id + 5.3), nhash(id + 71.1), nhash(id + 13.9));
 }
-float grassPatch(vec2 p){ return vnoise(p * 0.21) * 0.6 + vnoise(p * 0.73 + 17.0) * 0.4; } // where clumps grow (~3-5 m tufts)
+vec2 gTurfGrad = vec2(0.0); // set by the host's mask field: the ground's slope at the sample
 // The Oval's lawn is mown short in stripes along its length (Commons, Stanford Oval May 2011). x = inside, y = stripe hue.
 vec2 ovalMow(vec2 p, float lush){ vec2 d = p - vec2(71.3, -295.9); float u = abs(dot(d, vec2(-0.261, 0.965))), v = dot(d, vec2(0.965, 0.261));
   float w = smoothstep(116.0, 112.0, u) * smoothstep(66.0, 62.0, abs(v)) * smoothstep(0.7, 0.95, lush);
@@ -34,7 +37,6 @@ vec2 ovalMow(vec2 p, float lush){ vec2 d = p - vec2(71.3, -295.9); float u = abs
 // wide) only sets what share of 0.3-2 m clumps is green, and each clump is one or the other with a defined edge, so
 // green tufts stand out in the straw and straw tufts in the green. detail (1 near .. 0 far) fades the clump field out
 // where it would alias; the blades pass 1.
-vec2 turfRot(vec2 p){ return vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8); } // off the noise lattice's axes: no boxy outlines
 float lushWarp(vec2 p, float l, float detail){
   float n = vnoise(p * 0.085 + 3.0) * 0.6 + vnoise(p * 0.33 + 11.0) * 0.4;
   float lw = smoothstep(0.2, 0.8, l + (n - 0.5) * 0.4);
@@ -49,25 +51,36 @@ float turfCover(vec2 p, float m, float lush){
   float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
   float thr = mix(0.5, 0.22, lush), bare = smoothstep(0.66, 0.68, turfBareN(p)) * (1.0 - lush);
   return smoothstep(thr - 0.05, thr + 0.05, m + (n - 0.5) * mix(0.22, 0.0, lush)) * (1.0 - bare); }
-// Colour drift: large soft patches of value and warm/cool hue (never per-blade noise), broader still in the dry fields
-// (straw, greyer straw, a little green left in the hollows); the Oval mown deeper, in stripes.
-vec3 turfTint(vec2 p, float lush, out vec2 mow){
+// Colour drift, all of it in soft world-pinned patches (never per-blade noise): a slow warm/cool and value drift,
+// broad darker and lighter patches a few metres across (the brushed fields of the references), and, where detail > 0
+// (near), each ~0.6 m clump (turfClump's randoms) its own slight hue and value. Dry fields drift further (straw, greyer straw, a little
+// green left in the hollows); the Oval is mown even, in stripes.
+vec3 turfTint(vec2 p, float lush, vec3 clump, float detail, out vec2 mow){
   mow = ovalMow(p, lush);
-  float a = vnoise(p * 0.026 + 3.0), b = vnoise(p * 0.1 + 31.0), c = vnoise(p * 0.016 + 50.0), dry = 1.0 - lush;
-  vec3 t = mix(vec3(1.045, 1.0, 0.92), vec3(0.95, 1.0, 1.035), a) * (0.94 + 0.12 * (a * 0.6 + b * 0.4));
+  float a = vnoise(p * 0.026 + 3.0), b = vnoise(p * 0.1 + 31.0), c = vnoise(p * 0.016 + 50.0), dry = 1.0 - lush, even = 1.0 - 0.65 * mow.x;
+  vec3 t = mix(vec3(1.04, 1.0, 0.93), vec3(0.955, 1.0, 1.04), a) * (0.95 + 0.1 * (a * 0.6 + b * 0.4));
   t *= mix(vec3(1.0), mix(vec3(1.05, 1.0, 0.93), vec3(0.9, 0.97, 0.92), smoothstep(0.3, 0.75, c * 0.65 + b * 0.35)), dry);
-  return t * mix(vec3(1.0), vec3(0.84, 0.93, 0.93) * (0.95 + 0.1 * mow.y), mow.x); }
-// Wind: broad bands of lighter grass sweeping downwind.
+  vec2 q = turfRot(p); float pn = vnoise(q * 0.075 + 40.0) * 0.6 + vnoise(q.yx * 0.21 + 9.0) * 0.4;
+  t *= mix(vec3(1.0), vec3(0.8, 0.86, 0.9), smoothstep(0.5, 0.66, pn) * mix(0.9, 0.82, lush) * even); // darker, cooler patches
+  t *= 1.0 + 0.07 * smoothstep(0.46, 0.3, pn) * even;                                                // and a few lighter ones
+  t *= mix(vec3(1.0), (0.93 + 0.14 * clump.z) * mix(vec3(1.045, 1.0, 0.9), vec3(0.95, 1.0, 1.07), clump.y), detail * even * mix(1.0, 0.75, lush));
+  return t * mix(vec3(1.0), vec3(0.93, 0.97, 1.0) * (0.96 + 0.08 * mow.y), mow.x); }
+// Wind: broad gusts drifting downwind, long across the wind; inside one the turf is laid over and lighter.
 float gustAt(vec2 p, vec2 wd, float t){
-  float g = sin(dot(p, wd) * 0.16 - t + sin(dot(p, vec2(-wd.y, wd.x)) * 0.05) * 2.5) * 0.5 + 0.5; return g * g * g; }
-// Beyond the blades the ground wears their average colour; under them, their root colour. far: xy = centre of the
-// outer blade ring, z = its radius. The same value shades the blade roots, so there is no ring where blades end.
-float turfFar(vec2 p, vec3 far, float camDist){
-  return max(smoothstep(far.z * 0.6, far.z * 0.97, distance(p, far.xy)), smoothstep(28.0, 60.0, camDist)); }
-// (seen side-on a field shows mostly tips; from above, mostly the depths between the blades)
-vec3 turfCanopy(vec3 root, vec3 tip, vec3 sheen, float gust, float sheenAmt, vec3 wp, vec3 cam){
-  float k = mix(0.5, 0.18, smoothstep(0.15, 0.75, abs(normalize(wp - cam).y)));
-  return mix(mix(root, tip, k), sheen, gust * sheenAmt * k); }
+  vec2 q = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x)));
+  float n = vnoise(vec2(q.x * 0.05 - t * 0.3, q.y * 0.021 + 2.0)) * 0.65 + vnoise(vec2(q.x * 0.13 - t * 0.5, q.y * 0.055 + 7.0)) * 0.35;
+  return smoothstep(0.48, 0.78, n); }
+// The turf's flat colour: the half-tone mix in the tint of its patch and clump, lighter inside a gust. The ground
+// shader paints exactly this, and a dab's body is exactly this at its root, so dabs and ground are one paint.
+float turfClumpK(float d){ return smoothstep(0.4, 0.14, d); } // a clump's own hue is strongest at its heart (d = metres from the seed) and gone at its border: soft blots, no cell outlines
+float turfHeart(float lush, vec2 mow, vec3 clump){ return (1.0 - 0.6 * lush) * (1.0 - mow.x) * smoothstep(0.3, 0.9, clump.x) * smoothstep(0.26, 0.04, length(gClumpTo)); } // 0..1: the shaded heart of the fuller tufts (after turfClump)
+// Brush strokes laid along the wind, pinned to the world: short touches a little lighter or darker than the wash
+// (-1..1), so open turf seen from above or across a field is brushed, not a flat fill.
+float turfBrush(vec2 p, vec2 wd){
+  vec2 q = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))); q += (vec2(vnoise(p * 0.23 + 5.0), vnoise(p * 0.19 + 23.0)) - 0.5) * vec2(2.0, 1.4); // strokes wander: no rows
+  float a = vnoise(q * vec2(0.8, 4.3) + 3.0), b = vnoise(q * vec2(0.5, 1.3) + 13.0);
+  return (smoothstep(0.38, 0.62, a) - 0.5) * 0.9 + (smoothstep(0.3, 0.7, b) - 0.5) * 1.1; }
+vec3 turfColor(vec3 mid, vec3 light, vec3 tint, float gust, float sheen){ return mix(mid, light, gust * sheen * 0.45) * tint; }
 `;
 export function field(expr) {
   const js = new Function('x', 'z', `const {sin,cos,exp,sqrt,min,max,abs,pow,floor}=Math;
@@ -86,198 +99,163 @@ export function terrain(h, colors, { size = 800, seg = 240, y0 = -2, y1 = 10 } =
 }
 
 // ---------------------------------------------------------------- grass
-// One tile of instanced blades that wraps around the player, so the field is
-// endless at a fixed cost. Rolling gust fronts bend blades and brighten their
-// tips, which reads as wind ripples moving across the meadow.
-// Optional `lush` field (0..1) blends from `dry` colors to `colors`; fields may carry their own uniforms.
-// `lean` lays blades over toward the ground (radians at the tip) so short grass reads as a carpet;
-// `inner` hollows the tile so a coarse far ring can sit around a dense near one.
-// `clump` (0..1) is the share of Voronoi clump cells left bare (BotW/Genshin read as clumps, not carpet);
-// `push` bends blades away from the character (uFocus); `flowers` is the share of blades inside flower
-// patches that carry a head. `tufts: { spacing, blades }` plants blades in fanned tufts on a jittered grid
-// (Genshin's grass is tufts, not single blades); `lawn` scales height where lush (mown lawns vs meadow);
-// `gust`/`sheen` set wind speed (blade ripples move at gust / 0.16 m/s) and how much the gust brightens tips.
-// Colour (the BotW/Genshin recipe: calm): colors/dry = [root, tip, sheen]. A blade's root is the ground's own colour
-// at that spot (turfTint, shared with the map's ground shader), it grades to the tip colour, and wind bands lay the
-// sheen colour over the tips. Variation lives in large soft patches; `bladeVar` adds only a little blade-by-blade.
-// Blade shape and light (grasslab.html tunes these): `taper` = width falloff exponent, `heightVar` = height spread,
-// `spread` = tuft root radius (m), `splay` = blades lean out of their tuft (rad), `curve` = extra arc toward the tip,
-// `ao` = darker roots, `facing` = blades turned to the sun read lighter, `backlight` = tips glow when you look toward
-// the sun, `glow` pushes sunlit tips into HDR for the bloom pass.
-// `cards` > 0 swaps each blade for that many crossed cards carrying a painted tuft of ~12 blades (the FluffyGrass
-// technique, github.com/thebenezer/FluffyGrass): dense, soft coverage for few triangles; bladeW is then the card
-// width. `topDown` (0..1) turns blades toward the camera and lays them back when seen from above, so they cover the
-// ground. Blades shorten to nothing where the mask falls toward an edge and at the rim of the tile.
-// `turfFar` (a shared { value: Vector3 } uniform: xy = centre, z = radius of the outermost ring) tells roots how the
-// ground is shaded there (turfFar).
-export function grass({ height, mask, colors, lush = null, dry = null, count = 90000, radius = 40, bladeH = 0.8, bladeW = 0.12, lean = 0, inner = 0, segs = 4,
-  clump = 0, push = 0, flowers = 0, tufts = null, lawn = 1, gust = 2.0, sheen = 0.75,
-  taper = 0.8, heightVar = 0.9, spread = 0.09, splay = 0, curve = 0, ao = 0, facing = 0, backlight = 0,
-  cards = 0, bladeVar = 0, glow = 0, topDown = 0, turfFar = null }) {
-  const pos = [], uv = [], idx = [], cross = [];
-  cards = Math.round(cards);
-  if (cards > 0) for (let c = 0; c < cards; c++) { // crossed vertical cards, each `segs` rows tall so they can bend
-    const b = pos.length / 3;
-    for (let i = 0; i <= segs; i++) { const y = i / segs; pos.push(-0.5, y, 0, 0.5, y, 0); uv.push(0, y, 1, y); cross.push(c * Math.PI / cards, c * Math.PI / cards); }
-    for (let i = 0; i < segs; i++) { const a = b + i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-  } else {
-    for (let i = 0; i < segs; i++) { const y = i / segs, w = (1 - y) ** taper * 0.5; pos.push(-w, y, 0, w, y, 0); uv.push(0, y, 1, y); cross.push(0, 0); }
-    pos.push(0, 1, 0); uv.push(0.5, 1); cross.push(0);
-    for (let i = 0; i < segs - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    idx.push((segs - 1) * 2, (segs - 1) * 2 + 1, segs * 2);
-  }
+// Painted grass: brush dabs, not hairs. Each instance is one wide, soft, opaque leaf-shaped dab (5-7 vertices, no
+// texture, no discard) on a tile that wraps around the player. The colour is the turf's own (turfTint / turfColor,
+// shared with the ground shader), so the ground between dabs is the same paint and only silhouettes, roots and lit
+// tips read as strokes. Three mixes: colors/dry = [shaded root, half-tone (= the ground), light tip]. Dabs of one
+// ~0.6 m clump (turfClump) share a lean, a height and a hue; value lives in broad soft patches (turfTint).
+// Options (grasslab.html tunes them through foliage-presets.js):
+//   spacing (m, jittered grid), radius (tile half-size), inner (hole for a denser ring inside), segs (2 or 3 rows),
+//   bladeH (dry-field height, m), lawn (x on watered lawn; the Oval is mown shorter still), bladeW (m, on lawn),
+//   dryW (x on dry grass: long thin strokes), tuft (0..1: dabs gather into tufts), heightVar,
+//   lean (rad at the tip), thin (share of dabs dropped toward the rim, by rank: whole dabs go, none shrink to grain),
+//   grow (width gained per metre from the camera: far things are painted with fewer, larger touches),
+//   gust (wind speed), sheen (how much a gust lightens the turf), rootShade / tipLight (strength of the two other
+//   mixes near the camera), backlight (translucent glow looking toward the sun), glow (HDR push for the bloom pass),
+//   flowers / stalks (share of dabs that are a small flower on lawn / a seed head in dry grass, in patches),
+//   push (1 = dabs part around the feet and wheels given to userData.tread and spring back).
+export const TREADS = 8;
+export function grass({ height, mask, colors, lush = null, dry = null, spacing = 0.2, radius = 16, inner = 0, segs = 3,
+  bladeH = 0.4, bladeW = 0.05, dryW = 0.7, tuft = 0.4, lawn = 0.3, heightVar = 0.6, lean = 0.5, thin = 0.6, grow = 0.06, gust = 0.8, sheen = 0.5,
+  rootShade = 0.8, tipLight = 0.8, backlight = 0.5, glow = 0.2, flowers = 0, stalks = 0, push = 0 }) {
+  const rows = segs >= 3 ? [[0, 0.3], [0.38, 0.5], [0.76, 0.36]] : [[0, 0.36], [0.55, 0.5]]; // [height, half-width]: a leaf-shaped dab
+  const pos = [], idx = [];
+  for (const [y, w] of rows) pos.push(-w, y, 0, w, y, 0);
+  pos.push(0, 1, 0);
+  for (let i = 0; i < rows.length - 1; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+  idx.push((rows.length - 1) * 2, (rows.length - 1) * 2 + 1, rows.length * 2);
   const geo = new THREE.InstancedBufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
-  geo.setAttribute('aCross', new THREE.Float32BufferAttribute(cross, 1));
   geo.setIndex(idx);
-  if (tufts) count = Math.round(2 * radius / tufts.spacing) ** 2 * tufts.blades; // exactly one tuft per grid cell
+  const n = Math.round(2 * radius / spacing), count = n * n, s = 2 * radius / n;
   const off = new Float32Array(count * 2), rnd = new Float32Array(count * 4);
-  if (tufts) { // jittered grid of tufts; blades of a tuft fan out from one root and share its keep/height rank (w)
-    const n = Math.round(2 * radius / tufts.spacing), s = tufts.spacing; let i = 0;
-    const cells = Array.from({ length: n * n }, (_, k) => k); // shuffled, so dropping the tail (lower quality) thins evenly
-    for (let k = cells.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [cells[k], cells[j]] = [cells[j], cells[k]]; }
-    for (const cell of cells) {
-      if (i >= count) break;
-      const gx = cell % n, gy = Math.floor(cell / n);
-      const cx = -radius + (gx + 0.15 + Math.random() * 0.7) * s, cz = -radius + (gy + 0.15 + Math.random() * 0.7) * s;
-      const face = Math.random(), tw = Math.random(), th = Math.random();
-      for (let b = 0; b < tufts.blades && i < count; b++, i++) {
-        const fan = (face + b / tufts.blades) % 1, a = fan * 6.2831 + Math.PI / 2, d = (0.3 + 0.7 * Math.random()) * spread; // root sits on the side the blade leans to
-        off[i * 2] = cx + Math.cos(a) * d; off[i * 2 + 1] = cz + Math.sin(a) * d;
-        rnd.set([fan, Math.min(0.999, th * 0.6 + Math.random() * 0.4), Math.random(), tw], i * 4);
-      }
-    }
-  } else for (let i = 0; i < count; i++) {
-    off[i * 2] = (Math.random() * 2 - 1) * radius; off[i * 2 + 1] = (Math.random() * 2 - 1) * radius;
-    for (let k = 0; k < 4; k++) rnd[i * 4 + k] = Math.random();
-  }
+  const cells = Array.from({ length: count }, (_, k) => k); // shuffled, so dropping the tail (lower quality) thins evenly
+  for (let k = count - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [cells[k], cells[j]] = [cells[j], cells[k]]; }
+  cells.forEach((cell, i) => {
+    off[i * 2] = -radius + (cell % n + 0.1 + Math.random() * 0.8) * s; off[i * 2 + 1] = -radius + (Math.floor(cell / n) + 0.1 + Math.random() * 0.8) * s;
+    rnd.set([Math.random(), Math.random(), Math.random(), Math.random()], i * 4);
+  });
   geo.setAttribute('aOffset', new THREE.InstancedBufferAttribute(off, 2));
   geo.setAttribute('aRand', new THREE.InstancedBufferAttribute(rnd, 4));
   geo.instanceCount = count;
-
+  const C = hex => ({ value: new THREE.Color(hex) }), D = dry ?? colors;
+  const tread = Array.from({ length: TREADS }, () => new V3(0, 0, 0));
   const mat = new THREE.ShaderMaterial({
-    side: THREE.DoubleSide,
+    side: THREE.DoubleSide, defines: push > 0 ? { TREAD: 1 } : {},
     uniforms: {
-      ...U, ...height.uniforms, ...mask.uniforms, ...lush?.uniforms, uCenter: { value: new V3() }, uHole: { value: new V3() }, uRadius: { value: radius }, uLean: { value: lean }, uInner: { value: inner }, uClump: { value: clump }, uPush: { value: push }, uFlowers: { value: flowers }, uLawn: { value: lawn }, uGust: { value: gust }, uSheenAmt: { value: sheen }, uTufted: { value: tufts ? 1 : 0 }, uBladeH: { value: bladeH }, uBladeW: { value: bladeW },
-      uHeightVar: { value: heightVar }, uSplay: { value: splay }, uCurve: { value: curve }, uAO: { value: ao }, uFacing: { value: facing }, uBacklight: { value: backlight },
-      uCards: { value: cards }, uTuft: { value: cards > 0 ? tuftTexture() : null }, uBladeVar: { value: bladeVar }, uGlow: { value: glow }, uTopDown: { value: topDown }, uTurfFar: turfFar ?? { value: new V3(0, 0, 1e6) },
-      uBase: { value: new THREE.Color(colors[0]) }, uTip: { value: new THREE.Color(colors[1]) }, uSheen: { value: new THREE.Color(colors[2]) },
-      uDryBase: { value: new THREE.Color((dry ?? colors)[0]) }, uDryTip: { value: new THREE.Color((dry ?? colors)[1]) }, uDrySheen: { value: new THREE.Color((dry ?? colors)[2]) },
+      ...U, ...height.uniforms, ...mask.uniforms, ...lush?.uniforms, uCenter: { value: new V3() }, uHole: { value: new V3() }, uRadius: { value: radius }, uInner: { value: inner },
+      uBladeH: { value: bladeH }, uBladeW: { value: bladeW }, uLawn: { value: lawn }, uDryW: { value: dryW }, uTuft: { value: tuft }, uHeightVar: { value: heightVar }, uLean: { value: lean }, uThin: { value: thin }, uGrow: { value: grow },
+      uGust: { value: gust }, uSheenAmt: { value: sheen }, uRootShade: { value: rootShade }, uTipLight: { value: tipLight }, uBacklight: { value: backlight }, uGlow: { value: glow },
+      uFlowers: { value: flowers }, uStalks: { value: stalks }, uTread: { value: tread },
+      uShadeT: C(colors[0]), uMidT: C(colors[1]), uLightT: C(colors[2]), uDryShadeT: C(D[0]), uDryMidT: C(D[1]), uDryLightT: C(D[2]),
     },
     vertexShader: /* glsl */`
-    uniform float uTime, uRadius, uBladeH, uBladeW, uLean, uInner, uClump, uPush, uFlowers, uLawn, uGust, uTufted, uHeightVar, uSplay, uCurve, uTopDown, uSheenAmt; uniform vec3 uCenter, uHole, uFocus, uLightDir, uTurfFar, uBase, uTip, uSheen, uDryBase, uDryTip, uDrySheen; uniform vec2 uWind;
-    attribute vec2 aOffset; attribute vec4 aRand; attribute float aCross;
-    varying vec3 vWorld, vRoot, vTipC; varying float vH, vGust, vRand, vLush, vFlower, vFace, vU, vSteep;
+    uniform float uTime, uRadius, uInner, uBladeH, uBladeW, uLawn, uDryW, uTuft, uHeightVar, uLean, uThin, uGrow, uGust, uSheenAmt, uRootShade, uTipLight, uBacklight, uGlow, uFlowers, uStalks, uShadowOn;
+    uniform vec3 uCenter, uHole, uLightDir, uShadeT, uMidT, uLightT, uDryShadeT, uDryMidT, uDryLightT, uTread[${TREADS}]; uniform vec2 uWind;
+    attribute vec2 aOffset; attribute vec4 aRand;
+    varying vec3 vWorld, vBody, vRootC, vTipC; varying float vH, vNL, vBack;
     ${GLSL_LIB}${NOISE}${height.glsl('terrainH')}${mask.glsl('grassMask')}${lush ? lush.glsl('grassLush') : 'float grassLush(vec2 p){ return 1.0; }\n'}
     void main(){
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // (a dropped dab: all its vertices off-screen)
       float span = 2.0 * uRadius;
       vec2 wxz = aOffset + span * floor((uCenter.xz - aOffset) / span + 0.5);
-      float d = length(wxz - uCenter.xz);
-      float m = grassMask(wxz), lu = lushWarp(wxz, grassLush(wxz), smoothstep(0.72, 0.97, m)); // (no stray clumps of the other kind right on an edge) // (mask first: the map's lush field reuses its sample)
-      // height: full in open turf, shrinking to nothing into an edge (the presence ramp) and at the rim of the tile
-      float h = uBladeH * (1.0 + uHeightVar * (aRand.y - 0.5)) * turfCover(wxz, m, lu) * smoothstep(0.54, 0.92, m) * (1.0 - 0.6 * turfRim(wxz, lu)) * (1.0 - smoothstep(uRadius * 0.62, uRadius * 0.98, d));
-      if (uInner > 0.) h *= smoothstep(uInner * 0.85, uInner * 1.15, length(wxz - uHole.xz));
-      vec2 mow; vec3 tint = turfTint(wxz, lu, mow); h *= 1.0 - 0.55 * mow.x;
-      if (uClump > 0. && uTufted > 0.5 && h > 0.) { // Voronoi clump cells 1.5-4 m: some full, some bare, feathered edges
-        vec3 c = clumpCell(wxz);
-        float mown = smoothstep(0.5, 0.9, lu); // watered lawns are mown even: no bare cells
-        float full = max(step(uClump, c.y), mown), edge = mix(1.0 - smoothstep(0.55, 0.98, c.x), 1.0, mown);
-        float keep = mix(0.03, 1.0, full * edge);
-        h *= step(aRand.w, keep) * mix(0.75, 1.2, c.z);
-      } else if (uClump > 0. && h > 0.) { // keep a blade only where the patch field is high enough for its random rank
-        float tuft = smoothstep(uClump - 0.15, uClump + 0.15, grassPatch(wxz)), keep = 0.3 + 0.7 * tuft; // clearings keep sparse short grass
-        h *= step(fract(aRand.x * 13.7) * 0.999, keep) * mix(0.5, 1.12, tuft);
-      }
-      h *= mix(1.0, uLawn, lu); // mown lawns are short, meadows long
-      float camD = distance(vec3(wxz.x, uFocus.y, wxz.y), cameraPosition);
-      h *= smoothstep(0.5, 1.8, camD + max(cameraPosition.y - uFocus.y, 0.0)); // no giant blades in the lens
+      // tufts: dabs gather toward the heart of their clump, stand taller there and splay out of it
+      vec3 cl = turfClump(wxz); vec2 to = gClumpTo * uTuft * (0.5 + 0.5 * cl.x) * (1.0 - ovalMow(wxz, 1.0).x); float tod = length(gClumpTo);
+      wxz += to;
+      float dn = length(wxz - uCenter.xz) / uRadius;
+      // whole dabs drop out by rank toward the rim (and come in by rank round the inner ring's edge)
+      float keep = (1.0 - uThin * smoothstep(0.15, 0.8, dn)) * (1.0 - smoothstep(0.8, 0.98, dn));
+      if (uInner > 0.) keep *= smoothstep(uInner * 0.7, uInner * 1.02, length(wxz - uHole.xz));
+      float alive = smoothstep(0.0, 0.1, keep - aRand.w);
+      if (alive <= 0.0) return;
+      float m = grassMask(wxz);
+      if (m < 0.54) return;
+      float lu = lushWarp(wxz, grassLush(wxz), smoothstep(0.72, 0.97, m));
+      float cover = turfCover(wxz, m, lu) * smoothstep(0.54, 0.92, m) * (1.0 - 0.6 * turfRim(wxz, lu));
+      if (cover < 0.02) return;
+      vec2 mow; vec3 tint = turfTint(wxz, lu, cl, turfClumpK(length(gClumpTo - to)), mow);
+      vec3 root = vec3(wxz.x, terrainH(wxz), wxz.y);
+      float camD = distance(root, cameraPosition), nearK = 1.0 - smoothstep(10.0, 34.0, camD);
+      float shag = (1.0 - lu) + lu * (1.0 - mow.x) * 0.35; // 0 mown .. 1 dry field: how much clumps differ
+      float h = mix(uBladeH, uBladeH * uLawn * (1.0 - 0.45 * mow.x), lu) * (1.0 + uHeightVar * (aRand.y - 0.5) * mix(0.5, 1.0, shag)) * mix(1.0, (0.7 + 0.55 * cl.z) * (1.15 - 0.7 * tod * uTuft), 0.25 + 0.75 * shag);
+      h *= cover * alive * smoothstep(0.5, 1.8, camD + max(cameraPosition.y - root.y - 1.2, 0.0)); // no giant blades in the lens
+      float w = uBladeW * (0.75 + 0.5 * aRand.z) * (1.0 + uGrow * max(camD - 5.0, 0.0)) * mix(0.55, 1.0, cover) * mix(uDryW, 1.0, lu);
       vec2 wd = normalize(uWind); float ws = length(uWind);
       float g = gustAt(wxz, wd, uTime * uGust);
-      // root = the ground's colour here (stanford.js groundMat paints the same turf), tip = the tip colour in the same tint
-      vec3 sheenC = mix(uDrySheen, uSheen, lu); vTipC = mix(uDryTip, uTip, lu) * tint;
-      vRoot = mix(uDryBase, uBase, lu) * tint; vec3 rp = vec3(wxz.x, terrainH(wxz), wxz.y); vRoot = mix(vRoot, turfCanopy(vRoot, vTipC, sheenC, g, uSheenAmt, rp, cameraPosition), turfFar(wxz, uTurfFar, distance(rp, cameraPosition)));
-      float bend = ws * (0.2 + 0.85 * g) + sin(uTime * 4.0 + aRand.x * 30.0) * 0.06;
-      float y = position.y, ang = aRand.x * 6.2831 + aCross; vU = uv.x;
-      vec2 side = vec2(cos(ang), sin(ang));
-      vec3 wp = vec3(wxz.x, terrainH(wxz), wxz.y);
-      // Seen from above (the usual third-person view) blades turn to face the camera and lie back away from it, so
-      // the painted tufts cover the ground instead of reading as thin crossed slivers (camera-facing grass, as in
-      // ColinLeung-NiloCat/UnityURP-MobileDrawMeshInstancedIndirectExample). Side-on views keep their random yaw.
-      vec3 toCam = cameraPosition - wp; float camH = length(toCam.xz);
-      vec2 cf = -vec2(viewMatrix[0][2], viewMatrix[2][2]); // camera forward, xz
-      vec2 fromCam = camH > 0.4 ? -toCam.xz / camH : normalize(cf + 1e-4); // ground direction from the camera to the root
-      float steep = uTopDown * smoothstep(0.3, 0.8, toCam.y / max(length(toCam), 1e-3));
-      vec2 faceSide = vec2(-fromCam.y, fromCam.x);
-      if (uLean > 0.) { // lying blades: lean away from a random heading, mostly downwind, curling at the tip
-        vec2 ld = normalize(mix(vec2(cos(ang * 1.7), sin(ang * 1.7)), wd, 0.35));
-        side = vec2(-ld.y, ld.x); side = vec2(side.x * cos(aCross) - side.y * sin(aCross), side.x * sin(aCross) + side.y * cos(aCross));
-        side = normalize(mix(side, faceSide * (dot(side, faceSide) < 0. ? -1. : 1.), steep * 0.8));
-        float th = uLean * (0.65 + 0.35 * aRand.w) * (0.45 + 0.55 * y) + bend * 0.35 * y;
-        wp.xz += side * position.x * uBladeW * (0.7 + 0.6 * aRand.z);
-        wp.xz += ld * h * y * sin(th);
-        wp.y += h * y * cos(th);
-      } else {
-        side = normalize(mix(side, faceSide * (dot(side, faceSide) < 0. ? -1. : 1.), steep * 0.8));
-        wp.xz += side * position.x * uBladeW * (0.7 + 0.6 * aRand.z);
-        wp.xz += (wd * bend + side.yx * (aRand.w - 0.5) * 0.5) * y * y * h;
-        wp.y += y * h * (1.0 - 0.3 * bend * y);
-      }
-      if (uSplay + uCurve > 0.) { // fan out of the tuft and arc over toward the tip, across the blade's flat side
-        float th = (uSplay + uCurve * y) * (0.6 + 0.8 * aRand.w);
-        wp.xz += vec2(-side.y, side.x) * h * y * sin(th) * 0.9; wp.y -= h * y * (1.0 - cos(th)) * 0.9;
-      }
-      float lay = steep * (0.3 + 0.6 * fract(aRand.w * 7.3)); // lie back (radians), tip away from the camera
-      wp.xz += fromCam * h * y * sin(lay); wp.y -= h * y * (1.0 - cos(lay));
-      if (m > 0.52 && m < 0.93 && h > 0. && aRand.x > 0.45) { // beside an edge some blades lean out over it (down the presence ramp)
-        vec2 dm = vec2(grassMask(wxz + vec2(0.35, 0.0)), grassMask(wxz + vec2(0.0, 0.35))) - m; float dl = length(dm);
-        if (dl > 0.02) { float k = smoothstep(0.93, 0.7, m) * 0.6; wp.xz -= dm / dl * h * y * k; wp.y -= h * y * k * 0.3; } }
-      vSteep = steep;
-      vFace = dot(vec2(-side.y, side.x), normalize(uLightDir.xz + 1e-4));
-      if (uPush > 0.) { // walk-through: blades lean out of the character's way and flatten a little
-        vec2 away = wp.xz - uFocus.xz; float dd = length(away), k = (1.0 - smoothstep(0.3, uPush, dd)) * step(abs(uFocus.y - 1.2 - wp.y), 1.5);
-        wp.xz += away / max(dd, 1e-3) * k * y * h * 0.9; wp.y -= k * y * h * 0.45;
-      }
-      vLush = lu;
-      vFlower = step(1.0 - uFlowers, fract(aRand.z * 37.0)) * step(0.5, vLush) * step(0.74, vnoise(wxz * 0.5 + 9.0)); // flowers grow in patches
-      vWorld = wp; vH = y; vGust = g; vRand = aRand.z;
+      // kinds: a small flower held just above the lawn, a seed head standing out of the dry grass (both in patches)
+      float fr = fract(aRand.x * 37.0), kind = 0.0, baseY = 0.0, y = position.y, px = position.x;
+      if (uFlowers > 0. && lu > 0.5 && mow.x < 0.5 && fr < uFlowers * smoothstep(0.6, 0.72, vnoise(wxz * 0.31 + 9.0)) && cover > 0.9) { kind = 1.0; baseY = h * 0.85; h = 0.028 + 0.014 * aRand.y; w = 0.034 + 0.014 * aRand.z; }
+      else if (uStalks > 0. && lu < 0.5 && fr < uStalks * smoothstep(0.45, 0.7, vnoise(wxz * 0.17 + 3.0)) && cover > 0.9) { kind = 2.0; h = h * 1.5 + 0.12; w = 0.05; px *= y > 0.6 ? 1.0 : 0.22; }
+      // lean: a clump leans one way (mostly downwind), a gust lays it further over; slow, no flutter
+      float ca = cl.x * 6.2831;
+      vec2 ld = normalize(wd * 1.0 + vec2(cos(ca), sin(ca)) * 0.6 - gClumpTo / max(tod, 1e-3) * (uTuft * 2.2 * smoothstep(0.03, 0.25, tod)) + (aRand.xz - 0.5) * 0.6);
+      float th = (uLean * (0.6 + 0.8 * fract(aRand.y * 5.3)) + ws * (0.1 + 0.5 * g) + sin(uTime * 1.1 + cl.y * 6.2831 + wxz.x * 0.2) * 0.06 * ws) * (kind > 0.5 ? 0.35 : 1.0);
+      vec2 part = vec2(0.0);
+      #ifdef TREAD
+      float press = 0.0; // feet and wheels: dabs under them lie down, dabs beside them part a little; they spring back as the trail fades
+      for (int i = 0; i < ${TREADS}; i++) { vec2 aw = wxz - uTread[i].xy; float dd = length(aw), s = uTread[i].z;
+        press = max(press, (1.0 - smoothstep(0.1, 0.3, dd)) * s); part += aw / max(dd, 1e-3) * (1.0 - smoothstep(0.18, 0.55, dd)) * s; }
+      h *= 1.0 - 0.85 * press; float pl = length(part); if (pl > 1.0) part /= pl;
+      #endif
+      vec3 L3 = vec3(ld.x, 0.0, ld.y), up = vec3(0.0, 1.0, 0.0);
+      float a = th * (0.4 + 0.6 * y), a2 = th * (0.4 + 1.2 * y);
+      vec3 wp = root + up * baseY + (L3 * sin(a) + up * cos(a)) * (h * y) + vec3(part.x, 0.0, part.y) * (h * y * y * 0.55);
+      // a ribbon turned to the eye round its own spine (so a dab shows its width from the side and from above),
+      // then twisted a little so neighbours differ
+      vec3 T = normalize(L3 * sin(a2) + up * cos(a2)), V = normalize(cameraPosition - wp), side = cross(T, V);
+      float sl = length(side); side = sl > 0.08 ? side / sl : vec3(ld.y, 0.0, -ld.x);
+      float tw = (aRand.x - 0.5) * 1.2; side = side * cos(tw) + cross(side, T) * sin(tw);
+      wp += side * (px * w);
+      // colour: flat mixes per dab. Body = the turf's colour here (exactly the ground's); the root steps to the shade
+      // mix, tips that catch the light (more of them inside a gust) step to the light mix. Both ease off with distance.
+      vec3 body = turfColor(mix(uDryMidT, uMidT, lu), mix(uDryLightT, uLightT, lu), tint, g, uSheenAmt);
+            float lightHere = smoothstep(0.2, 0.5, vnoise(wxz * 0.27 + 60.0) + 0.35 * g); // (in soft patches a few metres wide: calm stretches between)
+      float catchL = smoothstep(0.5, 0.85, aRand.y * 0.55 + cl.y * 0.65 + 0.35 * g) * lightHere * uTipLight * mix(0.5, 1.0, nearK) * (1.0 - 0.75 * mow.x); // (a mown lawn stays one calm carpet)
+      vBody = body; vRootC = mix(body, mix(uDryShadeT, uShadeT, lu) * tint, uRootShade * nearK * mix(0.6, 0.8, shag) * (1.0 - 0.6 * mow.x));
+      vTipC = mix(body, mix(uDryLightT, uLightT, lu) * tint, catchL);
+      if (kind > 0.5) { vec3 fc = kind > 1.5 ? mix(uDryLightT, vec3(0.93, 0.86, 0.66), 0.5) * tint : (aRand.z > 0.45 ? vec3(0.93, 0.92, 0.86) : vec3(0.95, 0.8, 0.3));
+        vTipC = fc; if (kind < 1.5) { vBody = fc; vRootC = fc; } }
+      float day = min(uShadowOn, 1.0), fwd = max(dot(-V, uLightDir), 0.0);
+      vBack = day * (uBacklight * fwd * fwd * fwd + uGlow * (0.3 + 0.7 * fwd * fwd)); // translucency: looking toward the sun the upper blade glows
+      vNL = dot(normalize(vec3(-gTurfGrad.x, 1.0, -gTurfGrad.y)), uLightDir); // lit as the ground under it is
+      vWorld = wp; vH = y;
       gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
     }`,
     fragmentShader: /* glsl */`${FOG}${SHADOW}
-    uniform vec3 uSheen, uDrySheen, uShadeColor, uSunTint, uLightDir; uniform float uShade, uSheenAmt, uAO, uFacing, uBacklight, uCards, uBladeVar, uGlow; uniform sampler2D uTuft;
+    uniform vec3 uShadeColor, uSunTint, uLightDir; uniform float uShade;
     ${TOON}
-    varying vec3 vWorld, vRoot, vTipC; varying float vH, vGust, vRand, vLush, vFlower, vFace, vU, vSteep;
+    varying vec3 vWorld, vBody, vRootC, vTipC; varying float vH, vNL, vBack;
     void main(){
-      float bv = vRand; // per-blade random: the painted blade's own (green channel) on tuft cards
-      if (uCards > 0.5) { // painted tuft: blades thin out in the mips, so the cut-off eases with distance to keep coverage
-        float cut = mix(0.5, 0.22, smoothstep(6.0, 30.0, distance(vWorld, cameraPosition)));
-        vec4 tt = texture2D(uTuft, vec2(vU, vH)); if (tt.r < cut) discard;
-        bv = fract(tt.g / max(tt.r, 0.01) + vRand); }
-      // one calm gradient: the ground's colour at the root to the tip colour, the wind's sheen laid over the tips
-      vec3 sheenC = mix(uDrySheen, uSheen, vLush);
-      vec3 col = mix(vRoot, vTipC, smoothstep(0.08, 0.95, vH));
-      col = mix(col, sheenC, vGust * vH * vH * uSheenAmt);
-      float up = smoothstep(0.1, 0.6, vH); // nothing varies at the root: it must stay the ground's colour
-      col *= 1.0 + up * (uBladeVar * (bv - 0.5) * (1.0 - 0.6 * vSteep) + uFacing * (abs(vFace) - 0.5)) - uAO * (1.0 - vSteep) * smoothstep(0.5, 0.0, vH);
-      col += sheenC * uBacklight * pow(max(dot(normalize(vWorld - cameraPosition), uLightDir), 0.0), 5.0) * vH * vH; // translucent tips against the sun
-      if (vFlower > 0.5 && vH > 0.82) col = vRand > 0.5 ? vec3(0.97, 0.95, 0.88) : vec3(0.98, 0.84, 0.36);
-      float lit = shadowAt(vWorld + vec3(0.0, 0.05, 0.0));
-      col = toonShade(col, vec3(0.0, 1.0, 0.0), uLightDir.y, lit, uShade); // lit exactly as the ground is
-      if (uGlow > 0.) { // sunlit tips pushed past 1.0 so the bloom pass haloes them, strongest looking toward the sun
-        float fwd = pow(max(dot(normalize(vWorld - cameraPosition), uLightDir), 0.0), 2.0);
-        col *= 1.0 + uGlow * min(uShadowOn, 1.0) * lit * smoothstep(0.45, 1.0, vH) * (0.35 + 0.65 * fwd) * (0.6 + 0.4 * bv); }
+      vec3 col = mix(mix(vRootC, vBody, smoothstep(0.1, 0.3, vH)), vTipC, smoothstep(0.35, 0.9, vH));
+      float lit = shadowAt(vWorld + vec3(0.0, 0.06, 0.0));
+      col = toonShade(col, vec3(0.0, 1.0, 0.0), vNL, lit, uShade);
+      col *= 1.0 + vBack * lit * smoothstep(0.25, 0.85, vH) * vec3(1.25, 1.1, 0.55);
       gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
     }`,
   });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.frustumCulled = false;
-  // follow(p): centre the tile on p. `ahead` pushes it along the view so few blades sit behind the camera;
+  // follow(p): centre the tile on p. `ahead` pushes it along the view so few dabs sit behind the camera;
   // `hole` is where an inner ring (a denser tile) is centred, when this tile is the coarse outer one.
   mesh.userData.follow = (p, ahead = null, hole = null) => {
     mat.uniforms.uCenter.value.copy(p); if (ahead) mat.uniforms.uCenter.value.add(ahead);
     mat.uniforms.uHole.value.copy(hole ?? mat.uniforms.uCenter.value);
   };
-  mesh.userData.density = k => { geo.instanceCount = Math.max(1, Math.round(count * k)); };
+  mesh.userData.density = k => { geo.instanceCount = Math.round(count * k); mesh.visible = geo.instanceCount > 0; };
+  // tread(dt, feet): feet = [[x, z], ...] pressing the grass now (shoes, wheels). Where they have been stays pressed
+  // for a moment and springs back.
+  const trail = []; let last = null;
+  mesh.userData.tread = (dt, feet) => {
+    if (!push) return;
+    for (const t of trail) t.z = Math.max(0, t.z - dt / 1.1);
+    const f0 = feet[0];
+    if (f0 && (!last || Math.hypot(f0[0] - last[0], f0[1] - last[1]) > 0.3)) { if (last) trail.unshift(new V3(last[0], last[1], 1)); last = [f0[0], f0[1]]; }
+    trail.length = Math.min(trail.length, TREADS - Math.min(feet.length, TREADS));
+    let i = 0;
+    for (const f of feet) if (i < TREADS) tread[i++].set(f[0], f[1], 1);
+    for (const t of trail) if (i < TREADS) tread[i++].copy(t);
+    for (; i < TREADS; i++) tread[i].set(0, 0, 0);
+  };
   return mesh;
 }
 
@@ -542,30 +520,7 @@ export function footprints(height, { max = 500, life = 60, color = '#6f8fd0', st
   return mesh;
 }
 
-// A tuft of ~11 tapered, curving blades fanned from the bottom edge. Red = coverage (white on black); green = a
-// random value per blade, so the shader can shade each painted blade on its own (bladeVar).
-let tuftTex = null;
-export function tuftTexture() {
-  if (tuftTex) return tuftTex;
-  const S = 256, c = document.createElement('canvas'); c.width = c.height = S;
-  const x = c.getContext('2d'), rnd = (() => { let s = 5; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
-  x.fillStyle = '#000'; x.fillRect(0, 0, S, S);
-  const N = 11, order = Array.from({ length: N }, (_, i) => i).sort(() => rnd() - 0.5); // painted in random order: blades overlap
-  for (const i of order) {
-    const f = (i + rnd() * 0.6) / N - 0.5, rx = S * (0.5 + f * 0.6), h = S * (0.55 + 0.43 * rnd() * (1 - Math.abs(f) * 0.8)) - 4;
-    const w = S * (0.03 + 0.018 * rnd()), lean = f * S * 0.5 + (rnd() - 0.5) * S * 0.14, tx = Math.min(S - 3, Math.max(3, rx + lean)), ty = S - h;
-    x.fillStyle = `rgb(255, ${Math.round(rnd() * 255)}, 0)`;
-    x.beginPath(); x.moveTo(rx - w, S); // left edge up to the tip, right edge back down: a tapered, gently bowed blade
-    x.quadraticCurveTo(rx - w + lean * 0.25, S - h * 0.55, tx, ty);
-    x.quadraticCurveTo(rx + w + lean * 0.3, S - h * 0.5, rx + w, S); x.fill();
-  }
-  tuftTex = new THREE.CanvasTexture(c);
-  tuftTex.generateMipmaps = true; tuftTex.minFilter = THREE.LinearMipmapLinearFilter; tuftTex.wrapS = tuftTex.wrapT = THREE.ClampToEdgeWrapping;
-  return tuftTex;
-}
-
 // One layer ('near' | 'far') of a grass preset (foliage-presets.js) on a turf ({ height, mask, lush? }).
 export function grassLayer(G, turf, layer) {
-  const { spacing, blades, ...L } = G[layer];
-  return grass({ colors: G.lush, dry: G.dry, ...turf, ...G.shared, ...L, tufts: { spacing, blades } });
+  return grass({ colors: G.lush, dry: G.dry, height: turf.height, mask: turf.mask, lush: turf.lush, ...G.shared, ...G[layer] });
 }
