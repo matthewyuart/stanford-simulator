@@ -40,7 +40,7 @@ vec2 ovalMow(vec2 p, float lush){ vec2 d = p - vec2(71.3, -295.9); float u = abs
 float lushWarp(vec2 p, float l, float detail){
   float n = vnoise(p * 0.085 + 3.0) * 0.6 + vnoise(p * 0.33 + 11.0) * 0.4;
   float lw = smoothstep(0.2, 0.8, l + (n - 0.5) * 0.4);
-  vec2 q = turfRot(p); float thr = 0.5 + (vnoise(q * 0.9 + 5.0) * 0.5 + vnoise(q.yx * 2.7 + 2.0) * 0.5 - 0.5) * 0.9 * detail, w = 0.05 + 0.25 * (1.0 - detail);
+  vec2 q = turfRot(p); float thr = 0.5 + (vnoise(q * 0.9 + 5.0) * 0.5 + vnoise(q.yx * 2.7 + 2.0) * 0.5 - 0.5) * 0.9 * detail + (vnoise(q * 6.3 + 9.0) - 0.5) * 0.16 * detail, w = 0.012 + 0.29 * (1.0 - detail);
   return smoothstep(-w, w, lw - thr); }
 // Bare dirt patches out in the dry fields: a thresholded noise, so they have a drawn, slightly irregular outline.
 float turfBareN(vec2 p){ vec2 q = turfRot(p); return vnoise(p * 0.05 + 20.0) * 0.5 + vnoise(q * 0.19 + 7.0) * 0.32 + vnoise(q.yx * 0.83 + 3.0) * 0.18; }
@@ -57,14 +57,14 @@ float turfCover(vec2 p, float m, float lush){
 // green left in the hollows); the Oval is mown even, in stripes.
 vec3 turfTint(vec2 p, float lush, vec3 clump, float detail, out vec2 mow){
   mow = ovalMow(p, lush);
-  float a = vnoise(p * 0.026 + 3.0), b = vnoise(p * 0.1 + 31.0), c = vnoise(p * 0.016 + 50.0), dry = 1.0 - lush, even = 1.0 - 0.65 * mow.x;
+  float a = vnoise(p * 0.026 + 3.0), b = vnoise(p * 0.1 + 31.0), c = vnoise(p * 0.016 + 50.0), dry = 1.0 - lush, even = 1.0 - 0.3 * mow.x;
   vec3 t = mix(vec3(1.04, 1.0, 0.93), vec3(0.955, 1.0, 1.04), a) * (0.95 + 0.1 * (a * 0.6 + b * 0.4));
   t *= mix(vec3(1.0), mix(vec3(1.05, 1.0, 0.93), vec3(0.9, 0.97, 0.92), smoothstep(0.3, 0.75, c * 0.65 + b * 0.35)), dry);
   vec2 q = turfRot(p); float pn = vnoise(q * 0.075 + 40.0) * 0.6 + vnoise(q.yx * 0.21 + 9.0) * 0.4;
   t *= mix(vec3(1.0), vec3(0.8, 0.86, 0.9), smoothstep(0.5, 0.66, pn) * mix(0.9, 0.82, lush) * even); // darker, cooler patches
   t *= 1.0 + 0.07 * smoothstep(0.46, 0.3, pn) * even;                                                // and a few lighter ones
   t *= mix(vec3(1.0), (0.93 + 0.14 * clump.z) * mix(vec3(1.045, 1.0, 0.9), vec3(0.95, 1.0, 1.07), clump.y), detail * even * mix(1.0, 0.75, lush));
-  return t * mix(vec3(1.0), vec3(0.93, 0.97, 1.0) * (0.96 + 0.08 * mow.y), mow.x); }
+  return t * mix(vec3(1.0), vec3(0.93, 0.97, 1.0) * (0.94 + 0.12 * mow.y), mow.x); }
 // Wind: broad gusts drifting downwind, long across the wind; inside one the turf is laid over and lighter.
 float gustAt(vec2 p, vec2 wd, float t){
   vec2 q = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x)));
@@ -77,8 +77,8 @@ float turfHeart(float lush, vec2 mow, vec3 clump){ return (1.0 - 0.6 * lush) * (
 // Brush strokes laid along the wind, pinned to the world: short touches a little lighter or darker than the wash
 // (-1..1), so open turf seen from above or across a field is brushed, not a flat fill.
 float turfBrush(vec2 p, vec2 wd){
-  vec2 q = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))); q += (vec2(vnoise(p * 0.23 + 5.0), vnoise(p * 0.19 + 23.0)) - 0.5) * vec2(2.0, 1.4); // strokes wander: no rows
-  float a = vnoise(q * vec2(0.8, 4.3) + 3.0), b = vnoise(turfRot(q) * vec2(0.42, 0.7) + 13.0);
+  vec2 q = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))); q += (vec2(vnoise(p * 0.23 + 5.0), vnoise(p * 0.19 + 23.0)) - 0.5) * vec2(3.0, 3.2); // strokes wander: no rows
+  float a = vnoise(q * vec2(1.3, 3.6) + 3.0), b = vnoise(turfRot(q) * vec2(0.42, 0.7) + 13.0);
   return (smoothstep(0.38, 0.62, a) - 0.5) * 1.1 + (smoothstep(0.3, 0.7, b) - 0.5) * 0.9; }
 vec3 turfColor(vec3 mid, vec3 light, vec3 tint, float gust, float sheen){ return mix(mid, light, gust * sheen * 0.45) * tint; }
 `;
@@ -164,15 +164,15 @@ export function grass({ height, mask, colors, lush = null, dry = null, spacing =
       wxz += to;
       float dn = length(wxz - uCenter.xz) / uRadius;
       // whole dabs drop out by rank toward the rim (and come in by rank round the inner ring's edge)
-      float keep = (1.0 - uThin * smoothstep(0.15, 0.8, dn)) * (1.0 - smoothstep(0.8, 0.98, dn));
+      float keep = (1.0 - uThin * smoothstep(uRadius * 0.5, uRadius * 1.7, distance(wxz, cameraPosition.xz))) * (1.0 - smoothstep(0.8, 0.98, dn));
       if (uInner > 0.) keep *= smoothstep(uInner * 0.7, uInner * 1.02, length(wxz - uHole.xz));
       float alive = smoothstep(0.0, 0.1, keep - aRand.w);
       if (alive <= 0.0) return;
       float m = grassMask(wxz);
       if (m < 0.54) return;
-      float lu = lushWarp(wxz, grassLush(wxz), smoothstep(0.72, 0.97, m));
+      float lu = lushWarp(wxz + (gClumpTo - to) * step(0.001, uTuft), grassLush(wxz), smoothstep(0.72, 0.97, m)); // at the tuft's heart: a whole tuft is lawn or straw, so the two interleave as tufts
       float cover = turfCover(wxz, m, lu) * smoothstep(0.54, 0.92, m) * (1.0 - 0.6 * turfRim(wxz, lu));
-      if (cover < 0.02) return;
+      if (cover < 0.02 || (uInner > 0. && cover < 0.8)) return; // (the far ring's large dabs keep off ragged edges: no teeth along a dirt patch)
       vec2 mow; vec3 tint = turfTint(wxz, lu, cl, turfClumpK(length(gClumpTo - to)), mow);
       vec3 root = vec3(wxz.x, terrainH(wxz), wxz.y);
       float camD = distance(root, cameraPosition), nearK = 1.0 - smoothstep(10.0, 34.0, camD);
@@ -210,10 +210,10 @@ export function grass({ height, mask, colors, lush = null, dry = null, spacing =
       // mix, tips that catch the light (more of them inside a gust) step to the light mix. Both ease off with distance.
       vec3 body = turfColor(mix(uDryMidT, uMidT, lu), mix(uDryLightT, uLightT, lu), tint, g, uSheenAmt);
             float lightHere = smoothstep(0.2, 0.5, vnoise(wxz * 0.27 + 60.0) + 0.35 * g); // (in soft patches a few metres wide: calm stretches between)
-      float catchL = smoothstep(0.5, 0.85, aRand.y * 0.55 + cl.y * 0.65 + 0.35 * g) * lightHere * uTipLight * mix(0.5, 1.0, nearK) * (1.0 - 0.75 * mow.x); // (a mown lawn stays one calm carpet)
+      float catchL = smoothstep(0.5, 0.85, aRand.y * 0.55 + cl.y * 0.65 + 0.35 * g) * lightHere * uTipLight * mix(0.5, 1.0, nearK) * (1.0 - 0.55 * mow.x); // (a mown lawn stays one calm carpet)
       vBody = body; vRootC = mix(body, mix(uDryShadeT, uShadeT, lu) * tint, uRootShade * nearK * mix(0.6, 0.8, shag) * (1.0 - 0.6 * mow.x));
       vTipC = mix(body, mix(uDryLightT, uLightT, lu) * tint, catchL);
-      if (kind > 0.5) { vec3 fc = kind > 1.5 ? mix(uDryLightT, vec3(0.93, 0.86, 0.66), 0.5) * tint : (aRand.z > 0.45 ? vec3(0.93, 0.92, 0.86) : vec3(0.95, 0.8, 0.3));
+      if (kind > 0.5) { vec3 fc = kind > 1.5 ? mix(uDryLightT, vec3(0.93, 0.86, 0.66), 0.5) * tint : (aRand.z > 0.45 ? vec3(0.93, 0.92, 0.86) : vec3(0.95, 0.8, 0.3)) * mix(0.4, 1.0, min(uShadowOn, 1.0));
         vTipC = fc; if (kind < 1.5) { vBody = fc; vRootC = fc; } }
       float day = min(uShadowOn, 1.0), fwd = max(dot(-V, uLightDir), 0.0);
       vBack = day * (uBacklight * fwd * fwd * fwd + uGlow * (0.3 + 0.7 * fwd * fwd)); // translucency: looking toward the sun the upper blade glows
@@ -226,8 +226,9 @@ export function grass({ height, mask, colors, lush = null, dry = null, spacing =
     ${TOON}
     varying vec3 vWorld, vBody, vRootC, vTipC; varying float vH, vNL, vBack;
     void main(){
-      vec3 col = mix(mix(vRootC, vBody, smoothstep(0.1, 0.3, vH)), vTipC, smoothstep(0.35, 0.9, vH));
       float lit = shadowAt(vWorld + vec3(0.0, 0.06, 0.0));
+      vec3 col = mix(mix(vRootC, vBody, smoothstep(0.1, 0.3, vH)), vTipC, smoothstep(0.35, 0.9, vH));
+      col = mix(vBody, col, 0.25 + 0.75 * smoothstep(0.1, 0.7, lit)); // in shade the mixes close up: dabs sit quietly, no pale teeth
       col = toonShade(col, vec3(0.0, 1.0, 0.0), vNL, lit, uShade);
       col *= 1.0 + vBack * lit * smoothstep(0.25, 0.85, vH) * vec3(1.25, 1.1, 0.55);
       gl_FragColor = vec4(applyFog(col, vWorld), 1.0);

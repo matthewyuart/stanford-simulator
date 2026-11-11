@@ -555,7 +555,7 @@ export default {
       "rootShade": 0.7,
       "tipLight": 0.7,
       "backlight": 0.6,
-      "glow": 0.2
+      "glow": 0.12
     },
     "near": {
       "segs": 3,

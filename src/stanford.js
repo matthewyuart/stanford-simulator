@@ -1560,8 +1560,8 @@ function groundMat(gp, turfFar) {
         // one paint with the dabs (nature.js grass): the half-tone mix in its patch and clump tint, lighter inside a gust
         float near = 1.0 - smoothstep(22.0, 55.0, cd); vec3 clump = near > 0.0 ? turfClump(p) : vec3(0.5), tint = turfTint(p, lush, clump, near > 0.0 ? near * turfClumpK(length(gClumpTo)) : 0.0, mow);
         vec3 turf = turfColor(mix(uDryB, uLushB, lush), mix(uDryS, uLushS, lush), tint, gustAt(p, wd, uTime * uGustK.x), uGustK.y);
-        if (near > 0.0) turf = mix(turf, mix(uDryA, uLushA, lush) * tint, 0.4 * near * turfHeart(lush, mow, clump)); // the shaded heart of a tuft, between its dabs
-        turf *= 1.0 + 0.055 * (1.0 - smoothstep(30.0, 85.0, cd)) * (1.0 - 0.5 * mow.x) * turfBrush(p, wd); // brushed along the wind
+        if (near > 0.0) turf = mix(turf, mix(uDryA, uLushA, lush) * tint, mix(0.6, 0.4, lush) * near * turfHeart(lush, mow, clump)); // the shaded heart of a tuft, between its dabs
+        turf *= 1.0 + mix(0.1, 0.04, lush) * (1.0 - smoothstep(30.0, 85.0, cd)) * (1.0 - 0.5 * mow.x) * turfBrush(p, wd); // brushed along the wind
         turf *= 1.0 - 0.16 * turfRim(p, lush) - 0.22 * lush * smoothstep(0.04, 0.22, mk.y); // darker toward a dirt patch; lawn: a trimmed, darker edge a few cm wide
         col = mix(col, turf, te);
       }
@@ -3368,7 +3368,7 @@ createApp({
       blades.userData.follow(st.pos, nearAhead); far.userData.follow(st.pos, farAhead, nearC);
       { // what presses the grass: the shoes (on foot), the bike's two wheels (ridden or parked)
         const pl = window.triton.player, bk = pl?.bike; feet.length = 0;
-        if (!pl?.riding) feet.push([st.pos.x, st.pos.z]);
+        if (!pl?.riding) { const lf = pl?.avatar?.legs?.feet; if (lf?.[0]?.w && Math.hypot(lf[0].w.x - st.pos.x, lf[0].w.z - st.pos.z) < 1.5) feet.push([(lf[0].w.x + lf[1].w.x) / 2, (lf[0].w.z + lf[1].w.z) / 2], [lf[0].w.x, lf[0].w.z], [lf[1].w.x, lf[1].w.z]); else feet.push([st.pos.x, st.pos.z]); } // player.js plants the feet at world points
         if (bk && bk.pop > 0.5) { const fx = Math.sin(bk.yaw) * 0.53, fz = Math.cos(bk.yaw) * 0.53; feet.push([bk.x + fx, bk.z + fz], [bk.x - fx, bk.z - fz]); }
         blades.userData.tread(dt, feet);
       }
