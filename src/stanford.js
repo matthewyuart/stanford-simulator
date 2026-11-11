@@ -1319,7 +1319,7 @@ void main(){ vec4 wp = modelMatrix * vec4(position, 1.0); vWorld = wp.xyz; vN = 
   vCol = aCol; vWall = aWall; vSpan = aSpan; gl_Position = projectionMatrix * viewMatrix * wp; }`;
 const LIGHT = /* glsl */`${TOON}
 vec3 light(vec3 col, vec3 n, float open){
-  return toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.12) * (1.0 - open), uShade);
+  return toonShade(col, n, dot(n, uLightDir), shadowAtN(vWorld, n) * (1.0 - open), uShade);
 }`;
 // Buildings: everything is vertex data, one material for the whole campus. Each wall vertex carries its
 // facade "grammar" (window type/size/rhythm, floor height, ground-floor treatment, trim and glass colours),
@@ -2522,6 +2522,8 @@ function blobMaterial() {
       varying vec3 vWorld, vN, vOrigin, vAlb, vLocal;
       void main(){
         treeLod(vOrigin, uLodFade);
+        { vec3 d = vLocal * 9.0 + vOrigin.xzx; float lf = sin(d.x + sin(d.y * 1.3)) * sin(d.y * 1.2 + 1.7) * sin(d.z * 1.1 + sin(d.x)); // the outline breaks into leaf clumps
+          if (abs(dot(normalize(vN), normalize(vWorld - cameraPosition))) < 0.34 + 0.3 * lf) discard; }
         vec3 q = vLocal * 3.3 + vOrigin.xzx * 0.13;
         float nz = sin(q.x + sin(q.y * 1.3)) * sin(q.y + sin(q.z * 1.7)) * sin(q.z + sin(q.x * 1.1)); // soft clumps
         vec3 n = normalize(vN + vec3(0.0, 0.2 + 0.45 * nz, 0.0));
@@ -2637,12 +2639,12 @@ function forest(scene, protos, noCast, renderer) {
     cullAt = null; castAt = null; // re-cull against the camera, and re-pick the casters, next frame
   };
   // Shadow casters (trunks and limbs into the sun's depth map, crowns into the canopy map) are every near tree that can
-  // reach the sun's shadow box, wherever the camera looks: re-picked only after 30 m of travel or when the light
-  // turns, so both maps can be kept from frame to frame (kit.js renderShadows; canopy.userData.version says when not).
+  // reach the sun's shadow box (pos: its middle, kit.js renderShadows), whichever of them the view is drawing: re-picked
+  // after the box has moved 20 m or the light has turned (canopy.userData.version tells kit.js to redraw the canopy map).
   let castAt = null;
   const castAround = pos => {
     const L = U.uLightDir.value;
-    if (castAt && Math.hypot(pos.x - castAt.x, pos.z - castAt.z) < 30 && Math.abs(L.x - castAt.lx) + Math.abs(L.y - castAt.ly) + Math.abs(L.z - castAt.lz) < 0.02) return;
+    if (castAt && Math.hypot(pos.x - castAt.x, pos.z - castAt.z) < 20 && Math.abs(L.x - castAt.lx) + Math.abs(L.y - castAt.ly) + Math.abs(L.z - castAt.lz) < 0.02) return;
     castAt = { x: pos.x, z: pos.z, lx: L.x, ly: L.y, lz: L.z };
     // The shadow map's box, in the sun camera's axes (kit.js renderShadows), wider by the travel before the next pick.
     const lh = Math.hypot(L.x, L.z), ll = L.length() || 1, rx = lh ? L.z / lh : 1, rz = lh ? -L.x / lh : 0, ux = -rz * L.y / ll, uy = (rz * L.x - rx * L.z) / ll, uz = rx * L.y / ll;
@@ -2650,7 +2652,7 @@ function forest(scene, protos, noCast, renderer) {
       if (!s.casters.length) continue;
       let n = 0;
       if (U.uShadowOn.value > 0.01 && L.y > 0) for (const it of s.near) {
-        const dx = it.x - pos.x, dz = it.z - pos.z, lim = SUN_EXTENT + it.r + 42;
+        const dx = it.x - pos.x, dz = it.z - pos.z, lim = SUN_EXTENT + it.r + 32;
         if (Math.abs(dx * rx + dz * rz) > lim || Math.abs(dx * ux + it.cy * uy + dz * uz) > lim) continue;
         for (const im of s.casters) im.instanceMatrix.array.set(it.m, n * 16);
         n++;
@@ -2663,9 +2665,9 @@ function forest(scene, protos, noCast, renderer) {
   // can reach into it) go into the instance buffers, so the camera and shadow passes skip everything behind you.
   const frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), sph = new THREE.Sphere(), shp = new THREE.Sphere();
   let cullAt = null, cullX = 0, cullZ = 0, cullL = 0;
-  const cull = (camera, pos) => {
+  const cull = (camera, pos, sunAt) => {
     camera.updateMatrixWorld();
-    blobCull.update(camera); castAround(pos);
+    blobCull.update(camera); castAround(sunAt ?? pos);
     pm.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const e = pm.elements, L = U.uLightDir.value, keyL = L.x + L.y * 3 + L.z * 7;
     if (cullAt && cullX === pos.x && cullZ === pos.z && cullL === keyL && e.every((v, i) => Math.abs(v - cullAt[i]) < 1e-5)) return; // nothing moved
@@ -3424,15 +3426,11 @@ createApp({
     world.cameraRay = ray => Math.min(SOLID.raycast(ray.ray.origin, ray.ray.direction, ray.far, chunkSolids)?.d ?? Infinity, ray.intersectObjects(otherSolids, true)[0]?.distance ?? Infinity);
     const tSplit = performance.now(), split = splitChunks({ THREE, scene, meshes: stanfordDebugLayers.buildings, mat });
     stanfordDebugLayers.buildings = split.drawn; chunks.clear(); performance.measure('load:splitChunks', { start: tSplit, end: performance.now() });
-    world.beforeRender = (cam, pos) => { trees.cull(cam, pos); split.update(cam); }; // kit.js: once per frame, after the camera is placed
+    world.beforeRender = (cam, pos) => { trees.cull(cam, pos, world.sunCentre); split.update(cam); }; // kit.js: once per frame, after the camera is placed
     world.canopyScene = trees.canopy; // kit.js renderShadows: the crowns' canopy map (komorebi)
-    // kit.js renderShadows. The sun's depth map keeps what never moves (the buildings, the trees' trunks, the street
-    // furniture) from frame to frame and redraws only the rest (the character, the bike, anything not listed here) on
-    // top: shadowStatic names the still things, and its version changes when their set does. shadowPass brackets the
-    // drawing of the still things.
-    const stillRoots = new Set([...split.drawn, ...trees.sets.flatMap(s => s.parts.filter(im => im.parent === scene)), ...stanfordDebugLayers.props]);
-    const allProps = { intersectsSphere: () => true }; // every prop in range casts (only the flower clumps stay out), whichever way the camera looks
-    world.shadowStatic = () => ({ roots: stillRoots, version: trees.canopy.userData.version });
+    // kit.js renderShadows, around the sun's depth pass: every prop near the middle of the shadow map casts (only the
+    // flower clumps stay out), whichever way the camera looks, so no shadow depends on the view direction.
+    const allProps = { intersectsSphere: sph => { const c = world.sunCentre; return !c || Math.hypot(sph.center.x - c.x, sph.center.z - c.z) < sph.radius + 90; } }; // (street furniture throws thin shadows: past 90 m from the middle of the view they are not worth drawing)
     world.shadowPass = on => { trees.shadowPass(on); propsUpdate.shadowPass(on, allProps, 0); };
     // Quality detail (0.45 low .. 1 high): grass density, full-tree and far-blob ranges, prop draw distances.
     world.setDetail = k => {
