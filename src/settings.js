@@ -117,7 +117,10 @@ export function createSettings({ pauseMenu = false, resume = () => {} } = {}) {
     on: !!saved.on,
     abilities: Object.fromEntries(ABILITIES.map(a => [a.id, saved.abilities?.[a.id] ?? true])),
     keys: Object.fromEntries(ACTIONS.map(a => [a.id, saved.keys?.[a.id] ?? a.def])),
+    camMotion: Number.isFinite(saved.camMotion) ? saved.camMotion : null, // how much the camera moves like an operated one (1 = default); null: not chosen
   };
+  // until the player chooses, the system's "reduce motion" preference decides (off for those who asked for less)
+  const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const save = () => store.set(S);
   const ALT = Object.fromEntries(ACTIONS.filter(a => a.alt).map(a => [a.id, a.alt]));
 
@@ -233,6 +236,8 @@ export function createSettings({ pauseMenu = false, resume = () => {} } = {}) {
     get on() { return S.on; },
     set on(v) { S.on = !!v; save(); render(); },
     get isOpen() { return isOpen; },
+    get camMotion() { return S.camMotion ?? (calm?.matches ? 0 : 1); },
+    set camMotion(v) { S.camMotion = Math.min(1.5, Math.max(0, +v || 0)); save(); },
     get capturing() { return !!capture; },
     has(ability) { return S.on && !!S.abilities[ability]; },
     code(action) { return S.keys[action]; },
