@@ -55,6 +55,11 @@ export const U = {
   uShadeModel: { value: 0 },
   uFill: { value: new THREE.Color(0.42, 0.50, 0.58) },
   uBounce: { value: new THREE.Color(0.30, 0.22, 0.12) },
+  // HDR sun (TOON, the film post): how far a sun fleck may burn past the plain sunlit colour (0 at night). A shader
+  // that paints flecks emits albedo * uSunTint * (1.0 + uSunBurn * fleck), or just hands toonShade sh = 1.0 + uSunBurn * fleck.
+  uSunBurn: { value: 0 },
+  uDeep: { value: new THREE.Color(0.65, 0.70, 0.78) }, // what open shade multiplies a surface by (sky.js "deep"); uFill is the older, lighter fill foliage normalises against
+  uBrush: { value: 1 }, // 0..1 the painted break-up of terminators and shadow edges, and the warm/cool drift between dabs (TOON)
   // time of day (sky.js): all default to "off", so materials that don't spread U behave as before
   uNight: { value: 0 },                            // 0 day .. 1 night: lit windows, lanterns, stars
   uSunDir: { value: new V3(0, 1, 0) },             // the real sun (uLightDir may be the moon, or a lifted sun)
@@ -149,28 +154,55 @@ void lodFade(vec3 origin){
 // toonShade(col, n, d, sh, s): d = dot(n, light), sh = shadow-map visibility (0..1), s = shade strength.
 // Hosts declare uShadeColor and uSunTint themselves.
 export const TOON = /* glsl */`
-uniform vec3 uFill, uBounce; uniform float uShadeModel, uGold;
-// Shadow is never lighter than the sunlit surface it falls on: the cool fill keeps its hue but is held to at most
-// 60% of the lit luminance (Genshin's two-tone split), easing off at dusk/night when the sun no longer dominates.
+uniform vec3 uFill, uBounce, uDeep; uniform float uShadeModel, uGold, uSunBurn, uBrush;
+// ---- The light, as the film post expects it (scene-referred, linear):
+//   sunlit       = albedo * uSunTint                      (the exposure anchor: the tone curve leaves it where it is)
+//   open shade   = albedo * uDeep                         (the sky's blue fill: about 2 to 2.5 stops under the sun by day)
+//   a sun fleck  = albedo * uSunTint * (1.0 + uSunBurn)   (HDR, above 1.0: the film shoulder rolls it off and the
+//                                                          halation pass makes it glow. uSunBurn is ~1.6 by day, 0 at night)
+// toonShade takes sh (shadow visibility) above 1.0: sh = 1.0 + uSunBurn * fleck burns the lit colour by that much, so
+// komorebi flecks only need to come out of shadowAt() brighter than 1. Shaders that light themselves multiply by the
+// same factor. Nothing clamps before the post; keep emission and flecks under ~6.
+// Shadow is never lighter than the sunlit surface it falls on (matters at dusk and by moonlight, when the fill
+// and the key are close): held to at most 60% of the lit luminance while the sun dominates.
 vec3 shadeCap(vec3 shade, vec3 lit){
   const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
   float k = mix(1.0, 0.6, smoothstep(0.15, 0.45, dot(uSunTint, Y)));
   return shade * min(1.0, k * dot(lit, Y) / max(dot(shade, Y), 1e-4)); }
-vec3 toonShade(vec3 col, vec3 n, float d, float sh, float s){
+// The brush: one read of the shared tileable noise, pinned to the world (a sheared plan projection, so walls get it
+// too) and stretched into strokes. b: dab-sized cells, a: the slow drift between dabs. Mip-mapped, so it melts into
+// its average with distance: far things are painted in fewer, plainer touches and nothing shimmers.
+vec4 brushAt(vec3 wp){ vec2 q = wp.xz + wp.y * vec2(0.37, 0.53); return texture2D(uCloudTex, vec2(q.x * 0.131 + q.y * 0.036, q.y * 0.087 - q.x * 0.024)); }
+vec3 toonShadeW(vec3 col, vec3 n, float d, float sh, float s, vec3 wp){
+  float burn = max(sh - 1.0, 0.0); sh = min(sh, 1.0);
   vec3 lit = col * uSunTint;
   if (uShadeModel < 0.5) return mix(shadeCap(mix(col, uShadeColor, s), lit), lit, smoothstep(-0.02, 0.06, d) * sh);
-  float nl = smoothstep(-0.05, 0.12, d);
-  vec3 full = col * mix(vec3(1.0), uFill, s), away = col * mix(vec3(1.0), uFill, s * 0.62);
-  vec3 shade = shadeCap(mix(full, away, 1.0 - nl) + col * uBounce * max(-n.y, 0.0) * 0.35, lit);
+  float ground = smoothstep(0.5, 0.9, abs(n.y)), wall = 1.0 - ground;
+  vec4 bn = brushAt(wp);
+  float amp = uBrush * mix(0.45, 1.0, ground), dab = (bn.b - 0.42) * amp, drift = (bn.a - 0.5) * amp; // quiet on architecture, stronger on ground and foliage
+  float nl = smoothstep(-0.05, 0.12, d + dab * 0.35);                 // the terminator wanders by a dab
+  float k = min(s * 1.72, 1.0);                                       // the usual shade strength (0.58) is the whole fill
+  vec3 full = col * mix(vec3(1.0), uDeep, k), away = col * mix(vec3(1.0), min(uDeep * 1.3 + 0.02, vec3(1.0)), k); // faces turned from the sun see more sky than a cast shadow does
+  vec3 shade = shadeCap(mix(full, away, 1.0 - nl) + col * uBounce * (max(-n.y, 0.0) * 0.35 + wall * 0.06), lit);
   // Sunlit walls step down as they turn from the sun, so two lit faces of a box differ. Ground and roofs stay at full lit.
-  float wall = 1.0 - smoothstep(0.5, 0.9, abs(n.y));
   float ramp = mix(1.0, mix(0.8, 1.0, smoothstep(0.1, 0.6, d)), wall);
   // Same for walls turned away: darker as they face further from the sun. After shadeCap, which would flatten it, and it never touches cast shadow (d > -0.05).
   shade *= mix(1.0, mix(1.0, 0.78, smoothstep(0.05, 0.5, -d)), wall);
   // Golden hour: what faces the low sun glows, walls and roof slopes but not the ground, against the cool shade side.
-  lit *= mix(vec3(1.0), vec3(1.26, 1.06, 0.82), uGold * smoothstep(0.0, 0.5, d) * (1.0 - smoothstep(0.9, 1.0, n.y)));
-  return mix(shade, lit * ramp, nl * sh);
-}`;
+  lit *= mix(vec3(1.0), vec3(1.26, 1.06, 0.82), uGold * smoothstep(0.0, 0.5, d) * (1.0 - smoothstep(0.9, 1.0, n.y))) * ramp;
+  // Three mixes, as a painter lays them: light, half-tone, shade. The edge of a shadow is where the dabs change
+  // mix, so it runs ragged along the brush instead of fading through a gradient; each mix drifts a little warm or
+  // cool from dab to dab (light and shade drift opposite ways).
+  float L = nl * sh, Lp = L + dab * 2.2 * L * (1.0 - L) * 4.0;
+  float t1 = smoothstep(0.16, 0.30, Lp), t2 = smoothstep(0.56, 0.74, Lp);
+  lit *= 1.0 + drift * vec3(0.14, 0.03, -0.16) + dab * 0.06;
+  shade *= 1.0 + drift * vec3(-0.20, 0.0, 0.18) - dab * 0.12;
+  vec3 mid = mix(shade, lit, 0.40) * vec3(1.08, 0.99, 0.90);         // the half-tone runs warm: light through the edge
+  return mix(mix(shade, mid, t1), lit, t2) + lit * burn;
+}
+// (a macro, so every host's call picks up its own world position: all of them carry vWorld)
+#define toonShade(col, n, d, sh, s) toonShadeW(col, n, d, sh, s, vWorld)
+`;
 
 // Aerial perspective (look-research #2): exponential distance fog plus analytic height fog (iq), capped at
 // uFogMisc.x so far silhouettes survive, with slight desaturation. uFogExp.x == 0 keeps the legacy linear fog.
@@ -182,12 +214,17 @@ float fogF(vec3 wp){ vec3 rd = wp - cameraPosition; float d = length(rd);
   if (uFogExp.x <= 0.0) return pow(clamp((d - uFogNear) / (uFogFar - uFogNear), 0., 1.), uFogPow);
   float ry = rd.y / max(d, 1e-3), b = uFogExp.z; ry = abs(ry) < 1e-3 ? 1e-3 : ry;
   float fh = uFogExp.y * exp(-b * (cameraPosition.y - uFogExp.w)) * (1.0 - exp(-d * ry * b)) / (ry * b);
-  return min(1.0 - exp(-d * uFogExp.x - d * d * 1.45e-7 - max(fh, 0.0)), uFogMisc.x); } // + d^2: thin up close, building in layers past ~1 km
+  float f = 1.0 - exp(-d * uFogExp.x - d * d * 1.45e-7 - max(fh, 0.0));            // + d^2: thin up close, building in layers past ~1 km
+  // The haze gathers into planes, as a painter steps a distance back: each row of trees and roofs sits in its own
+  // slightly bluer, lighter layer instead of sliding down one gradient (the steps are soft, and none falls close by).
+  float s = f * 7.0, k = fract(s); f = mix(f, (floor(s) + k * k * (3.0 - 2.0 * k)) / 7.0, 0.55 * uFogMisc.x);
+  return min(f, uFogMisc.x); }
 vec3 aerial(vec3 c, float f){ return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), f * uFogMisc.y); }
 // The clear sky in unit direction v at height y = max(v.y, 0): deep zenith -> mid -> a luminous horizon (the thick air,
-// (1-y)^5), the sun-side glow low down, a little darker opposite the sun. The sky dome draws exactly this.
+// (1-y)^10: held low, so the sky is already its full blue ten degrees up), the sun-side glow low down, a little darker
+// opposite the sun. The sky dome draws exactly this.
 vec3 airColor(vec3 v, float y){
-  float hz = 1.0 - y; hz *= hz; hz *= hz * (1.0 - y);
+  float q = 1.0 - y, q2 = q * q, q4 = q2 * q2, hz = q4 * q4 * q2;
   vec3 c = mix(mix(uAirMid, uAirTop, pow(y, 0.62)), uHorizon, hz);
   float g = max(dot(normalize(vec3(v.x, 0.0, v.z) + 1e-6), uSunDir), 0.0); g *= g;
   c += uFogGlow * g * g * (0.4 + 0.6 * g) * (1.0 - smoothstep(0.0, 0.6, y));
@@ -195,7 +232,7 @@ vec3 airColor(vec3 v, float y){
   return c * (1.0 - 0.14 * o * o * (1.0 - hz)); }
 // Fog in-scatter colour: the sky looking along the ground in that direction, so haze and horizon agree all round
 // (and far terrain sits a shade bluer than the horizon line behind it).
-vec3 fogColor(vec3 v){ v = normalize(v); return airColor(v, max(v.y, 0.0) * 0.5 + 0.13); }
+vec3 fogColor(vec3 v){ v = normalize(v); return airColor(v, max(v.y, 0.0) * 0.5 + 0.065); }
 // Blue-biased extinction: the same fog amount, spent sooner in blue than in red, so distance goes blue before it goes pale.
 vec3 fog3(float f){ return 1.0 - pow(vec3(1.0 - f), vec3(0.88, 1.0, 1.4)); }
 // Low light takes colour before it takes brightness: stone keeps some value while foliage, dry grass and tile, whose
@@ -213,8 +250,11 @@ vec3 lampLight(vec3 c, vec3 wp){ if (uLampAmt <= 0.0) return vec3(0.0);
   float Y = dot(c, vec3(0.2126, 0.7152, 0.0722)), hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
   float leaf = max(smoothstep(0.0, 0.3, (c.g - max(c.r, c.b)) / max(Y, 1e-3)), smoothstep(0.66, 0.88, sat));
   return c * mix(vec3(2.6, 1.56, 0.7), vec3(3.4, 1.7, 0.58), uLampWarm) * mix(1.0, 0.4, leaf) * l.r * uLampAmt * (1.0 - smoothstep(reach * 0.55, reach, up)); } // lawns and leaves take the light less than stone
-vec3 applyFog(vec3 c, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f), fogColor(wp - cameraPosition), fog3(f)); }
-vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f) + e, fogColor(wp - cameraPosition), fog3(f)); }`;
+// (the near field, under half a percent of haze, skips the sky lookup: most of the grass and everything at your feet)
+vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); c = todGrade(c) + lampLight(c, wp);
+  if (f < 0.005) return c + e;
+  return mix(aerial(c, f) + e, fogColor(wp - cameraPosition), fog3(f)); }
+vec3 applyFog(vec3 c, vec3 wp){ return applyFogE(c, vec3(0.0), wp); }`;
 
 const VS = /* glsl */`
 uniform float uTime, uSway;
@@ -681,9 +721,9 @@ function resolve(colliders, pos, rad) {
 }
 
 // ---------------------------------------------------------------- app
-// Cinema diffusion (Pro-Mist style): a wide soft glow screened over the frame, so highlights halate and the
-// image lifts into a gentle haze. The glow is built at 1/8 resolution (downsample, separable Gaussian), so
-// it costs a fraction of a millisecond instead of dozens of full-resolution taps per pixel.
+// Cinema diffusion (Pro-Mist style) for the EffectComposer scenes: a wide soft glow screened over the frame, built at
+// 1/8 resolution (downsample, separable Gaussian). The map does not run it: its film chain (LitePipeline, below) has
+// its own glow, and only borrows this pass's uAmount as the mist amount.
 const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
 // HDR targets are half-float where the GPU can render to them (createApp checks); otherwise 8-bit: highlights clip
 // before the bloom and the shoulder instead of rolling off, everything else looks the same.
@@ -695,11 +735,10 @@ class DiffusionPass extends Pass {
     const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE });
     this.a = rt(); this.b = rt();
     const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
-    // uK > 0 (the merged pipeline): the bloom isn't in tSrc yet, so its low-res glow is added here
-    this.down = mat(`uniform sampler2D tSrc, t8, t16; uniform vec2 uPx; uniform float uK; varying vec2 vUv;
-      void main(){ vec3 s = vec3(0.), bl = uK > 0. ? uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb) : vec3(0.);
-        for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) s += min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb + bl, vec3(1.5));
-        gl_FragColor = vec4(s / 16.0, 1.0); }`, { tSrc: { value: null }, t8: { value: null }, t16: { value: null }, uK: { value: 0 }, uPx: { value: new THREE.Vector2() } });
+    this.down = mat(`uniform sampler2D tSrc; uniform vec2 uPx; varying vec2 vUv;
+      void main(){ vec3 s = vec3(0.);
+        for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) s += min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb, vec3(1.5));
+        gl_FragColor = vec4(s / 16.0, 1.0); }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
     this.blur = mat(`uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
       void main(){ vec3 s = vec3(0.); float w = 0.;
         for (int i = -7; i <= 7; i++) { float k = exp(-float(i * i) / 18.0); s += texture2D(tSrc, vUv + uDir * float(i) * 2.2).rgb * k; w += k; }
@@ -712,10 +751,9 @@ class DiffusionPass extends Pass {
   }
   setSize(w, h) { const sw = Math.max(1, Math.round(w / 8)), sh = Math.max(1, Math.round(h / 8)); this.a.setSize(sw, sh); this.b.setSize(sw, sh); this.res = [sw, sh]; }
   run(renderer, mat, target) { this.quad.material = mat; renderer.setRenderTarget(target); this.quad.render(renderer); }
-  glow(renderer, src, bloom = null) { // the 1/8-res glow (this.a); bloom: a BloomLitePass whose glow() already ran
+  glow(renderer, src) { // the 1/8-res glow (this.a)
     const [sw, sh] = this.res, d = this.down.uniforms;
     d.tSrc.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height);
-    d.uK.value = bloom ? bloom.strength : 0; if (bloom) { d.t8.value = bloom.a.texture; d.t16.value = bloom.c.texture; }
     this.run(renderer, this.down, this.a);
     this.blur.uniforms.tSrc.value = this.a.texture; this.blur.uniforms.uDir.value.set(1 / sw, 0); this.run(renderer, this.blur, this.b);
     this.blur.uniforms.tSrc.value = this.b.texture; this.blur.uniforms.uDir.value.set(0, 1 / sh); this.run(renderer, this.blur, this.a);
@@ -723,54 +761,6 @@ class DiffusionPass extends Pass {
   render(renderer, writeBuffer, readBuffer) {
     this.glow(renderer, readBuffer);
     this.mix.uniforms.tDiffuse.value = readBuffer.texture; this.mix.uniforms.tGlow.value = this.a.texture;
-    this.run(renderer, this.mix, this.renderToScreen ? null : writeBuffer);
-  }
-}
-
-// Thresholded bloom at 1/8 + 1/16 resolution (BotW's datamined outdoor bloom: threshold ~1, intensity ~0.125,
-// clamp 2; look-research #6). Only HDR highlights (the sun disc, lanterns, lit windows) glow. Far cheaper than
-// UnrealBloom's mip chain: one 16-tap 1/8 downsample, a 4-tap 1/16 one, two tiny separable blurs, an add.
-class BloomLitePass extends Pass {
-  constructor(strength = 0.12, threshold = 0.9) {
-    super();
-    this.strength = strength;
-    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE });
-    this.a = rt(); this.b = rt(); this.c = rt(); this.d = rt();
-    const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
-    this.pre = mat(`uniform sampler2D tSrc; uniform vec2 uPx; uniform float uThr; varying vec2 vUv;
-      void main(){ vec3 s = vec3(0.); for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) {
-          vec3 c = min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb, vec3(4.0)); float l = max(max(c.r, c.g), c.b);
-          s += c * (max(l - uThr, 0.0) / max(l, 1e-4)); }
-        gl_FragColor = vec4(min(s / 16.0 * 1.5, vec3(2.0)), 1.0); }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uThr: { value: threshold } });
-    this.down = mat(`uniform sampler2D tSrc; uniform vec2 uPx; varying vec2 vUv;
-      void main(){ gl_FragColor = vec4((texture2D(tSrc, vUv + uPx * vec2(-0.5, -0.5)).rgb + texture2D(tSrc, vUv + uPx * vec2(0.5, -0.5)).rgb
-        + texture2D(tSrc, vUv + uPx * vec2(-0.5, 0.5)).rgb + texture2D(tSrc, vUv + uPx * vec2(0.5, 0.5)).rgb) * 0.25, 1.0); }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
-    this.blur = mat(`uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
-      void main(){ vec3 s = vec3(0.); float w = 0.;
-        for (int i = -4; i <= 4; i++) { float k = exp(-float(i * i) / 8.0); s += texture2D(tSrc, vUv + uDir * float(i) * 1.5).rgb * k; w += k; }
-        gl_FragColor = vec4(s / w, 1.0); }`, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
-    this.mix = mat(`uniform sampler2D tDiffuse, t8, t16; uniform float uK; varying vec2 vUv;
-      void main(){ gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb + uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb), 1.0); }`,
-      { tDiffuse: { value: null }, t8: { value: null }, t16: { value: null }, uK: { value: 0 } });
-    this.quad = new FullScreenQuad();
-  }
-  setSize(w, h) {
-    const s8 = [Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(h / 8))], s16 = [Math.max(1, Math.round(w / 16)), Math.max(1, Math.round(h / 16))];
-    this.a.setSize(...s8); this.b.setSize(...s8); this.c.setSize(...s16); this.d.setSize(...s16); this.s8 = s8; this.s16 = s16;
-  }
-  run(renderer, mat, target) { this.quad.material = mat; renderer.setRenderTarget(target); this.quad.render(renderer); }
-  glow(renderer, readBuffer) { // the 1/8 (this.a) and 1/16 (this.c) glow levels
-    const [w8, h8] = this.s8, [w16, h16] = this.s16, bl = this.blur.uniforms;
-    this.pre.uniforms.tSrc.value = readBuffer.texture; this.pre.uniforms.uPx.value.set(1 / readBuffer.width, 1 / readBuffer.height); this.run(renderer, this.pre, this.a);
-    bl.tSrc.value = this.a.texture; bl.uDir.value.set(1 / w8, 0); this.run(renderer, this.blur, this.b);
-    bl.tSrc.value = this.b.texture; bl.uDir.value.set(0, 1 / h8); this.run(renderer, this.blur, this.a);
-    this.down.uniforms.tSrc.value = this.a.texture; this.down.uniforms.uPx.value.set(1 / w8, 1 / h8); this.run(renderer, this.down, this.c);
-    bl.tSrc.value = this.c.texture; bl.uDir.value.set(1 / w16, 0); this.run(renderer, this.blur, this.d);
-    bl.tSrc.value = this.d.texture; bl.uDir.value.set(0, 1 / h16); this.run(renderer, this.blur, this.c);
-  }
-  render(renderer, writeBuffer, readBuffer) {
-    this.glow(renderer, readBuffer);
-    const m = this.mix.uniforms; m.tDiffuse.value = readBuffer.texture; m.t8.value = this.a.texture; m.t16.value = this.c.texture; m.uK.value = this.strength;
     this.run(renderer, this.mix, this.renderToScreen ? null : writeBuffer);
   }
 }
@@ -810,45 +800,126 @@ class GodRayPass {
   }
 }
 
-// The bloomLite scenes' post chain in two full-resolution passes instead of five: the scene renders into one
-// half-float target, bloom and diffusion build their low-res glows from it, and a single pass adds both glows,
-// grades (PostShader) and writes sRGB straight to the canvas. Same look as RenderPass > bloom > diffusion >
-// PostShader > OutputPass, without three extra full-screen read+writes (~46 MB each at 3024x1890).
+// ---- The film chain (the bloomLite scenes): what a film camera and a print would do to the frame, in two
+// full-resolution passes (the scene into one half-float target; one pass that composites, grades and writes sRGB)
+// and six tiny ones (FilmGlow).
+//
+// The scene is scene-referred linear light: sunlit = albedo * uSunTint sits where the palette puts it, open shade is
+// 2 to 2.5 stops under it (TOON), and sun flecks, cloud tops, the sun and lamps run above 1.0. The chain:
+//   1. glow    one soft-kneed highlight pyramid at 1/8 and 1/16 resolution. It is spent twice: as diffusion (the
+//              wide level traded against the pixel's own share, so flat areas keep their exposure and only edges
+//              bleed) and as halation (what spills past a bright edge, tinted red-orange like light bouncing off
+//              the film base).
+//   2. curve   exposure (1.07 on the map: what the old screen-blend diffusion used to add to the mid-tones, so sunlit
+//              colours land where they did), then a print shoulder per channel from 0.62 (so colour pales toward
+//              white as it burns), a slightly lifted cool toe, warm gain, a touch of mid saturation.
+//   3. lens    a gentle vignette; fine grain, strongest in the mid-tones, stepping at 24 fps.
+// Nothing here is a screen-space pattern laid over the picture: the painterly break-up lives in the materials (TOON).
+const GLOW_SRC = /* glsl */`
+uniform vec3 uKnee; // x: where highlights start to glow, y: where they glow fully, z: the share everything gives (mist)
+// rgb: the diffusion source; a: the halation source, the light above uHalT (only what truly burns leaves a red fringe)
+uniform float uHalT;
+vec4 glowSrc(vec3 c){ c = min(c, vec3(6.0)); float l = max(max(c.r, c.g), c.b), k = clamp((l - uKnee.x) / (uKnee.y - uKnee.x), 0.0, 1.0);
+  return vec4(c * (uKnee.z + (1.0 - uKnee.z) * k * k), max(dot(c, vec3(0.2126, 0.7152, 0.0722)) - uHalT, 0.0)); }`;
+class FilmGlow {
+  constructor(strength = 1, knee = [0.35, 1.1, 0.04]) {
+    this.strength = strength; this.enabled = true; // strength: halation (time of day adds a little at night)
+    this.knee = { value: new THREE.Vector3(...knee) }; this.halT = { value: 0.5 };
+    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE, depthBuffer: false });
+    this.a = rt(); this.b = rt(); this.c = rt(); this.d = rt();
+    const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
+    // 16 bilinear taps on texel corners: an exact 8x8 box, so small flecks neither flicker nor drop out
+    this.pre = mat(`uniform sampler2D tSrc; uniform vec2 uPx; varying vec2 vUv; ${GLOW_SRC}
+      void main(){ vec4 s = vec4(0.); for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++)
+          s += glowSrc(texture2D(tSrc, vUv + (vec2(i, j) * 2.0 - 3.0) * uPx).rgb);
+        gl_FragColor = s / 16.0; }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uKnee: this.knee, uHalT: this.halT });
+    this.down = mat(`uniform sampler2D tSrc; uniform vec2 uPx; varying vec2 vUv;
+      void main(){ gl_FragColor = (texture2D(tSrc, vUv + uPx * vec2(-0.5, -0.5)) + texture2D(tSrc, vUv + uPx * vec2(0.5, -0.5))
+        + texture2D(tSrc, vUv + uPx * vec2(-0.5, 0.5)) + texture2D(tSrc, vUv + uPx * vec2(0.5, 0.5))) * 0.25; }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
+    // 9-tap Gaussian as 5 bilinear reads
+    this.blur = mat(`uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
+      void main(){ vec4 s = texture2D(tSrc, vUv) * 0.2270270;
+        s += (texture2D(tSrc, vUv + uDir * 1.3846154) + texture2D(tSrc, vUv - uDir * 1.3846154)) * 0.3162162;
+        s += (texture2D(tSrc, vUv + uDir * 3.2307692) + texture2D(tSrc, vUv - uDir * 3.2307692)) * 0.0702703;
+        gl_FragColor = s; }`, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
+    this.quad = new FullScreenQuad();
+  }
+  setSize(w, h) {
+    const s8 = [Math.max(1, Math.round(w / 8)), Math.max(1, Math.round(h / 8))], s16 = [Math.max(1, Math.round(w / 16)), Math.max(1, Math.round(h / 16))];
+    this.a.setSize(...s8); this.b.setSize(...s8); this.c.setSize(...s16); this.d.setSize(...s16); this.s8 = s8; this.s16 = s16;
+  }
+  run(renderer, mat, target) { this.quad.material = mat; renderer.setRenderTarget(target); this.quad.render(renderer); }
+  glow(renderer, src) { // the 1/8 (this.a) and 1/16 (this.c) levels
+    const [w8, h8] = this.s8, [w16, h16] = this.s16, bl = this.blur.uniforms;
+    this.pre.uniforms.tSrc.value = src.texture; this.pre.uniforms.uPx.value.set(1 / src.width, 1 / src.height); this.run(renderer, this.pre, this.a);
+    bl.tSrc.value = this.a.texture; bl.uDir.value.set(1 / w8, 0); this.run(renderer, this.blur, this.b);
+    bl.tSrc.value = this.b.texture; bl.uDir.value.set(0, 1 / h8); this.run(renderer, this.blur, this.a);
+    this.down.uniforms.tSrc.value = this.a.texture; this.down.uniforms.uPx.value.set(1 / w8, 1 / h8); this.run(renderer, this.down, this.c);
+    bl.tSrc.value = this.c.texture; bl.uDir.value.set(1.6 / w16, 0); this.run(renderer, this.blur, this.d);
+    bl.tSrc.value = this.d.texture; bl.uDir.value.set(0, 1.6 / h16); this.run(renderer, this.blur, this.c);
+  }
+}
+
+const FilmShader = /* glsl */`
+uniform sampler2D tDiffuse, t8, t16, tRays; uniform float uTime, uGrain, uVignette, uSat, uSpeed, uHal, uMist, uExposure; uniform vec3 uLift, uGain, uRays; varying vec2 vUv;
+${GLOW_SRC}
+float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main(){
+  vec3 c = texture2D(tDiffuse, vUv).rgb;
+  if (uSpeed > 0.001) { // speed blur: the edges streak in toward the middle, the centre stays sharp
+    vec2 d = vUv - 0.5; float m = uSpeed * smoothstep(0.234, 0.535, length(d));
+    if (m > 0.002) { vec3 base = c, sum = vec3(0.); float j = hash(gl_FragCoord.xy);
+      for (int i = 1; i <= 8; i++) sum += texture2D(tDiffuse, vUv - d * ((float(i) - j) * 0.016 * m)).rgb;
+      c += (sum / 8.0 - base) * min(1.0, m * 1.4); }
+  }
+  if (uMist > 0.0) { // 1. glow
+    vec4 own = glowSrc(c), g8 = texture2D(t8, vUv), g16 = texture2D(t16, vUv);
+    c += uMist * (g16.rgb * 0.7 + g8.rgb * 0.3 - own.rgb);                       // diffusion: bright bleeds into dark, flat areas hold
+    c += uHal * max(g8.a * 0.6 + g16.a * 0.4 - own.a, 0.0) * vec3(1.0, 0.42, 0.16); // halation: the spill past a burning edge, red-orange
+    c = max(c, 0.0);
+  }
+  if (uRays.r > 0.0) c += texture2D(tRays, vUv).rgb * uRays;                     // GodRayPass
+  c *= uExposure;                                                                // 2. curve
+  const float A = 0.62;
+  c = mix(c, A + (1.0 - A) * (1.0 - exp(-(c - A) / (1.0 - A))), step(A, c));
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), il = 1.0 - l;
+  c += uLift * il * il + uGain * l * l;
+  c = mix(vec3(l), c, mix(1.0, uSat, 4.0 * l * il));
+  c *= 1.0 - uVignette * smoothstep(0.35, 0.95, length(vUv - 0.5));              // 3. lens
+  float n = hash(gl_FragCoord.xy + floor(uTime * 24.0) * vec2(37.0, 17.0)) + hash(gl_FragCoord.yx * 1.31 + floor(uTime * 24.0) * 11.0) - 1.0;
+  c += n * uGrain * (0.25 + 3.0 * l * il) * (0.3 + c);
+  gl_FragColor = linearToOutputTexel(vec4(max(c, 0.0), 1.0));
+}`;
+
 // Speaks just enough of EffectComposer's API (setPixelRatio, setSize, render) for createApp.
+// glow: a FilmGlow; mist: { value } the diffusion amount; post: the PostShader pass whose uniforms (uTime, uSpeed,
+// uGrain, uVignette, uLift, uGain, uSat) the rest of the app already drives.
 class LitePipeline {
-  constructor(renderer, scene, camera, bloom, diffusion, post) {
-    Object.assign(this, { renderer, scene, camera, bloom, diffusion, post, pr: renderer.getPixelRatio(), w: 1, h: 1 });
+  constructor(renderer, scene, camera, glow, mist, post) {
+    Object.assign(this, { renderer, scene, camera, glow, mist, pr: renderer.getPixelRatio(), w: 1, h: 1 });
     this.rt = new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE });
     this.rays = new GodRayPass(); this.sunDir = null; // sunDir: () => the sun's direction (set by createApp when there is a time of day)
     const P = post.uniforms;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { ...P, tDiffuse: { value: this.rt.texture }, t8: { value: bloom.a.texture }, t16: { value: bloom.c.texture }, uK: { value: 0 },
-        tGlow: { value: diffusion.a.texture }, uAmount: { value: 0 }, tRays: { value: this.rays.rt.texture }, uRays: { value: new THREE.Vector3() } },
-      vertexShader: QUAD_VS, depthTest: false, depthWrite: false,
-      fragmentShader: PostShader.fragmentShader
-        .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, t8, t16, tGlow, tRays; uniform float uK, uAmount; uniform vec3 uRays;')
-        .replace('vec3 c = texture2D(tDiffuse, vUv).rgb;', `vec3 c = texture2D(tDiffuse, vUv).rgb;
-    if (uK > 0.) c += uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb);  // BloomLitePass mix
-    if (uRays.r > 0.) c += texture2D(tRays, vUv).rgb * uRays;                          // GodRayPass
-    if (uAmount > 0.) { vec3 b = texture2D(tGlow, vUv).rgb;                            // DiffusionPass mix
-      vec3 screen = 1.0 - (1.0 - clamp(c, 0., 1.)) * (1.0 - clamp(b, 0., 1.) * 0.85); c = mix(c, max(c, screen), uAmount); }`)
-        .replace('gl_FragColor = vec4(c, 1.0);', 'gl_FragColor = linearToOutputTexel(vec4(c, 1.0));'), // OutputPass: sRGB out
+      uniforms: { uTime: P.uTime, uGrain: P.uGrain, uVignette: P.uVignette, uSat: P.uSat, uSpeed: P.uSpeed, uLift: P.uLift, uGain: P.uGain,
+        tDiffuse: { value: this.rt.texture }, t8: { value: glow.a.texture }, t16: { value: glow.c.texture }, uKnee: glow.knee, uHalT: glow.halT,
+        uHal: { value: 0 }, uMist: { value: 0 }, uExposure: { value: 1 }, tRays: { value: this.rays.rt.texture }, uRays: { value: new THREE.Vector3() } },
+      vertexShader: QUAD_VS, depthTest: false, depthWrite: false, fragmentShader: FilmShader,
     });
+    this.exposure = this.mat.uniforms.uExposure;
     this.quad = new FullScreenQuad(this.mat);
   }
   setPixelRatio(pr) { this.pr = pr; this.setSize(this.w, this.h); }
   setSize(w, h) {
     this.w = w; this.h = h; const W = Math.floor(w * this.pr), H = Math.floor(h * this.pr);
-    this.rt.setSize(W, H); this.bloom.setSize(W, H); this.diffusion.setSize(W, H); this.rays.setSize(W, H);
+    this.rt.setSize(W, H); this.glow.setSize(W, H); this.rays.setSize(W, H);
   }
   render() {
-    const { renderer, rt, bloom, diffusion, mat } = this, u = mat.uniforms;
+    const { renderer, rt, glow, mat } = this, u = mat.uniforms, on = glow.enabled;
     renderer.setRenderTarget(rt); renderer.render(this.scene, this.camera);
-    const b = bloom.enabled, d = diffusion.enabled;
-    if (b) bloom.glow(renderer, rt);
-    if (d) diffusion.glow(renderer, rt, b ? bloom : null);
-    u.uK.value = b ? bloom.strength : 0; u.uAmount.value = d ? diffusion.uniforms.uAmount.value : 0;
-    const r = b && this.sunDir ? this.rays.render(renderer, rt, this.camera, this.sunDir()) : 0; // with the post passes (off on Low)
+    if (on) glow.glow(renderer, rt);
+    u.uHal.value = on ? glow.strength : 0; u.uMist.value = on ? this.mist.value : 0;
+    const r = on && this.sunDir ? this.rays.render(renderer, rt, this.camera, this.sunDir()) : 0; // with the glow (off on Low)
     u.uRays.value.set(1.0, 0.86, 0.66).multiplyScalar(r * 0.9);
     renderer.setRenderTarget(null); this.quad.render(renderer);
   }
@@ -1013,7 +1084,7 @@ export function createApp(cfg) {
 
   // ---- post
   if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) RT_TYPE = THREE.UnsignedByteType; // no float targets: 8-bit post
-  const bloom = cfg.bloomLite ? new BloomLitePass(cfg.bloom ?? 0.12, cfg.bloomThreshold ?? 0.9) // HDR-highlight bloom
+  const bloom = cfg.bloomLite ? new FilmGlow(cfg.bloom ?? 1, cfg.glowKnee) // the film chain's highlight glow (halation strength)
     : new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), cfg.bloom ?? 0.55, 0.7, 0.92);
   const diffusion = new DiffusionPass(cfg.diffusion ?? 0);
   const post = new ShaderPass(PostShader);
@@ -1021,7 +1092,11 @@ export function createApp(cfg) {
   post.uniforms.uVignette.value = cfg.vignette ?? 0.35;
   if (cfg.grade) { const g = post.uniforms; g.uShoulder.value = 1; g.uLift.value.fromArray(cfg.grade.lift ?? [0, 0, 0]); g.uGain.value.fromArray(cfg.grade.gain ?? [0, 0, 0]); g.uSat.value = cfg.grade.sat ?? 1; }
   let composer;
-  if (cfg.bloomLite) { composer = new LitePipeline(renderer, scene, camera, bloom, diffusion, post); if (day) composer.sunDir = () => day.sunDir; } // two full-res passes
+  if (cfg.bloomLite) { // the film chain: two full-res passes (diffusion here is only the holder of the mist amount)
+    composer = new LitePipeline(renderer, scene, camera, bloom, diffusion.uniforms.uAmount, post); composer.exposure.value = cfg.exposure ?? 1;
+    bloom.pipeline = composer; // (console: triton.passes.bloom.pipeline.exposure.value, .knee, .halT)
+    if (day) composer.sunDir = () => day.sunDir;
+  }
   else {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(diffusion); composer.addPass(post); composer.addPass(new OutputPass());
