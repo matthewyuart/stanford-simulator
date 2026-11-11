@@ -40,6 +40,12 @@ vec2 ovalMow(vec2 p, float lush){ vec2 d = p - vec2(71.3, -295.9); float u = abs
 float lushWarp(vec2 p, float l, float detail){
   float n = vnoise(p * 0.085 + 3.0) * 0.6 + vnoise(p * 0.33 + 11.0) * 0.4;
   float lw = smoothstep(0.2, 0.8, l + (n - 0.5) * 0.4);
+  float thr = 0.5, w = 0.012 + 0.29 * (1.0 - detail);
+  if (detail > 0.0) { vec2 q = turfRot(p); thr = 0.5 + (vnoise(q * 0.9 + 5.0) * 0.5 + vnoise(q.yx * 2.7 + 2.0) * 0.5 - 0.5) * 0.9 * detail + (vnoise(q * 6.3 + 9.0) - 0.5) * 0.16 * detail; } // (no clump field: its three noises are multiplied by 0)
+  return smoothstep(-w, w, lw - thr); }
+float lushWarpRef(vec2 p, float l, float detail){ // lushWarp as first written (TURF_REF checks the two agree)
+  float n = vnoise(p * 0.085 + 3.0) * 0.6 + vnoise(p * 0.33 + 11.0) * 0.4;
+  float lw = smoothstep(0.2, 0.8, l + (n - 0.5) * 0.4);
   vec2 q = turfRot(p); float thr = 0.5 + (vnoise(q * 0.9 + 5.0) * 0.5 + vnoise(q.yx * 2.7 + 2.0) * 0.5 - 0.5) * 0.9 * detail + (vnoise(q * 6.3 + 9.0) - 0.5) * 0.16 * detail, w = 0.012 + 0.29 * (1.0 - detail);
   return smoothstep(-w, w, lw - thr); }
 // Bare dirt patches out in the dry fields: a thresholded noise, so they have a drawn, slightly irregular outline.
@@ -50,6 +56,15 @@ float turfRim(vec2 p, float lush){ return smoothstep(0.6, 0.66, turfBareN(p)) * 
 float turfCover(vec2 p, float m, float lush){
   float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18;
   float thr = mix(0.5, 0.22, lush), bare = smoothstep(0.66, 0.68, turfBareN(p)) * (1.0 - lush);
+  return smoothstep(thr - 0.05, thr + 0.05, m + (n - 0.5) * mix(0.22, 0.0, lush)) * (1.0 - bare); }
+// turfCover again, for a host that already has bn = turfBareN(p) (needed only where lush < 1) and shades every pixel of the
+// ground: the same value, without the noise a pixel cannot see (irrigated lawn has no ragged edge and no bare patches;
+// well off the grass the ramp is 0 whatever the noise says).
+float turfCoverB(vec2 p, float m, float lush, float bn){
+  float thr = mix(0.5, 0.22, lush);
+  if (lush >= 1.0) return smoothstep(thr - 0.05, thr + 0.05, m);
+  if (m < thr - 0.17) return 0.0;
+  float n = vnoise(p * 0.7) * 0.5 + vnoise(p * 2.3 + 5.0) * 0.32 + vnoise(p * 6.1 + 9.0) * 0.18, bare = smoothstep(0.66, 0.68, bn) * (1.0 - lush);
   return smoothstep(thr - 0.05, thr + 0.05, m + (n - 0.5) * mix(0.22, 0.0, lush)) * (1.0 - bare); }
 // Colour drift, all of it in soft world-pinned patches (never per-blade noise): a slow warm/cool and value drift,
 // broad darker and lighter patches a few metres across (the brushed fields of the references), and, where detail > 0
