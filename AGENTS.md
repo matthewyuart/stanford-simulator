@@ -46,7 +46,7 @@ exact replacements, and re-Read right before editing: others edit those files to
 - Console handles:
   - `stanford.pos.set(x, y, z)`: move the player; use `stanford.heightAt(x, z)` for y.
   - `stanford.go(lat, lon)`: move to real coordinates.
-  - `triton.look(yaw, pitch, rig, zoom)`: aim the camera. rig 0 = Explore, 1 = Cinematic, 2 = Poster, 3 = Ultrawide (default).
+  - `triton.look(yaw, pitch, rig, zoom)`: aim the camera. rig 0 = Explore (default), 1 = Cinematic, 2 = Poster, 3 = Ultrawide.
   - `triton.freeCam = { pos:[x,y,z], at:[x,y,z] }`: free camera; set it back to `null` afterwards.
   - `triton.bench(n)`: GPU-synced ms per frame, draw calls and triangles.
   - `triton.setQuality('high')`.
