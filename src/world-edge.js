@@ -146,7 +146,7 @@ export function worldEdge(ctx) {
       for (let i = 0; i < sphere.length; i += 3) {
         const ux = sphere[i], uy = sphere[i + 1], uz = sphere[i + 2], k = 0.82 + 0.36 * hash(ux * 7.3 + seed, uy * 3.1 + uz * 5.7);
         b.P.push(x + ux * rx * k, y + uy * ry * k, z + uz * rx * k); b.N.push(ux, uy * 1.2 + 0.25, uz);
-        const sh = uy < -0.25 ? 0.5 : uy < 0.35 ? 0.78 : 1.04; // three mixes: shade, half-tone, light b.C.push(col[0] * sh, col[1] * sh, col[2] * sh);
+        const sh = uy < -0.25 ? 0.55 : uy < 0.35 ? 0.8 : 1.04; b.C.push(col[0] * sh, col[1] * sh, col[2] * sh); // three mixes: shade, half-tone, light
       }
     };
     const TRUNK = C('#5c4a3a');
@@ -160,7 +160,7 @@ export function worldEdge(ctx) {
     const LEAF = { oak: ['#465f40', '#4e6944', '#56703f'], street: ['#48654a', '#52704c', '#5a7650', '#44604e'], fir: ['#2c463e', '#335044'] }; // dark, cool masses: the darkest things in the frame
     const tree = (x, z, kind, far) => {
       const y = ground(x, z), b = binOf(x, z), pal = LEAF[kind], col = C(pal[Math.floor(r() * pal.length)]), seed = r() * 100;
-      const near = !far;
+      const near = !far, walk = Math.hypot(x, z) < REACH + 60;
       if (kind === 'fir') { // redwoods and deodars: a tall dark spire
         const h = 16 + r() * 12, w = 2.6 + r() * 1.4;
         for (let k = 0; k < 6; k++) {
@@ -169,7 +169,7 @@ export function worldEdge(ctx) {
           b.N.push(Math.cos(a1), 0.3, Math.sin(a1), Math.cos(a0), 0.3, Math.sin(a0), Math.cos(a0 + 0.52), 0.6, Math.sin(a0 + 0.52));
           b.C.push(...mix3(col, [0, 0, 0], 0.25), ...mix3(col, [0, 0, 0], 0.25), ...col);
         }
-        if (near) { trunk(b, x, y - 0.5, y + 3, z, 0.4); addSeg(x, z, x, z, 0.45, y + 6); }
+        if (near) { trunk(b, x, y - 0.5, y + 3, z, 0.4); if (walk) addSeg(x, z, x, z, 0.45, y + 6); }
       } else {
         // a crown of three lumps over a short trunk: live oaks low and wide, street trees taller and rounder
         const oak = kind === 'oak', rx = (oak ? 4.4 + r() * 3.6 : 3.2 + r() * 2.4) * (far ? 1.5 : 1), ry = rx * (oak ? 0.6 : 0.85), h = oak ? ry * 2 + 1.3 + r() * 1.2 : ry * 2 + 1.8 + r() * 2.2;
@@ -177,7 +177,7 @@ export function worldEdge(ctx) {
         if (near) {
           const t = r() * 6.28, q = 0.62 + r() * 0.16, lo = [col[0] * 0.88, col[1] * 0.92, col[2] * 0.94];
           lump(b, octa, x + Math.cos(t) * rx * 0.75, y + h - ry * 1.3, z + Math.sin(t) * rx * 0.75, rx * q, ry * q, lo, seed + 3);
-          trunk(b, x, y - 0.5, y + h - ry * 1.2, z, oak ? 0.55 : 0.32); addSeg(x, z, x, z, oak ? 0.6 : 0.38, y + 3);
+          trunk(b, x, y - 0.5, y + h - ry * 1.2, z, oak ? 0.55 : 0.32); if (walk) addSeg(x, z, x, z, oak ? 0.6 : 0.38, y + 3);
         }
       }
       nTree++;
@@ -225,7 +225,7 @@ export function worldEdge(ctx) {
     for (let z = Z0; z < Z1; z += 30) for (let x = X0; x < X1; x += 30) {
       const px = x + r() * 30, pz = z + r() * 30, roll = r(), kindRoll = r();
       if (inRect(GI, px, pz, 4)) continue;
-      const d = outside(GO, px, pz), zn = zone(px, pz), far = d > 60;
+      const d = outside(GO, px, pz), zn = zone(px, pz), far = d > 60 || Math.hypot(px, pz) > REACH + 150;
       const thin = 1 - 0.85 * smooth(150, 800, d); // past the rim the paint takes over
       if (zn === 'hill') {
         const s = upCountry(px, pz), draw = (H(px + 50, pz) + H(px - 50, pz) + H(px, pz + 50) + H(px, pz - 50)) / 4 - H(px, pz); // > 0 in a draw
