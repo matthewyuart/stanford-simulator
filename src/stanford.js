@@ -2823,7 +2823,7 @@ createApp({
   floor: 'none', shade: 0.58, shadeModel: 1, grain: 0, poster: 48, bloom: 0.35, bloomThreshold: 0.8, bloomLite: true, diffusion: 0.16, vignette: 0.12,
   grade: { lift: [0, 0.005, 0.02], gain: [0.02, 0.008, 0], sat: 1.05 }, // highlight shoulder + tiny 3-way grade (look-research #6)
   fogNear: 200, fogFar: 4000, fogPow: 1.5,
-  rig: 3, zoom: 1, pauseMenu: true, bounds: 2400, start, sprintSpeed: 16, avatar: 'student', wind: [0.8, 0.5],
+  rig: 0, zoom: 1, pauseMenu: true, bounds: 2400, start, sprintSpeed: 16, avatar: 'student', wind: [0.8, 0.5],
   sun: { dir: [-0.5, 0.55, -0.5], extent: SUN_EXTENT },
   tod: { hour: 15.5 }, // sky.js: the sun/palette follow a 0-24 h clock (real arc, 21 June); 15:30 = clear, warm afternoon
   palette: { skyTop: '#3b78cc', skyMid: '#8db6e4', horizon: '#efe0c9', floor: '#ffffff', shade: '#7f86bd', sun: '#fff0d6' },

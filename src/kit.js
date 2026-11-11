@@ -875,7 +875,7 @@ const RIGS = [
   { name: 'Explore', fov: 55, dist: 4.6 },
   { name: 'Cinematic', fov: 30, dist: 9 },
   { name: 'Poster', fov: 13, dist: 21 },
-  { name: 'Ultrawide', hfov: 100, dist: 5.2 }, // the default: a wide lens, measured across the screen, so it frames the same on any monitor
+  { name: 'Ultrawide', hfov: 100, dist: 5.2 }, // a wide lens, measured across the screen, so it frames the same on any monitor
 ];
 // vertical fov for a rig: fixed, or derived from its horizontal fov and the window shape (clamped, so a portrait
 // window doesn't balloon and a 32:9 monitor doesn't letterbox the world into a slit)
