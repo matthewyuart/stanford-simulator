@@ -1,6 +1,6 @@
 // Steady frame cost at five fixed views: node tools/cdp_profile.mjs --evalfile tools/bench_probe.js
 // Explore camera (rig 0), the given quality (window.__benchQuality, default 'high'); per view: best and median of
-// 10 x triton.bench(60) (GPU-synced ms), draw calls and triangles summed over every pass. Works on old builds too.
+// 6 x triton.bench(40) (GPU-synced ms; window.__benchRounds), draw calls and triangles summed over every pass. Works on old builds too.
 (async () => {
   const T = window.triton, S = window.stanford, q = window.__benchQuality ?? 'high', out = { quality: q };
   await (S.solid?.whenReady ?? 0);
@@ -19,9 +19,10 @@
   for (const [name, go] of Object.entries(views)) {
     go(); T.step(90); if (window.__benchSnap) await T.snap('perf-' + window.__benchSnap + '-' + name, 10);
     const ms = []; let last;
-    for (let i = 0; i < 10; i++) { last = T.bench(60); ms.push(last.ms); }
+    const N = window.__benchRounds ?? 6;
+    for (let i = 0; i < N; i++) { last = T.bench(40); ms.push(last.ms); }
     ms.sort((a, b) => a - b);
-    out[name] = { best: ms[0], median: +((ms[4] + ms[5]) / 2).toFixed(2), calls: last.calls, mtris: last.mtris, px: last.px?.join('x') };
+    out[name] = { best: ms[0], median: ms[N >> 1], calls: last.calls, mtris: last.mtris, px: last.px?.join('x'), scene: last.scene?.join('x') };
   }
   T.freeCam = null; S.pos.copy(spawn);
   out.gl = T.renderer.getContext().getError();

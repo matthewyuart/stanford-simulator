@@ -973,16 +973,21 @@ class FilmGlow {
 }
 
 const FilmShader = /* glsl */`
-uniform sampler2D tDiffuse, t8, t16, tRays; uniform float uTime, uGrain, uVignette, uSat, uSpeed, uHal, uMist, uExposure; uniform vec3 uLift, uGain, uRays; varying vec2 vUv;
+uniform sampler2D tDiffuse, t8, t16, tRays; uniform float uTime, uGrain, uVignette, uSat, uSpeed, uHal, uMist, uExposure; uniform vec3 uLift, uGain, uRays, uUp; varying vec2 vUv;
 ${GLOW_SRC}
 float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 void main(){
   vec3 c = texture2D(tDiffuse, vUv).rgb;
-  if (uSpeed > 0.001) { // speed blur: the edges streak in toward the middle, the centre stays sharp
-    vec2 d = vUv - 0.5; float m = uSpeed * smoothstep(0.234, 0.535, length(d));
-    if (m > 0.002) { vec3 base = c, sum = vec3(0.); float j = hash(gl_FragCoord.xy);
-      for (int i = 1; i <= 8; i++) sum += texture2D(tDiffuse, vUv - d * ((float(i) - j) * 0.016 * m)).rgb;
-      c += (sum / 8.0 - base) * min(1.0, m * 1.4); }
+  if (uUp.z > 0.0) { // The scene is drawn at fewer pixels than the screen (LitePipeline): the bilinear read, plus the local contrast a
+    // soft upscale loses, never past what the four neighbours span (so no halo, and a sun fleck stays a fleck).
+    vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uUp.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0.0, uUp.y)).rgb, e = texture2D(tDiffuse, vUv + vec2(uUp.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(uUp.x, 0.0)).rgb;
+    c = clamp(c + (4.0 * c - n - s - e - w) * uUp.z, min(c, min(min(n, s), min(e, w))), max(c, max(max(n, s), max(e, w))));
+  }
+  if (uSpeed > 0.001) { // speed blur: only the far corners streak a little toward the middle (4 taps there, none elsewhere)
+    vec2 d = vUv - 0.5; float m = uSpeed * smoothstep(0.38, 0.7, length(d));
+    if (m > 0.004) { vec3 sum = vec3(0.); float j = hash(gl_FragCoord.xy);
+      for (int i = 1; i <= 4; i++) sum += texture2D(tDiffuse, vUv - d * ((float(i) - j) * 0.012 * m)).rgb;
+      c += (sum / 4.0 - c) * min(0.6, m); }
   }
   if (uMist > 0.0) { // 1. glow
     vec4 own = glowSrc(c), g8 = texture2D(t8, vUv), g16 = texture2D(t16, vUv);
@@ -1008,23 +1013,29 @@ void main(){
 // uGrain, uVignette, uLift, uGain, uSat) the rest of the app already drives.
 class LitePipeline {
   constructor(renderer, scene, camera, glow, mist, post) {
-    Object.assign(this, { renderer, scene, camera, glow, mist, pr: renderer.getPixelRatio(), w: 1, h: 1 });
+    Object.assign(this, { renderer, scene, camera, glow, mist, pr: renderer.getPixelRatio(), w: 1, h: 1, maxPx: Infinity });
     this.rt = new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE });
     this.rays = new GodRayPass(); this.sunDir = null; // sunDir: () => the sun's direction (set by createApp when there is a time of day)
     const P = post.uniforms;
     this.mat = new THREE.ShaderMaterial({
       uniforms: { uTime: P.uTime, uGrain: P.uGrain, uVignette: P.uVignette, uSat: P.uSat, uSpeed: P.uSpeed, uLift: P.uLift, uGain: P.uGain,
         tDiffuse: { value: this.rt.texture }, t8: { value: glow.a.texture }, t16: { value: glow.c.texture }, uKnee: glow.knee, uHalT: glow.halT,
-        uHal: { value: 0 }, uMist: { value: 0 }, uExposure: { value: 1 }, tRays: { value: this.rays.rt.texture }, uRays: { value: new THREE.Vector3() } },
+        uHal: { value: 0 }, uMist: { value: 0 }, uExposure: { value: 1 }, tRays: { value: this.rays.rt.texture }, uRays: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3() } },
       vertexShader: QUAD_VS, depthTest: false, depthWrite: false, fragmentShader: FilmShader,
     });
     this.exposure = this.mat.uniforms.uExposure;
     this.quad = new FullScreenQuad(this.mat);
   }
   setPixelRatio(pr) { this.pr = pr; this.setSize(this.w, this.h); }
+  // The scene target holds at most maxPx pixels, whatever the screen: a full-screen retina window is 8-9 million pixels
+  // of the dearest shaders in the frame, and a painted picture does not need them. The film pass draws it up to the
+  // canvas (which stays at the screen's own resolution, so grain and the DOM over it are native).
+  setScenePixels(n) { if (n !== this.maxPx) { this.maxPx = n; this.setSize(this.w, this.h); } }
   setSize(w, h) {
-    this.w = w; this.h = h; const W = Math.floor(w * this.pr), H = Math.floor(h * this.pr);
-    this.rt.setSize(W, H); this.glow.setSize(W, H); this.rays.setSize(W, H);
+    this.w = w; this.h = h; const cw = Math.floor(w * this.pr), ch = Math.floor(h * this.pr), k = Math.min(1, Math.sqrt(this.maxPx / Math.max(1, cw * ch)));
+    const W = Math.max(1, Math.round(cw * k)), H = Math.max(1, Math.round(ch * k));
+    if (W !== this.rt.width || H !== this.rt.height) { this.rt.setSize(W, H); this.glow.setSize(W, H); this.rays.setSize(W, H); }
+    this.mat.uniforms.uUp.value.set(1 / W, 1 / H, k < 0.985 ? Math.min(0.3, 0.75 * (1 / k - 1)) : 0);
   }
   render() {
     const { renderer, rt, glow, mat } = this, u = mat.uniforms, on = glow.enabled;
@@ -1042,9 +1053,9 @@ class LitePipeline {
 // prop draw distance, via world.setDetail). Auto starts on High and steers the pixel ratio to hold ~60 fps,
 // stepping the preset down/up only when resolution alone can't.
 export const QUALITY = {
-  low: { name: 'Low', dpr: 1, shadow: 1024, shadowEvery: 3, post: false, detail: 0.45 },
-  medium: { name: 'Medium', dpr: 1.5, shadow: 2048, shadowEvery: 2, post: true, detail: 0.7 },
-  high: { name: 'High', dpr: 2, shadow: 2048, shadowEvery: 1, post: true, detail: 1 },
+  low: { name: 'Low', dpr: 1, px: 1.0e6, shadow: 1024, shadowEvery: 3, post: false, detail: 0.45 },
+  medium: { name: 'Medium', dpr: 2, px: 2.3e6, shadow: 2048, shadowEvery: 2, post: true, detail: 0.7 },
+  high: { name: 'High', dpr: 2, px: 3.7e6, shadow: 2048, shadowEvery: 1, post: true, detail: 1 }, // px: the most pixels the scene is drawn at (about 1440p); the canvas keeps the screen's
 };
 const TIERS = ['low', 'medium', 'high'];
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
@@ -1262,10 +1273,14 @@ export function createApp(cfg) {
   if (cfg.sun) { shadowMap(cfg.sun.size ?? 2048); sun.cam.layers.enable(1); } // layer 1: shadow-only casters (tree canopies)
 
   // ---- quality: preset + (in Auto) a resolution governor driven by real frame times
-  let Q = null, auto = false, scale = 1, frames = 0, acc = 0, n = 0, calm = 0, fpsShown = 0, raisedAt = -1e9, holdUntil = 0, backoff = 15000;
+  // Auto (the default) starts on High and holds the frame rate by drawing the scene at fewer pixels (scale: the share of
+  // the tier's pixel budget), stepping the preset down only when that is not enough. scale never touches the canvas, so
+  // a step is one render-target resize, not a new drawing buffer.
+  let Q = null, auto = false, mode = 'auto', scale = 1, frames = 0, acc = 0, n = 0, calm = 0, fpsShown = 0, raisedAt = -1e9, holdUntil = 0, backoff = 12000, canvasD = 0;
   const applyRes = () => {
-    const d = Math.max(0.5, Math.min(dpr, Q.dpr) * scale);
-    renderer.setPixelRatio(d); composer.setPixelRatio(d); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+    const lite = !!composer.setScenePixels, d = Math.max(0.5, Math.min(dpr, Q.dpr) * (lite ? 1 : scale));
+    if (d !== canvasD) { canvasD = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); }
+    composer.setScenePixels?.((Q.px ?? Infinity) * scale);
   };
   const setTier = tier => {
     Q = QUALITY[tier];
@@ -1273,14 +1288,16 @@ export function createApp(cfg) {
     world.setDetail?.(Q.detail);
     applyRes();
   };
-  const setQuality = name => {
-    auto = name === 'auto'; scale = 1; store.set('triton.quality', name);
-    setTier(auto ? 'high' : name);
+  // save: only the Settings panel remembers the choice. (triton.setQuality('high') from a console or a test used to be
+  // remembered too, which left the page pinned to High with the governor off: hence the new key.)
+  const setQuality = (name, save = false) => {
+    mode = name; auto = name === 'auto'; scale = 1; calm = 0; holdUntil = 0; backoff = 12000; if (save) store.set('triton.q', name);
+    setTier(auto ? 'high' : name); fun.refresh?.();
   };
   window.triton.setQuality = setQuality;
   fun.section('display', 'Display', [
     { type: 'select', label: 'View', options: RIGS.map((r, i) => [i, r.name]), get: () => rig, set: v => setRig(+v) },
-    { type: 'select', label: 'Quality', options: [['auto', 'Auto'], ...TIERS.map(t => [t, QUALITY[t].name])], get: () => store.get('triton.quality') || 'auto', set: setQuality },
+    { type: 'select', label: 'Quality', options: [['auto', 'Auto'], ...TIERS.map(t => [t, QUALITY[t].name])], get: () => mode, set: v => setQuality(v, true) },
     { type: 'select', label: 'Frame cap', options: Object.entries(CAPS), get: () => fpsCap, set: v => { fpsCap = +v; store.set('triton.fpsCap', String(fpsCap)); } },
     { type: 'toggle', label: 'Show FPS', get: () => !fpsEl.classList.contains('hidden'), set: showFps },
     ...(day ? [
@@ -1289,22 +1306,26 @@ export function createApp(cfg) {
     ] : []),
   ]);
   day?.onChange(() => fun.refresh());
+  const MIN_SCALE = 0.42; // of the tier's pixels: below this, the next tier down is the better trade
   const govern = (rawDt, cap) => { // called every frame with the real (unclamped) frame time and the cap's interval
     if (rawDt > 0.25 || document.hidden) return; // tab switches / hitches aren't load
     acc += rawDt; n++;
-    if (acc < 1) return;
+    if (acc < 0.5) return;
     const ms = acc / n * 1000; acc = 0; n = 0; fpsShown = 1000 / ms;
-    fpsEl.textContent = `${Math.round(fpsShown)} fps · ${ms.toFixed(1)} ms · ${Q.name}${auto ? ' (auto)' : ''} · ${renderer.getPixelRatio().toFixed(2)}x`;
+    const sr = composer.rt;
+    fpsEl.textContent = `${Math.round(fpsShown)} fps · ${ms.toFixed(1)} ms · ${Q.name}${auto ? ' (auto)' : ''} · ${sr ? sr.width + 'x' + sr.height : renderer.getPixelRatio().toFixed(2) + 'x'}`;
     if (!auto) return;
-    const tier = TIERS.indexOf(TIERS.find(t => QUALITY[t] === Q)), now = performance.now();
-    // thresholds follow the cap: holding 60 (or the idle 30) is "calm", falling well behind it is load
-    if (ms > Math.max(19, cap * 1.15)) { // under ~52 fps (or the cap): shed resolution first, then detail
+    const tier = TIERS.indexOf(TIERS.find(t => QUALITY[t] === Q)), now = performance.now(), want = Math.max(1000 / 60, cap);
+    // Behind the cap (60, or the idle 30): shed pixels at once, in proportion to how far behind (a frame that misses
+    // vsync shows as a doubled interval, so the measure overstates it: no more than 30 % a step), then detail.
+    if (ms > want * 1.12) {
       calm = 0;
       if (now - raisedAt < 6000) { holdUntil = now + backoff; backoff = Math.min(240000, backoff * 2); } // the last step up didn't hold: wait longer before retrying
-      if (scale > 0.6) { scale = Math.max(0.6, scale - 0.1); applyRes(); } else if (tier > 0) { scale = 1; setTier(TIERS[tier - 1]); }
-    } else if (ms < Math.max(14.5, cap * 1.06) && ++calm >= 3 && now > holdUntil) { // keeping up for 3 s: give quality back
+      if (scale > MIN_SCALE) { scale = Math.max(MIN_SCALE, scale * Math.min(0.92, Math.max(0.7, want * 0.9 / ms))); applyRes(); }
+      else if (tier > 0) { scale = 1; setTier(TIERS[tier - 1]); }
+    } else if (ms < want * 1.05 && ++calm >= 8 && now > holdUntil) { // keeping up for 4 s: give some back
       calm = 0; raisedAt = now;
-      if (scale < 1) { scale = Math.min(1, scale + 0.1); applyRes(); } else if (tier < TIERS.length - 1) setTier(TIERS[tier + 1]);
+      if (scale < 1) { scale = Math.min(1, scale * 1.15); applyRes(); } else if (tier < TIERS.length - 1) { scale = 0.6; setTier(TIERS[tier + 1]); }
     }
   };
   const sunX = new V3(), sunY = new V3(), sunC = new V3(), sunD = new V3(), sunE = new V3(), sunClear = new THREE.Color();
@@ -1869,7 +1890,7 @@ export function createApp(cfg) {
     lastDraw = iv && el < iv * 2 ? lastDraw + iv : now; // on schedule: stay on the grid; fell behind: restart from now
     frame();
   };
-  setQuality(store.get('triton.quality') || 'auto');
+  setQuality(store.get('triton.q') || 'auto');
   { const t0 = performance.now();
     // Compile for where things are really drawn. The scene goes to a render target (linear output), not the canvas: compiled for the
     // canvas, every program was the wrong variant, so the first frame built the visible ones again, synchronously, and each kind first
@@ -1898,7 +1919,7 @@ export function createApp(cfg) {
   window.triton.step = (frames = 1) => { for (let i = 0; i < frames; i++) frame(0, true); }; // debug: advance 1/30 s frames, no PNG
   // Debug: GPU-synced frame cost (readPixels blocks until the frame is done), plus draw calls/triangles
   // summed over every pass (shadow, scene, post). Works whether or not the tab is painting.
-  window.triton.renderer = renderer; window.triton.passes = { bloom, diffusion, post };
+  window.triton.renderer = renderer; window.triton.composer = composer; window.triton.passes = { bloom, diffusion, post };
   window.triton.bench = (n = 40) => {
     const gl = renderer.getContext(), px = new Uint8Array(4), ms = [];
     renderer.info.autoReset = false;
@@ -1910,6 +1931,6 @@ export function createApp(cfg) {
     const { calls, triangles } = renderer.info.render; renderer.info.autoReset = true;
     ms.sort((a, b) => a - b);
     return { ms: +ms[n >> 1].toFixed(2), p90: +ms[Math.floor(n * 0.9)].toFixed(2), fps: Math.round(1000 / ms[n >> 1]), calls, mtris: +(triangles / 1e6).toFixed(2),
-      px: [renderer.domElement.width, renderer.domElement.height] };
+      px: [renderer.domElement.width, renderer.domElement.height], scene: composer.rt ? [composer.rt.width, composer.rt.height] : null };
   };
 }
