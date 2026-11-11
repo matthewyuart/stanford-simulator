@@ -78,8 +78,8 @@ float turfHeart(float lush, vec2 mow, vec3 clump){ return (1.0 - 0.6 * lush) * (
 // (-1..1), so open turf seen from above or across a field is brushed, not a flat fill.
 float turfBrush(vec2 p, vec2 wd){
   vec2 q = vec2(dot(p, wd), dot(p, vec2(-wd.y, wd.x))); q += (vec2(vnoise(p * 0.23 + 5.0), vnoise(p * 0.19 + 23.0)) - 0.5) * vec2(2.0, 1.4); // strokes wander: no rows
-  float a = vnoise(q * vec2(0.8, 4.3) + 3.0), b = vnoise(q * vec2(0.5, 1.3) + 13.0);
-  return (smoothstep(0.38, 0.62, a) - 0.5) * 0.9 + (smoothstep(0.3, 0.7, b) - 0.5) * 1.1; }
+  float a = vnoise(q * vec2(0.8, 4.3) + 3.0), b = vnoise(turfRot(q) * vec2(0.42, 0.7) + 13.0);
+  return (smoothstep(0.38, 0.62, a) - 0.5) * 1.1 + (smoothstep(0.3, 0.7, b) - 0.5) * 0.9; }
 vec3 turfColor(vec3 mid, vec3 light, vec3 tint, float gust, float sheen){ return mix(mid, light, gust * sheen * 0.45) * tint; }
 `;
 export function field(expr) {
