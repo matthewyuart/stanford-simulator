@@ -938,6 +938,7 @@ export function createApp(cfg) {
   const avatar = cfg.avatar === 'student' ? createAvatar({ scene, seed: cfg.avatarSeed ?? 11, spotFree,
     ground: (x, z, y) => Math.max(heightAt(x, z, y), groundAt(world.platforms, x, z)) }) : null;
   const player = avatar ? avatar.body : figure(cfg.robe ?? ['#d8342c', '#f6ece6'], { hat: true });
+  if (avatar) world.noCast.push(avatar.blob); // the contact shadow is not a thing that casts one
   if (!avatar) scene.add(player);
   const fun = createSettings({ pauseMenu: !!cfg.pauseMenu, resume: () => requestLock() }); // settings.js: the one panel (gear / Esc)
   window.triton.settings = fun;
@@ -1450,6 +1451,21 @@ export function createApp(cfg) {
   }
   const pivot = pos.clone().add(new V3(0, 1.55, 0));
   let camDist = RIGS[rig].dist, fov = rigFov(RIGS[rig]), shoulder = 0.55;
+  // The rig is operated like a film camera, not bolted to the character: it follows on critically damped springs
+  // (softer vertically), leads the way the character moves, frames them off-centre and a little low when they
+  // stand, breathes when idle, steps faintly with a walk, dollies out and widens with speed, and cuts cleanly on a
+  // teleport. Settings > Display > Camera motion scales all of it (0 = the rigid rig; the OS "reduce motion" default).
+  const cam = { zoom, zv: 0, d: RIGS[rig].dist, dv: 0, f: fov, fv: 0, pan: 0, panV: 0, tilt: 0, tiltV: 0, stand: 0, speedK: 0, cut: true, wasCut: true,
+    last: pos.clone(), pv: new V3(), prev: new V3() };
+  pivot.vx_ = pivot.vy_ = pivot.vz_ = 0; // the follow point's velocity (its springs' state)
+  const smoothDamp = (o, k, kv, target, T, dt) => { // critically damped spring, exact for any dt (T: time to close most of the gap)
+    const w = 2 / Math.max(T, 1e-3), x = w * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), ch = o[k] - target, tmp = (o[kv] + w * ch) * dt;
+    o[kv] = (o[kv] - w * tmp) * e; o[k] = target + (ch + tmp) * e;
+  };
+  // what a lens needs (depth of field, motion blur), for the post chain to read: focus distance to the character (m),
+  // vertical fov (deg), the camera's velocity (m/s, world), and whether this frame is a cut
+  const lens = window.triton.lens = { focus: RIGS[rig].dist, fov, vel: new V3(), speed: 0, cut: true, subject: U.uFocus.value, motion: 1 };
+  fun.addRow('display', { type: 'range', label: 'Camera motion', min: 0, max: 150, step: 10, get: () => Math.round(fun.camMotion * 100), set: v => { fun.camMotion = v / 100; }, fmt: v => +v ? `${v}%` : 'Off' });
   const ray = new THREE.Raycaster();
   const fwd = new V3(), right = new V3(), wish = new V3(), back = new V3(), origin = new V3();
   const clock = new THREE.Clock();
@@ -1510,28 +1526,64 @@ export function createApp(cfg) {
       fx.vert = mv.vert; fx.hook = hook; fx.hand = mv.hand; fx.ledgeY = mv.ledgeY; fx.climb = mv.climb; fx.shimmy = mv.shimmy; fx.launch = mv.mode === 'launch' ? Math.min(1, mv.t / (mv.launchT || 1)) : 0;
       fx.roll = mv.mode === 'roll' ? Math.min(1, mv.t / ROLL_T) : 0;
       fx.wallSide = mv.mode === 'wall' && !mv.vert ? -Math.sign(mv.wallN.x * Math.cos(facing) - mv.wallN.z * Math.sin(facing)) || 1 : 0;
-      avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx });
+      avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx, look: yaw + Math.PI, lookPitch: pitch });
     }
     const rideK = avatar ? avatar.rideAmount : 0, rideV = avatar?.riding ? avatar.speed / 11 : 0;
     if (riding) sprint = false; // the riding camera has its own speed response
 
-    // camera rig: pivot follows tightly horizontally, softer vertically (stairs/platforms)
-    pivot.x = damp(pivot.x, pos.x, 20, dt); pivot.z = damp(pivot.z, pos.z, 20, dt);
-    pivot.y = damp(pivot.y, pos.y + 1.55 - 0.2 * rideK, 7, dt); // lower while riding
+    // camera rig: the follow point chases the character on springs (soft vertically: stairs, platforms, jumps)
+    const M = firstPerson ? 0 : fun.camMotion, Mc = Math.min(M, 1), tanH = Math.tan(fov * Math.PI / 360);
+    const cut = cam.cut || pos.distanceTo(cam.last) > Math.max(4, (speed + Math.abs(vy)) * dt * 4 + 1); // spawn / teleport: a clean cut, nothing swings
+    if (dt > 0 && !cut) { const k = 1 - Math.exp(-12 * dt); cam.pv.x += ((pos.x - cam.last.x) / dt - cam.pv.x) * k; cam.pv.y += ((pos.y - cam.last.y) / dt - cam.pv.y) * k; cam.pv.z += ((pos.z - cam.last.z) / dt - cam.pv.z) * k; }
+    if (cut) cam.pv.set(0, 0, 0);
+    cam.last.copy(pos);
+    const Th = 0.05 + 0.13 * Mc, Tv = (air ? 0.2 + 0.25 * Mc : 0.14 + 0.14 * Mc) / (1 + 2 * Math.max(0, Math.abs(pos.y + 1.55 - pivot.y) - 1.2)); // never let them leave the frame
+    const lead = Th * 0.72; // feed the velocity forward: the lag is felt on a start, a stop or a turn, not at a steady run
+    const ty = pos.y + 1.55 - 0.2 * rideK; // lower while riding
+    if (cut) { pivot.set(pos.x, ty, pos.z); pivot.vx_ = pivot.vy_ = pivot.vz_ = 0; }
+    else { smoothDamp(pivot, 'x', 'vx_', pos.x + cam.pv.x * lead, Th, dt); smoothDamp(pivot, 'z', 'vz_', pos.z + cam.pv.z * lead, Th, dt); smoothDamp(pivot, 'y', 'vy_', ty, Tv, dt); }
     if (avatar) avatar.chest(U.uFocus.value); else U.uFocus.value.set(pos.x, pos.y + 1.2, pos.z);
     shoulder = damp(shoulder, side * (aiming ? 0.75 : 0.55) * Math.min(1, R.dist / 6 + 0.4), 8, dt);
     origin.copy(pivot).addScaledVector(right, shoulder);
+    // a walk is felt in the frame: a few millimetres of footfall, gone by a sprint (and with Camera motion off)
+    const gait = avatar?.gait, stepK = gait ? gait.amount * (1 - smooth01(Math.min(1, Math.max(0, (speed - 3) / 6)))) : 0;
+    const bob = M * 0.009 * stepK * Math.cos(4 * Math.PI * (gait?.phase ?? 0));
+    origin.y += bob;
 
     back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    // standing still the operator settles: eases in a touch, tilts up so the character sits lower under more sky
+    cam.stand = speed < 0.25 && !air && !riding ? cam.stand + dt : 0;
+    const settle = smooth01(Math.min(1, Math.max(0, (cam.stand - 0.8) / 2.5)));
+    // speed: dolly out and widen as a continuous function of how fast you go (sprint, bike), eased
+    const speedK = riding ? 0 : smooth01(Math.min(1, Math.max(0, (speed - 6) / 9)));
+    cam.speedK = speedK;
+    smoothDamp(cam, 'zoom', 'zv', zoom, cut ? 1e-3 : 0.14, dt); // the wheel eases
     // looking up pulls the camera in toward the character (Skyrim-style), aiming tightens
-    let want = R.dist * zoom * (aiming ? 0.62 : 1) * (sprint ? 1.12 : 1) * (1 + rideK * (0.2 + 0.12 * rideV)) * (pitch < 0 ? 1 + pitch * 0.55 : 1);
+    let want = R.dist * cam.zoom * (aiming ? 0.62 : 1) * (1 + speedK * (0.05 + 0.1 * Mc)) * (1 - 0.05 * settle * Mc) * (1 + rideK * (0.2 + 0.12 * rideV)) * (pitch < 0 ? 1 + pitch * 0.55 : 1);
     ray.set(origin, back); ray.far = want + 0.3;
     const hitD = world.cameraRay ? world.cameraRay(ray) : ray.intersectObjects(world.solids, true)[0]?.distance ?? Infinity;
-    if (hitD < Infinity) want = Math.max(0.6, hitD - 0.35);
-    camDist = want < camDist ? damp(camDist, want, 30, dt) : damp(camDist, want, 4, dt); // snap in, ease out
+    const blocked = hitD < Infinity;
+    if (blocked) want = Math.max(0.6, hitD - 0.35);
+    if (cut) { camDist = want; cam.dv = 0; }
+    else if (blocked && want < camDist) { camDist = damp(camDist, want, 30, dt); cam.dv = 0; } // a wall: in at once
+    else { cam.d = camDist; smoothDamp(cam, 'd', 'dv', want, 0.22 + 0.3 * Mc, dt); camDist = cam.d; } // everything else is a dolly move
     camera.position.copy(origin).addScaledVector(back, camDist);
     camera.position.y = Math.max(heightAt(camera.position.x, camera.position.z) + 0.4, camera.position.y);
-    camera.lookAt(origin.x - back.x, origin.y - back.y, origin.z - back.z);
+    // composition: the operator pans and tilts off the follow point. Rule of thirds on a wide screen (the shoulder
+    // offset already gives it on a tall one); lead room toward the way the character moves across the frame; more
+    // sky when standing; and, idle, the slow drift of a camera on a shoulder. The horizon stays level.
+    const tanW = tanH * camera.aspect, ndc = Math.abs(shoulder) / (Math.max(camDist, 0.6) * tanW);
+    const thirds = aiming ? 0 : Math.sign(shoulder) * Math.atan(Math.max(0, 0.22 - ndc) * tanW) * Math.min(1, camDist / 3);
+    const vr = cam.pv.x * right.x + cam.pv.z * right.z, across = Math.sign(vr) * Math.min(1, Math.abs(vr) / 9);
+    const still = settle * (blocked ? 0.3 : 1) * (1 - smooth01(Math.min(1, Math.max(0, (Math.abs(pitch - 0.18) - 0.25) / 0.4))));
+    smoothDamp(cam, 'pan', 'panV', aiming ? thirds : thirds + across * 0.055 * Mc, cut ? 1e-3 : 0.55, dt);
+    smoothDamp(cam, 'tilt', 'tiltV', aiming ? 0 : (0.05 * still + 0.012 * (1 - settle)) * Mc, cut ? 1e-3 : 0.9, dt);
+    const hh = M * (0.35 + 0.65 * settle) * (aiming ? 0.3 : 1); // handheld: sums of slow sines, a tenth of a degree
+    const dPan = hh * 0.0021 * (Math.sin(t * 0.43 + 1.3) + 0.6 * Math.sin(t * 0.97 + 4.1) + 0.25 * Math.sin(t * 2.3 + 0.7));
+    const dTilt = hh * 0.0017 * (Math.sin(t * 0.37 + 2.9) + 0.6 * Math.sin(t * 1.13 + 0.4) + 0.25 * Math.sin(t * 2.7 + 5.2)) - M * 0.0012 * stepK * Math.cos(4 * Math.PI * (gait?.phase ?? 0));
+    const ly = yaw - cam.pan - dPan, lp = pitch - cam.tilt - dTilt, cl = Math.cos(lp);
+    camera.lookAt(camera.position.x - Math.sin(ly) * cl, camera.position.y - Math.sin(lp), camera.position.z - Math.cos(ly) * cl);
+    cam.cut = false; cam.wasCut = cut;
 
     // the web: shoots out over 0.08 s from the raised hand to the anchor
     rope.visible = !!hook;
@@ -1560,8 +1612,12 @@ export function createApp(cfg) {
     speedBlur = damp(speedBlur, Math.min(1, Math.max(0, (fast - 15) / 15)) ** 1.5, 5, dt); post.uniforms.uSpeed.value = speedBlur < 0.003 ? 0 : speedBlur;
     const flySpeed = hook || fling || mv.mode === 'launch' || mv.mode === 'glide' || mv.mode === 'wall' ? Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.z, vy) - 8) / 22)) : 0; // swinging fast: wider lens
     const rf = rigFov(R);
-    fov = damp(fov, flySpeed * 14 + (firstPerson ? 72 + (sprint ? 6 : 0) + 8 * rideV : rf * (aiming ? 0.8 : 1) + (sprint ? rf * 0.12 : 0) + rf * rideK * (0.02 + 0.13 * rideV)), 6, dt);
+    cam.f = fov; smoothDamp(cam, 'f', 'fv', flySpeed * 14 + (firstPerson ? 72 + (sprint ? 6 : 0) + 8 * rideV : rf * (aiming ? 0.8 : 1) + rf * cam.speedK * (0.04 + 0.08 * Math.min(fun.camMotion, 1)) + rf * rideK * (0.02 + 0.13 * rideV)), 0.3, dt); fov = cam.f;
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    // the lens, for whoever draws depth of field or motion blur
+    lens.focus = camera.position.distanceTo(U.uFocus.value); lens.fov = fov; lens.cut = cam.wasCut || !!window.triton.freeCam; lens.motion = fun.camMotion;
+    if (lens.cut || dt <= 0) lens.vel.set(0, 0, 0); else lens.vel.subVectors(camera.position, cam.prev).divideScalar(dt);
+    lens.speed = lens.vel.length(); cam.prev.copy(camera.position);
     reticle?.classList.toggle('on', aiming || firstPerson);
     if (fun) { // web aim zone: shown while web swing is on; the marker shows where a web goes (or is)
       const show = fun.has('web') && !riding && !window.triton.freeCam;
