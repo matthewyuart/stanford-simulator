@@ -2629,7 +2629,7 @@ function forest(scene, protos, noCast, renderer) {
       } }
       s.nAll = n;
       if (n !== s.parts[0].count) dirty = true;
-      if (dirty) for (const im of s.parts) { im.count = n; im.instanceMatrix.needsUpdate = true; }
+      if (dirty) for (const im of s.parts) { const a = im.instanceMatrix; im.count = n; a.clearUpdateRanges?.(); a.addUpdateRange?.(0, n * 16); a.needsUpdate = true; } // only the slots in use: the whole buffer (2500-6000 slots a part) was ~5 MB a frame while moving
     }
   };
   const shadowPass = on => { for (const s of sets) if (s.cast && s.nAll !== undefined) for (const im of s.parts) im.count = on ? s.nCast : s.nAll; };
@@ -3210,6 +3210,9 @@ createApp({
     stage('grass');
     const propsUpdate = streetProps(scene);
     const odFrom = scene.children.length; outdoorLandmarks(scene); stage('props');
+    // Every material exists by now: hand the shaders to the driver, which compiles them on its own threads while the rest of the
+    // world is built here (kit.js waits for them before the first frame). Into a render target, as the scene is drawn (kit.js).
+    { const rt = new THREE.WebGLRenderTarget(1, 1); renderer.setRenderTarget(rt); renderer.compile(scene, camera); renderer.setRenderTarget(null); rt.dispose(); stage('compileStart'); }
     { // flat surfaces: building chunks, then every landmark mesh (they win ties)
       const t0 = performance.now(), srcs = stanfordDebugLayers.buildings.map(m => ({ P: m.geometry.attributes.position.array, N: m.geometry.attributes.normal.array, double: true, geo: m.geometry }));
       const meshes = [], uses = new Map();

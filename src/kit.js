@@ -1590,7 +1590,24 @@ export function createApp(cfg) {
     frame();
   };
   setQuality(store.get('triton.quality') || 'auto');
-  { const t0 = performance.now(); renderer.compileAsync(scene, camera).then(() => { performance.measure('load:compileAsync', { start: t0, end: performance.now() }); renderer.setAnimationLoop(paced); }); }
+  { const t0 = performance.now();
+    // Compile for where things are really drawn. The scene goes to a render target (linear output), not the canvas: compiled for the
+    // canvas, every program was the wrong variant, so the first frame built the visible ones again, synchronously, and each kind first
+    // seen later (a bike rack's coloured instances, at the Oval) stalled a frame for about a second. The sun's depth pass draws with
+    // one material in a few shapes (plain, instanced, instanced with colours, skinned): one stand-in object of each kind.
+    if (sun) {
+      const kinds = new Set(), stand = new THREE.Scene();
+      scene.traverse(o => {
+        if (!o.isMesh || !o.geometry) return;
+        const k = (o.isInstancedMesh ? 1 : 0) | (o.instanceColor ? 2 : 0) | (o.isSkinnedMesh ? 4 : 0) | (o.geometry.morphAttributes?.position ? 8 : 0);
+        if (kinds.has(k)) return; kinds.add(k);
+        const p = Object.create(o); p.material = sun.depthMat; p.children = []; stand.children.push(p);
+      });
+      renderer.setRenderTarget(sun.rt); renderer.compile(stand, sun.cam, scene);
+    }
+    renderer.setRenderTarget(composer.rt ?? composer.renderTarget1 ?? null);
+    const compiled = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null);
+    compiled.then(() => { performance.measure('load:compileAsync', { start: t0, end: performance.now() }); renderer.setAnimationLoop(paced); }); }
   // Debug: render frames on demand (works even when the tab isn't painting) and post a PNG to the dev server.
   window.triton.snap = async (name = 'snap', frames = 6) => {
     for (let i = 0; i < frames; i++) frame(0, true);
