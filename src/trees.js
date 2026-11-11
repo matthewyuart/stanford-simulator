@@ -71,8 +71,6 @@ export function crownTexture(style) {
     lobes.push([S / 2 + Math.cos(a) * d, S / 2 + Math.sin(a) * d * (style === 'euc' ? 0.6 : 0.92) - (style === 'euc' ? S * 0.1 : 0), S * (0.15 + 0.04 * rnd())]);
   }
   const heart = { oak: 0.74, fine: 0.62, euc: 0.4, needle: 0.6 }[style];
-  x.fillStyle = 'rgb(62,62,62)';
-  for (const [lx, ly, lr] of lobes) { x.beginPath(); x.arc(lx, ly, lr * heart, 0, 7); x.fill(); }
   const leaves = [], N = { oak: 170, fine: 210, euc: 64, needle: 230 }[style];
   for (let i = 0; i < N; i++) {
     const [lx, ly, lr] = lobes[Math.floor(rnd() * lobes.length)], a = rnd() * Math.PI * 2, e = Math.sqrt(rnd()), d = lr * e;
@@ -84,6 +82,9 @@ export function crownTexture(style) {
     else { len = S * (0.05 + 0.03 * rnd()); wid = len * 0.2; ang = out + (rnd() - 0.5) * 1.1; }
     leaves.push([px, py, ang, len, wid, 112 + 88 * e + 34 * (1 - py / S) + rnd() * 34, rnd() - 0.5]);
   }
+  for (const [lx, ly, lr] of lobes) for (let j = 0; j < (style === 'euc' ? 9 : 16); j++) { // the bough's heart: dark leaves, never a disc
+    const a = rnd() * Math.PI * 2, d = lr * heart * 0.85 * Math.sqrt(rnd()), len = S * (style === 'euc' ? 0.2 : 0.085 + 0.04 * rnd());
+    leaves.push([lx + Math.cos(a) * d, ly + Math.sin(a) * d, style === 'euc' ? Math.PI / 2 + (rnd() - 0.5) : rnd() * Math.PI * 2, len, len * (style === 'oak' ? 0.5 : style === 'euc' ? 0.16 : 0.3), 56 + rnd() * 26, rnd() - 0.5]); }
   leaves.sort((a, b) => a[5] - b[5]); // darker inner leaves first, the light outer ones over them
   for (const [px, py, ang, len, wid, v, bend] of leaves) {
     x.save(); x.translate(px, py); x.rotate(ang);
@@ -208,7 +209,7 @@ import { leafMaterial } from './nature.js';
 // gap plane), so the map holds how much foliage is overhead and how high. Shared by every tree; only the sun camera
 // draws it (stanford.js forest puts the casters in their own scene).
 export const canopyCasterMat = new THREE.ShaderMaterial({
-  uniforms: { uKomoA: U.uKomoA, uLodFade: { value: new THREE.Vector3() }, uAmt: { value: 1 } },
+  uniforms: { uKomoA: U.uKomoA, uLodFade: { value: new THREE.Vector3() }, uAmt: { value: new THREE.Vector2(1, 0) } }, // uAmt: broadleaf mass, palm frond mass
   vertexShader: /* glsl */`
     varying float vY;
     void main(){
@@ -217,7 +218,7 @@ export const canopyCasterMat = new THREE.ShaderMaterial({
       m = modelMatrix * instanceMatrix;
       #endif
       vec4 wp = m * vec4(position, 1.0); vY = wp.y; gl_Position = projectionMatrix * viewMatrix * wp; }`,
-  fragmentShader: /* glsl */`uniform vec4 uKomoA; uniform float uAmt; varying float vY; void main(){ gl_FragColor = vec4(1.0, vY - uKomoA.z, 0.0, 1.0) * uAmt; }`,
+  fragmentShader: /* glsl */`uniform vec4 uKomoA; uniform vec2 uAmt; varying float vY; void main(){ gl_FragColor = vec4(uAmt.x, (vY - uKomoA.z) * (uAmt.x + uAmt.y), uAmt.y, 1.0); }`,
   blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, depthTest: false, depthWrite: false,
 });
 
@@ -290,7 +291,7 @@ export function branchTree(seed, P) {
     }
     if (level === 0 && P.flare > 0) rads[1] = rad * (1 + P.flare * 0.35);
     tube(pts, rads, Math.max(3, Math.round(P.radial) - level), wood);
-    if (level < 2) tube(pts, rads, level ? 4 : 6, stem); // trunk and limbs: what casts a solid shadow
+    if (!level) tube(pts, rads, 5, stem); // the trunk: what casts a solid shadow (the limbs' are lost in the crown's shade)
     return { pts, rads, len, level };
   };
   const sample = (b, t) => { // point and radius at fraction t along a branch
@@ -494,11 +495,11 @@ void main(){
   camFade(vWorld); lodFade(vOrigin);
   vec3 col = vCol * mix(1.0, 0.5 + 0.72 * texture2D(uMap, vUv * uTile).r, vF.x); // vF.x: how much of the scar pattern shows
   vec3 n = normalize(vN);
-  col = komoGlow(toonShade(col, n, dot(n, uLightDir), shadowAt(vWorld + n * 0.08), uShade * uShadeScale));
+  col = toonShade(col, n, dot(n, uLightDir), shadowSoft(vWorld + n * 0.08), uShade * uShadeScale); // (no sun flecks on palm trunks)
   gl_FragColor = vec4(applyFog(col, vWorld), 1.0);
 }`;
 const frondCasterMat = canopyCasterMat.clone(); // (clone copies the uniforms: tie the shared ones back)
-frondCasterMat.uniforms.uKomoA = U.uKomoA; frondCasterMat.uniforms.uAmt.value = 0.4; frondCasterMat.side = THREE.DoubleSide;
+frondCasterMat.uniforms.uKomoA = U.uKomoA; frondCasterMat.uniforms.uAmt.value = new THREE.Vector2(0, 1); frondCasterMat.side = THREE.DoubleSide;
 const palmFrondMat = P => new THREE.ShaderMaterial({
   side: THREE.DoubleSide, defines: { FROND: 1 }, vertexShader: PALM_VS, fragmentShader: FROND_FS,
   uniforms: { ...U, uMap: { value: frondTexture() }, uSway: { value: P.sway ?? 1 }, uTint: { value: 0.6 }, uLodFade: { value: new V3() },
@@ -555,10 +556,6 @@ export function palmTree(seed, P, { height } = {}) {
     }
   }
   const head = axis(top0 - 0.1), core = col(P.frond[0]).multiplyScalar(0.62), coreTop = col(P.frond[1]).lerp(col(P.frond[2]), 0.5);
-  { const g = new THREE.IcosahedronGeometry(1, 1), p = g.attributes.position, b = W.P.length / 3, cr = (P.frondLen ?? 5) * 0.17; // the crown's dark core, sitting on the pineapple
-    for (let i = 0; i < p.count; i++) { const x = p.getX(i), y = p.getY(i), z = p.getZ(i); W.P.push(head.x + x * cr, head.y + 0.95 * cr + y * cr, head.z + z * cr); W.N.push(x, y, z); W.UV.push(0, 0); W.I.push(b + i);
-      tmp.copy(core).lerp(coreTop, ss(y, -0.2, 0.8)); WC.push(tmp.r, tmp.g, tmp.b); WF.push(0, 0, 0, 0); } // from above it is the crown's sunlit heart
-    g.dispose(); }
   for (let i = 0, n = Math.round(P.fruit ?? 5); i < n; i++) { // date stalks: an arching stem ending in a spray of hanging strands
     const a = (i + rr(0.1, 0.9)) / n * 6.283, out = new V3(Math.cos(a), 0, Math.sin(a)), tan = new V3(-out.z, 0, out.x), y = H + knobH * rr(0.72, 0.9);
     const p0 = axis(y).addScaledVector(out, rad(y) * 0.8), p1 = p0.clone().addScaledVector(out, 0.75).addScaledVector(up, 0.3), p2 = p1.clone().addScaledVector(out, 0.6).addScaledVector(up, -0.2);
@@ -615,11 +612,12 @@ export function palmTree(seed, P, { height } = {}) {
   g.add(new THREE.Mesh(frondGeo, palmFrondMat(P)));
   // Shadow: shadow-only casters (layer 1), so what a palm casts never depends on which palms the view is drawing
   // (stanford.js forest fills casters by place, drawn trees by view). The trunk casts solid into the sun's depth map; the
-  // fronds go into the canopy map as thin foliage (each card under half a leaf mass), so the crown throws feathered,
-  // fleck-broken shade like the other trees (kit.js SHADOW).
+  // crown goes into the canopy map's palm channel as one plain disc (single fronds would blotch), so it throws a soft
+  // round shade, never flecks (kit.js SHADOW).
   for (const m of g.children.slice()) m.userData.noCast = true;
-  { const c = new THREE.Mesh(woodGeo, styleMat('#000', '#000', 0, 1)); c.layers.set(1); c.userData.shadowOnly = true; g.add(c);
-    const f = new THREE.Mesh(frondGeo, frondCasterMat); f.layers.set(1); f.userData.shadowOnly = f.userData.canopy = true; g.add(f); }
+  { const T = { P: [], N: [], UV: [], I: [] }; tube(ys.map(axis), ys.map(rad), 6, T); // a plain column: the stubs and stalks don't show in a shadow
+    const c = new THREE.Mesh(toGeo(T), styleMat('#000', '#000', 0, 1)); c.layers.set(1); c.userData.shadowOnly = true; g.add(c);
+    const f = new THREE.Mesh(new THREE.CircleGeometry(reach * 0.82, 18).rotateX(-Math.PI / 2).translate(head.x, top0, head.z), frondCasterMat); f.layers.set(1); f.userData.shadowOnly = f.userData.canopy = true; g.add(f); }
   return { group: g, leaves: null, trunkR: tr * (1 + flare * 0.6), size: [top, reach], low };
 }
 
