@@ -406,6 +406,110 @@ export default {
         "rock": "#3b4a3c"
       }
     },
+    "redHoop": {
+      "label": "Red Hoop Fountain (Green Library east entrance, by Coupa)",
+      "on": true,
+      "osm": null,
+      "x": 247.3,
+      "z": 110.8,
+      "rot": 14.6,
+      "level": -0.6,
+      "basin": {
+        "r": 4.808,
+        "sides": 4,
+        "h": 0,
+        "lip": 0.495,
+        "depth": 0.12,
+        "stretch": 1,
+        "ripple": {
+          "deep": "#1d3446",
+          "mid": "#2c4d63",
+          "hi": "#7c9fb2",
+          "foam": "#f2f7f8",
+          "glint": "#b9d3e0",
+          "glints": 120,
+          "fine": 0.2
+        }
+      },
+      "tiers": [],
+      "spout": {
+        "h": 0,
+        "r": 0.2
+      },
+      "hub": {
+        "r": 0,
+        "h": 0
+      },
+      "jet": {
+        "h": 0,
+        "w": 0.1,
+        "crown": 0
+      },
+      "ring": {
+        "n": 0,
+        "r": 0,
+        "h": 0,
+        "w": 0.1,
+        "line": false
+      },
+      "hoop": {
+        "r": 3,
+        "y": 2.55,
+        "tube": 0.16,
+        "legs": [-90, -125],
+        "strands": 130,
+        "w": 0.05,
+        "spots": 30,
+        "foam": 0.3
+      },
+      "terrace": {
+        "rise": 0.18,
+        "n": [6, 5, 2, 6],
+        "tread": [0.65, 0.36, 0.78, 0.76]
+      },
+      "plaza": {
+        "r": 0
+      },
+      "seats": {
+        "n": 0,
+        "r": 10,
+        "arc": 0.2,
+        "rot": 0,
+        "tube": 0.35,
+        "h": 1.2
+      },
+      "claw": {
+        "n": 0,
+        "scale": 1,
+        "spread": 1,
+        "width": 1,
+        "twist": 1.1,
+        "curl": 1,
+        "rock": 1
+      },
+      "col": {
+        "stone": "#d3ccbc",
+        "water": "#2c4d63",
+        "tierWater": "#6fa4b0",
+        "plaza": "#c9b8a0",
+        "seat": "#d0c8b7",
+        "step": "#c9c1af",
+        "hoop": "#c43a2c",
+        "curtain": [
+          "#a9c6d2",
+          "#f4f9fa"
+        ],
+        "jet": [
+          "#d7e8ea",
+          "#ffffff"
+        ],
+        "bronze": [
+          "#3f5a48",
+          "#7aa38c"
+        ],
+        "rock": "#3b4a3c"
+      }
+    },
     "quadSouth": {
       "label": "South of the Main Quad (Mech. Eng.)",
       "on": false,

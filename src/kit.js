@@ -1726,10 +1726,7 @@ export function createApp(cfg) {
   }
   const pivot = pos.clone().add(new V3(0, 1.55, 0));
   let camDist = RIGS[rig].dist, fov = rigFov(RIGS[rig]), shoulder = 0.55;
-  // The rig is operated like a film camera, not bolted to the character: it follows on critically damped springs
-  // (softer vertically), leads the way the character moves, frames them off-centre and a little low when they
-  // stand, breathes when idle, steps faintly with a walk, dollies out and widens with speed, and cuts cleanly on a
-  // teleport. Settings > Display > Camera motion scales all of it (0 = the rigid rig; the OS "reduce motion" default).
+  // The follow rig (see the frame loop): plain damped follow, eased zoom and dolly, a clean cut on a teleport.
   const cam = { zoom, zv: 0, d: RIGS[rig].dist, dv: 0, f: fov, fv: 0, pan: 0, panV: 0, tilt: 0, tiltV: 0, stand: 0, speedK: 0, cut: true, wasCut: true,
     last: pos.clone(), pv: new V3(), prev: new V3() };
   pivot.vx_ = pivot.vy_ = pivot.vz_ = 0; // the follow point's velocity (its springs' state)
@@ -1740,14 +1737,20 @@ export function createApp(cfg) {
   // what a lens needs (depth of field, motion blur), for the post chain to read: focus distance to the character (m),
   // vertical fov (deg), the camera's velocity (m/s, world), and whether this frame is a cut
   const lens = window.triton.lens = { focus: RIGS[rig].dist, fov, vel: new V3(), speed: 0, cut: true, subject: U.uFocus.value, motion: 1 };
-  fun.addRow('display', { type: 'range', label: 'Camera motion', min: 0, max: 150, step: 10, get: () => Math.round(fun.camMotion * 100), set: v => { fun.camMotion = v / 100; }, fmt: v => +v ? `${v}%` : 'Off' });
   const ray = new THREE.Raycaster();
   const fwd = new V3(), right = new V3(), wish = new V3(), back = new V3(), origin = new V3();
   const clock = new THREE.Clock();
 
   const frameHooks = []; window.triton.onFrame = fn => frameHooks.push(fn); // per-frame callbacks (net.js)
+  let dtMean = 0;
   const frame = (_, bench = false) => {
-    const raw = clock.getDelta(), dt = bench ? 1 / 30 : Math.min(raw, 0.05), t = clock.elapsedTime; // stepped (debug) frames advance 1/30 s
+    // Frame time, steadied: the timer's delta wobbles a millisecond or two around the display's real interval, and
+    // moving the world by that wobble shows as a fine shake of everything against the camera. While frames are
+    // regular the step is their running mean; a real hitch (or a change of rate) is taken as it is.
+    const raw = clock.getDelta(); let dt = Math.min(raw, 0.05);
+    if (bench) dt = 1 / 30; // stepped (debug) frames advance 1/30 s
+    else { dtMean = dtMean > 0 && Math.abs(dt - dtMean) < 0.35 * dtMean ? dtMean + (dt - dtMean) * 0.1 : dt; dt = dtMean; }
+    const t = clock.elapsedTime;
     if (!bench) govern(raw, capMs(performance.now()));
     frames++;
     const R = RIGS[rig];
@@ -1806,57 +1809,37 @@ export function createApp(cfg) {
     const rideK = avatar ? avatar.rideAmount : 0, rideV = avatar?.riding ? avatar.speed / 9 : 0;
     if (riding) sprint = false; // the riding camera has its own speed response
 
-    // camera rig: the follow point chases the character on springs (soft vertically: stairs, platforms, jumps)
-    const M = firstPerson ? 0 : fun.camMotion, Mc = Math.min(M, 1), tanH = Math.tan(fov * Math.PI / 360);
-    const cut = cam.cut || pos.distanceTo(cam.last) > Math.max(4, (speed + Math.abs(vy)) * dt * 4 + 1); // spawn / teleport: a clean cut, nothing swings
-    if (dt > 0 && !cut) { const k = 1 - Math.exp(-12 * dt); cam.pv.x += ((pos.x - cam.last.x) / dt - cam.pv.x) * k; cam.pv.y += ((pos.y - cam.last.y) / dt - cam.pv.y) * k; cam.pv.z += ((pos.z - cam.last.z) / dt - cam.pv.z) * k; }
-    if (cut) cam.pv.set(0, 0, 0);
+    // camera rig: the original smooth follow. The pivot tracks the character with plain exponential damping (tight
+    // horizontally, softer vertically for stairs and jumps) and the camera looks straight down its own line. No
+    // springs fed by a per-frame velocity estimate, no pan/tilt composition, no bob: those read as camera shake
+    // whenever frame times were uneven. A teleport or respawn is a clean cut.
+    const cut = cam.cut || pos.distanceTo(cam.last) > Math.max(4, (speed + Math.abs(vy)) * dt * 4 + 1);
     cam.last.copy(pos);
-    const Th = 0.05 + 0.13 * Mc, Tv = (air ? 0.2 + 0.25 * Mc : 0.14 + 0.14 * Mc) / (1 + 2 * Math.max(0, Math.abs(pos.y + 1.55 - pivot.y) - 1.2)); // never let them leave the frame
-    const lead = Th * 0.72; // feed the velocity forward: the lag is felt on a start, a stop or a turn, not at a steady run
     const ty = pos.y + 1.55 - 0.2 * rideK; // lower while riding
-    if (cut) { pivot.set(pos.x, ty, pos.z); pivot.vx_ = pivot.vy_ = pivot.vz_ = 0; }
-    else { smoothDamp(pivot, 'x', 'vx_', pos.x + cam.pv.x * lead, Th, dt); smoothDamp(pivot, 'z', 'vz_', pos.z + cam.pv.z * lead, Th, dt); smoothDamp(pivot, 'y', 'vy_', ty, Tv, dt); }
+    if (cut) pivot.set(pos.x, ty, pos.z);
+    else if (dt > 0) { // exact for a target that moved steadily through the frame: the lag is speed / rate whatever the frame time, so uneven frames do not shake it
+      const fol = (x, t0, t1, k) => { const lag = (t1 - t0) / (k * dt); return t1 - lag + (x - t0 + lag) * Math.exp(-k * dt); };
+      pivot.x = fol(pivot.x, cam.prev.x, pos.x, 20); pivot.z = fol(pivot.z, cam.prev.z, pos.z, 20); pivot.y = fol(pivot.y, cam.prev.y, ty, 7);
+    }
+    cam.prev.set(pos.x, ty, pos.z);
     if (avatar) avatar.chest(U.uFocus.value); else U.uFocus.value.set(pos.x, pos.y + 1.2, pos.z);
     shoulder = damp(shoulder, side * (aiming ? 0.75 : 0.55) * Math.min(1, R.dist / 6 + 0.4), 8, dt);
     origin.copy(pivot).addScaledVector(right, shoulder);
-    // a walk is felt in the frame: a few millimetres of footfall, gone by a sprint (and with Camera motion off)
-    const gait = avatar?.gait, stepK = gait ? gait.amount * (1 - smooth01(Math.min(1, Math.max(0, (speed - 2) / 3.5)))) : 0;
-    // (no footstep bob and no handheld drift: the follow is a smooth glide; they read as camera shake)
 
     back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
-    // standing still the operator settles: eases in a touch, tilts up so the character sits lower under more sky
-    cam.stand = speed < 0.25 && !air && !riding ? cam.stand + dt : 0;
-    const settle = smooth01(Math.min(1, Math.max(0, (cam.stand - 0.8) / 2.5)));
-    // speed: dolly out and widen as a continuous function of how fast you go (sprint, bike), eased
+    // speed: dolly out a little as you go faster (sprint, the Fun-mode dash), eased
     const speedK = riding ? 0 : smooth01(Math.min(1, Math.max(0, (speed - 4) / 16)));
-    cam.speedK = speedK;
-    smoothDamp(cam, 'zoom', 'zv', zoom, cut ? 1e-3 : 0.14, dt); // the wheel eases
+    cam.speedK = damp(cam.speedK, speedK, 3, dt);
+    cam.zoom = cut ? zoom : damp(cam.zoom, zoom, 10, dt); // the wheel eases
     // looking up pulls the camera in toward the character (Skyrim-style), aiming tightens
-    let want = R.dist * cam.zoom * (aiming ? 0.62 : 1) * (1 + speedK * (0.05 + 0.1 * Mc)) * (1 - 0.05 * settle * Mc) * (1 + rideK * (0.2 + 0.12 * rideV)) * (pitch < 0 ? 1 + pitch * 0.55 : 1);
+    let want = R.dist * cam.zoom * (aiming ? 0.62 : 1) * (1 + cam.speedK * 0.18) * (1 + rideK * (0.2 + 0.12 * rideV)) * (pitch < 0 ? 1 + pitch * 0.55 : 1);
     ray.set(origin, back); ray.far = want + 0.3;
     const hitD = world.cameraRay ? world.cameraRay(ray) : ray.intersectObjects(world.solids, true)[0]?.distance ?? Infinity;
-    const blocked = hitD < Infinity;
-    if (blocked) want = Math.max(0.6, hitD - 0.35);
-    if (cut) { camDist = want; cam.dv = 0; }
-    else if (blocked && want < camDist) { camDist = damp(camDist, want, 30, dt); cam.dv = 0; } // a wall: in at once
-    else { cam.d = camDist; smoothDamp(cam, 'd', 'dv', want, 0.22 + 0.3 * Mc, dt); camDist = cam.d; } // everything else is a dolly move
+    if (hitD < Infinity) want = Math.max(0.6, hitD - 0.35);
+    camDist = cut ? want : want < camDist ? damp(camDist, want, 30, dt) : damp(camDist, want, 4, dt); // snap in, ease out
     camera.position.copy(origin).addScaledVector(back, camDist);
     camera.position.y = Math.max(heightAt(camera.position.x, camera.position.z) + 0.4, camera.position.y);
-    // composition: the operator pans and tilts off the follow point. Rule of thirds on a wide screen (the shoulder
-    // offset already gives it on a tall one); lead room toward the way the character moves across the frame; more
-    // sky when standing; and, idle, the slow drift of a camera on a shoulder. The horizon stays level.
-    const tanW = tanH * camera.aspect, ndc = Math.abs(shoulder) / (Math.max(camDist, 0.6) * tanW);
-    const thirds = aiming ? 0 : Math.sign(shoulder) * Math.atan(Math.max(0, 0.22 - ndc) * tanW) * Math.min(1, camDist / 3);
-    const vr = cam.pv.x * right.x + cam.pv.z * right.z, across = Math.sign(vr) * Math.min(1, Math.abs(vr) / 9);
-    const still = settle * (blocked ? 0.3 : 1) * (1 - smooth01(Math.min(1, Math.max(0, (Math.abs(pitch - 0.18) - 0.25) / 0.4))));
-    smoothDamp(cam, 'pan', 'panV', aiming ? thirds : thirds + across * 0.055 * Mc, cut ? 1e-3 : 0.55, dt);
-    smoothDamp(cam, 'tilt', 'tiltV', aiming ? 0 : (0.05 * still + 0.012 * (1 - settle)) * Mc, cut ? 1e-3 : 0.9, dt);
-    const hh = 0; // handheld drift off (see above)
-    const dPan = hh * 0.0021 * (Math.sin(t * 0.43 + 1.3) + 0.6 * Math.sin(t * 0.97 + 4.1) + 0.25 * Math.sin(t * 2.3 + 0.7));
-    const dTilt = hh * 0.0017 * (Math.sin(t * 0.37 + 2.9) + 0.6 * Math.sin(t * 1.13 + 0.4) + 0.25 * Math.sin(t * 2.7 + 5.2));
-    const ly = yaw - cam.pan - dPan, lp = pitch - cam.tilt - dTilt, cl = Math.cos(lp);
-    camera.lookAt(camera.position.x - Math.sin(ly) * cl, camera.position.y - Math.sin(lp), camera.position.z - Math.cos(ly) * cl);
+    camera.lookAt(origin.x - back.x, origin.y - back.y, origin.z - back.z);
     cam.cut = false; cam.wasCut = cut;
 
     // the web: shoots out over 0.08 s from the raised hand to the anchor

@@ -164,6 +164,9 @@ gradePad(GI, [[-12, -6], [-0.2, -6], [-0.2, 35], [-12, 35]].map(p => BOOK_XY(...
 const TERMAN_XY = (u, v) => [-285.6 + 0.96771 * u - 0.25207 * v, 162.9 + 0.25207 * u + 0.96771 * v];
 const TERMAN_DG = [[-31, -14], [14, -16], [22.5, -10], [22.5, 7], [-31, 7.5]].map(p => TERMAN_XY(...p));
 const TERMAN_LAWN = [[-52, -30], [34, -30], [38, 26], [-52, 30]].map(p => TERMAN_XY(...p)); // irrigated, not the dry grass around it
+// The Red Hoop Fountain's sunken pool and seat steps by Green Library's east entrance (fountain-presets.js redHoop): the
+// notch the OSM lawn leaves for it, paved so no grass grows through the steps
+const RED_HOOP = [[-7.8, -5.35], [5.7, -5.35], [5.7, 8.4], [-7.8, 8.4]].map(([u, v]) => [247.3 + 0.96771 * u - 0.25207 * v, 110.8 + 0.25207 * u + 0.96771 * v]);
 const TANNER_RING = Array.from({ length: 36 }, (_, i) => [305.6 + 17 * Math.cos(i * Math.PI / 18), -104.6 + 17 * Math.sin(i * Math.PI / 18)]);
 const inTanner = (x, z) => Math.hypot(x - 305.6, z + 104.6) < 17.6;
 gradePad(GI, TERMAN_DG, 2.02, 2.5);
@@ -689,7 +692,7 @@ function paintDinkPlaza(c) { // dark asphalt with brick strips: fanning off the 
   c.stroke(); c.restore();
 }
 const CLAW_PLAZA = Array.from({ length: 48 }, (_, i) => [72 + 11.8 * Math.cos(i / 48 * 2 * Math.PI), 269 + 11.8 * Math.sin(i / 48 * 2 * Math.PI)]); // White Plaza's fountain stands in paving, out past its ring of seat walls (fountain-presets.js claw)
-const PAVED = [CLAW_PLAZA, DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts).map(r => (r.osm = true, r)), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r), osm: !!r.osm }));
+const PAVED = [CLAW_PLAZA, DINK_PLAZA, DINK_BED, AOERC_DECK, AOERC_PLAZA, AOERC_DIRT, ACSR_PLAZA, ...LATHROP_PADS, ...LITTLE_PADS, ...STAD_PAVED, ...KMC_PAVED,TRAITEL_WALK, TRAITEL_COURT, ...TRAITEL_BEDS, GES_PASS, SHRIRAM_APRON, SHRIRAM_OVAL, OVAL_GARDEN, PNG_GARDEN,HP_PLAZA,HP_DIRT, BOOK_APRON, BOOK_LINK, ...WINDHOVER_PADS,...ROBLE_PADS, ...data.paved.map(pts).map(r => (r.osm = true, r)), ...PAD_RINGS, BRAUN_APRON, SEQ_PLAZA, ...SEQ_SUNK.map(z => z.r).map(([u0, u1, v0, v1]) => [[u0, v0], [u1, v0], [u1, v1], [u0, v1]].map(p => SEQ_FRAME(...p))), COURT_PAD, WILBUR_PLAZA, ...WILBUR_COURTS, FLOMO_COURT, FLOMO_ENTRY, COUPA_PATIO, ...CODA_PADS, ...STERN_ENTRIES, GSE_COURT, AFDC_PLAZA, AFDC_PATIO, AFDC_YARD, RODIN_DG, RODIN_TERRACE, RODIN_APRON, SEQ_SLAB, CANTOR_FORECOURT, TERMAN_DG, RED_HOOP, TRES.W, TRES.E, TRES.N, TRES.S, ...TRES.BED].map(r => ({ r, box: bbox(r), osm: !!r.osm }));
 const PAVED_OVER = PAVED.filter(a => !a.osm); // laid by hand, and painted over the mapped roads
 function paintBookstoreApron(c, fine) { // after the roads: interlocking pavers in a staggered bond, darker patches of wear, mulch beds and tree pits
   if (!inView(bbox(BOOK_APRON)) && !inView(bbox(BOOK_LINK))) return;

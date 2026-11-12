@@ -29,7 +29,7 @@ const vcGeo = (THREE, pos, nor, col) => { const g = new THREE.BufferGeometry(); 
 
 function waterSheet(THREE, S, hu, hv, y, spots, foamR) { // the pool as one vertex-coloured sheet, finer round each bubbler
   const deep = rgb(THREE, S.deep), mid = rgb(THREE, S.mid), hi = rgb(THREE, S.hi), foam = rgb(THREE, S.foam);
-  const lines = (h, coarse, near) => { const a = []; for (let t = -h; t < h - 0.05; t += near(t) ? 0.3 : coarse) a.push(t); a.push(h); return a; };
+  const fine = S.fine ?? 0.3, lines = (h, coarse, near) => { const a = []; for (let t = -h; t < h - 0.05; t += near(t) ? fine : coarse) a.push(t); a.push(h); return a; };
   const us = lines(hu, 0.9, u => spots.some(s => Math.abs(u - s[0]) < 2.1)), vs = lines(hv, 0.75, v => spots.some(s => Math.abs(v - s[1]) < 2.1));
   const colour = (u, v) => {
     let c = mix3(deep, mid, sstep(0.28, 0.72, vnoise(u * 0.42 + 3, v * 0.8 + 7) * 0.65 + vnoise(u * 1.3, v * 2.1) * 0.35));
@@ -92,6 +92,28 @@ function bubblerGeo(THREE, C, u, v, y, h, w, seed) { // a foam column: a ragged 
     const a = hash2(k, seed) * Math.PI * 2, r = w * (0.9 + hash2(k, seed + 1) * 1.1), yy = h * (0.08 + hash2(k, seed + 2) * 0.72), s = 0.014 + hash2(k, seed + 3) * 0.022, x = u + Math.cos(a) * r, z = v + Math.sin(a) * r, Y = y + yy;
     const q = [[x, Y + s, z], [x + s, Y - s, z + s], [x - s, Y - s, z + s], [x, Y - s, z - s]];
     for (const i of [0, 1, 3, 0, 2, 1, 0, 3, 2, 1, 2, 3]) { pos.push(...q[i]); nor.push(0, 1, 0); col.push(...hi); }
+  }
+  return vcGeo(THREE, pos, nor, col);
+}
+
+// The Red Hoop's rain curtain (Commons "Fountain outside Green Library", siegelr "fountain bike", Google Maps visitor
+// photos): thin straight streams all round the underside of the ring, unbroken at the top and parting into drops lower
+// down. Each stream is a three-sided prism (seen from any side, no double faces), pale glassy blue going white below.
+function curtainGeo(THREE, H, C, yTop, yBot) {
+  const lo = rgb(THREE, C.curtain[0]), hi = rgb(THREE, C.curtain[1]), pos = [], nor = [], col = [], span = yTop - yBot;
+  for (let k = 0; k < H.strands; k++) {
+    const a = (k + hash2(k, 1) * 0.7) / H.strands * Math.PI * 2, r = H.r + (hash2(k, 2) - 0.5) * H.tube, w = H.w * (0.6 + hash2(k, 3) * 0.8), tone = hash2(k, 4);
+    const cu = Math.cos(a), cv = Math.sin(a), su = -cv, sv = cu; // radial and tangent
+    const brk = yBot + span * (0.12 + hash2(k, 5) * 0.4), segs = [[brk, yTop]]; // one long stream from the pipe, then drops
+    for (let y = brk - 0.06 - hash2(k, 6) * 0.1, j = 0; y > yBot + 0.02; j++) { const L = 0.1 + hash2(k, j + 7) * 0.28; segs.push([Math.max(yBot, y - L), y]); y -= L + 0.05 + hash2(k, j + 31) * 0.12; }
+    const corner = i => { const t = i / 3 * Math.PI * 2 + a; return [Math.cos(t), Math.sin(t)]; };
+    for (const [y0, y1] of segs) for (let i = 0; i < 3; i++) {
+      const [p, q] = [corner(i), corner(i + 1)], m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2], ml = Math.hypot(...m) || 1;
+      const at = (c, y) => [cu * r + c[0] * w * 0.6, y, cv * r + c[1] * w * 0.6];
+      const shade = y => mix3(lo, hi, Math.min(1, 0.25 + tone * 0.35 + (1 - (y - yBot) / span) * 0.45));
+      const n = [m[0] / ml * 0.55, 0.83, m[1] / ml * 0.55]; // leaning up: lit all the way down, no hard two-tone across a stream
+      for (const [c, y] of [[p, y0], [q, y1], [q, y0], [p, y0], [p, y1], [q, y1]]) { pos.push(...at(c, y)); nor.push(...n); col.push(...shade(y)); }
+    }
   }
   return vcGeo(THREE, pos, nor, col);
 }
@@ -179,9 +201,47 @@ export function fountainParts(THREE, P, drop = 0.2) {
     }
   }
   if (jets.length) add(jets, [C.jet[0], C.jet[1], water, Math.max(water + 0.5, jetTop)]);
+  // ---- hoop: a red pipe ring held up on two legs, raining a curtain all round into a foam ring on the water
+  const Hp = P.hoop;
+  if (Hp && Hp.r > 0) {
+    const yc = water + Hp.y, gs = [new THREE.TorusGeometry(Hp.r, Hp.tube, 8, 72).rotateX(Math.PI / 2).translate(0, yc, 0)];
+    for (const d of Hp.legs) { // straight down into the pool, a round elbow where each leg meets the ring
+      const u = Math.cos(d * D2R) * Hp.r, v = Math.sin(d * D2R) * Hp.r;
+      gs.push(cyl(Hp.tube, Hp.tube, water - 0.3, yc, 10, true).translate(u, 0, v), new THREE.SphereGeometry(Hp.tube * 1.04, 10, 6).translate(u, yc, v));
+    }
+    add(gs, C.hoop);
+    parts.push([[curtainGeo(THREE, Hp, C, yc - Hp.tube * 0.7, water)], C.water, true]);
+    for (let k = 0; k < Hp.spots; k++) { const a = k / Hp.spots * Math.PI * 2; spots.push([Math.cos(a) * Hp.r, Math.sin(a) * Hp.r]); }
+  }
+  // ---- terrace: a flight of seat steps up from the coping on each side of a square sunken basin (u-, u+, v-, v+), so
+  // each side can climb to its own grade; ring i is a level band all round, the sides that ran out of treads drop out
+  const Tr = P.terrace;
+  if (Tr && B.r > 0 && sides === 4) {
+    const c0 = outer * Math.cos(a0), ext = (k, i) => c0 + Math.min(i, Tr.n[k]) * Tr.tread[k], q = [], yb = -drop;
+    const face = (pts, n) => { // a quad, wound to face n
+      const [a, b, c] = pts, e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], p = cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] >= 0 ? pts : [...pts].reverse();
+      q.push(...p[0], ...p[1], ...p[2], ...p[0], ...p[2], ...p[3]);
+    };
+    const wallU = (u, v0, v1, y0, y1, s) => { if (v1 - v0 > 1e-3 && y1 > y0) face([[u, y0, v0], [u, y0, v1], [u, y1, v1], [u, y1, v0]], [s, 0, 0]); };
+    const wallV = (v, u0, u1, y0, y1, s) => { if (u1 - u0 > 1e-3 && y1 > y0) face([[u0, y0, v], [u1, y0, v], [u1, y1, v], [u0, y1, v]], [0, 0, s]); };
+    for (let i = 0, N = Math.max(...Tr.n); i < N; i++) {
+      const y0 = i * Tr.rise, y1 = y0 + Tr.rise, [iW, iE, iN, iS] = [0, 1, 2, 3].map(k => ext(k, i)), [oW, oE, oN, oS] = [0, 1, 2, 3].map(k => ext(k, i + 1));
+      const top = (u0, u1, v0, v1) => face([[u0, y1, v0], [u1, y1, v0], [u1, y1, v1], [u0, y1, v1]], [0, 1, 0]);
+      if (i < Tr.n[0]) { top(-oW, -iW, -oN, oS); wallU(-iW, -iN, iS, y0, y1, 1); if (i === Tr.n[0] - 1) wallU(-oW, -oN, oS, yb, y1, -1); }
+      if (i < Tr.n[1]) { top(iE, oE, -oN, oS); wallU(iE, -iN, iS, y0, y1, -1); if (i === Tr.n[1] - 1) wallU(oE, -oN, oS, yb, y1, 1); }
+      if (i < Tr.n[2]) { top(-iW, iE, -oN, -iN); wallV(-iN, -iW, iE, y0, y1, 1); if (i === Tr.n[2] - 1) wallV(-oN, -oW, oE, yb, y1, -1); }
+      if (i < Tr.n[3]) { top(-iW, iE, iS, oS); wallV(iS, -iW, iE, y0, y1, -1); if (i === Tr.n[3] - 1) wallV(oS, -oW, oE, yb, y1, 1); }
+      // the ends of flights that outlast the side they meet
+      if (i >= Tr.n[2]) { if (i < Tr.n[0]) wallV(-oN, -oW, -iW, yb, y1, -1); if (i < Tr.n[1]) wallV(-oN, iE, oE, yb, y1, -1); }
+      if (i >= Tr.n[3]) { if (i < Tr.n[0]) wallV(oS, -oW, -iW, yb, y1, 1); if (i < Tr.n[1]) wallV(oS, iE, oE, yb, y1, 1); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)); g.computeVertexNormals();
+    add([g], C.step ?? C.stone);
+  }
   if (B.r > 0 && B.ripple) { // a square basin's half sizes (a flat side faces +u)
     const hv = B.r * Math.cos(a0), hu = hv * st0;
-    parts.push([[waterSheet(THREE, B.ripple, hu, hv, water, spots, R.w * 2.3)], C.water, true]);
+    parts.push([[waterSheet(THREE, B.ripple, hu, hv, water, spots, Hp?.r > 0 ? Hp.foam : R.w * 2.3)], C.water, true]);
     parts.push([[waterGlints(THREE, B.ripple, hu, hv, water, spots)], C.water, true]);
   }
   // ---- the Claw: spiralling bronze blades curling out of a gnarled rock base
@@ -209,5 +269,9 @@ export function fountainParts(THREE, P, drop = 0.2) {
   // collision: one round post, or a row of them along a stretched trough
   const st = Math.max(1, stOut), rr = Math.max(outer * (st > 1 ? Math.cos(a0) : 1), 0.5), half = Math.max(0, outer * st * (st > 1 ? Math.cos(a0) : 1) - rr), n = Math.ceil(half / rr);
   const posts = Array.from({ length: 2 * n + 1 }, (_, i) => [n ? (i / n - 1) * half : 0, 0, rr]);
+  if (Tr && sides === 4 && st === 1) { // a sunken square pool you can sit round: the coping's inscribed circle and its four corners
+    const c0 = outer * Math.cos(a0), k = c0 - 0.7;
+    posts.splice(0, posts.length, [0, 0, c0], ...[[k, k], [-k, k], [k, -k], [-k, -k]].map(([u, v]) => [u, v, 0.75]));
+  }
   return { parts, r: Math.max(outer * st, 0.5), posts, tris };
 }
