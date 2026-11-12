@@ -186,6 +186,9 @@ export function build(ctx) {
     // walkway ceiling (boarded timber, the boards striped along the walk), from the back of the arches to the back wall
     const ends = A.ends ?? [0, 0], [e0, e1] = swapped ? [ends[1], ends[0]] : ends, x0 = -e0, x1 = f.len + e1;
     quad4('wood', f(x0, A.ceil, -A.thick), f(x1, A.ceil, -A.thick), f(x1, A.ceil, -A.depth), f(x0, A.ceil, -A.depth), [0, -1, 0], [[x0, 0], [x1, 0], [x1, 0], [x0, 0]]);
+    // multi-storey ranges: close the ends of the space between the upper face and the block behind, above the ceiling,
+    // or where the next range is lower you look into it and up through the one-sided roof at the sky
+    if (A.upper) for (const [x, s] of [[0, -1], [f.len, 1]]) quad4('sand', f(x, A.ceil, -A.thick), f(x, A.ceil, -A.depth), f(x, A.top, -A.depth), f(x, A.top, -A.thick), f.dir(s, 0, 0));
     // the back wall of the walkway: sandstone, with a deep doorway or window in every other bay
     const zb = -A.depth + 0.04;
     quad4('sand', f(x0, 0, zb), f(x1, 0, zb), f(x1, A.ceil, zb), f(x0, A.ceil, zb), f.dir(0, 0, 1));

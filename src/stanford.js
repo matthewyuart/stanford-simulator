@@ -11,6 +11,7 @@ import { makeTree, FOLIAGE_GLSL } from './trees.js';
 import { bakeNightLights } from './sky.js';
 import { splitChunks, mergeLoTiles, outerTerrain, blobSectors } from './far-lod.js';
 import FOLIAGE from './foliage-presets.js'; // tree + grass tuning (treelab.html, grasslab.html)
+import FOUNTAINS from './fountain-presets.js'; // the Red Hoop's levels, for the ground under it
 
 const V3 = THREE.Vector3, V2 = THREE.Vector2;
 // Data: loader.js fetches the compact pack (data/pack/, tools/pack_data.py; ~2 MB) and decodes it into the same
@@ -172,7 +173,52 @@ const RED_HOOP = [[-7.8, -5.35], [5.7, -5.35], [5.7, 8.4], [-7.8, 8.4]].map(([u,
 const TANNER_RING = Array.from({ length: 36 }, (_, i) => [305.6 + 17 * Math.cos(i * Math.PI / 18), -104.6 + 17 * Math.sin(i * Math.PI / 18)]);
 const inTanner = (x, z) => Math.hypot(x - 305.6, z + 104.6) < 17.6;
 gradePad(GI, TERMAN_DG, 2.02, 2.5);
-gradePad(GI, RED_HOOP, -1.05, 0.01); // dug out under the pool and steps (2 m grid, too coarse to follow the treads), which you walk on instead
+{ // The ground under the Red Hoop's pit. The drawn ground is triangles over a 4 m lattice, too coarse to follow the treads,
+  // so the lattice nodes round it are lowered just as far as every triangle needs to pass under the laid steps, coping and
+  // water (the levels fountains.js builds from the preset), a few cm below; nodes the pit doesn't need keep the natural
+  // grade, so the lawn and plaza meet the top steps. The 2 m nodes between follow the triangles (heightAt = drawn there).
+  const P = FOUNTAINS.fountains.redHoop, B = P.basin, T = P.terrace, c = Math.cos(P.rot * Math.PI / 180), s = Math.sin(P.rot * Math.PI / 180);
+  const W = (u, v) => [P.x + u * c - v * s, P.z + u * s + v * c], c0 = (B.r + B.lip) * Math.SQRT1_2, hw = B.r * Math.SQRT1_2;
+  const N = Math.max(...T.n), ext = (k, i) => c0 + Math.min(i, T.n[k]) * T.tread[k], fin = [0, 1, 2, 3].map(k => ext(k, N));
+  const Aw = T.apron?.w ?? [0, 0, 0, 0], ty = k => P.level + B.h + T.n[k] * T.rise - 0.01;
+  const laid = (u, v) => { // the top surface, frame-local u, v: aprons (east, north and south own the corners), water, coping, treads
+    if (u > fin[1]) return ty(1); if (v < -fin[2]) return ty(2); if (v > fin[3]) return ty(3); if (u < -fin[0]) return ty(0);
+    if (Math.abs(u) <= hw && Math.abs(v) <= hw) return P.level + B.h - B.depth;
+    for (let i = 0; i <= N; i++) if (u >= -ext(0, i) && u <= ext(1, i) && v >= -ext(2, i) && v <= ext(3, i)) return P.level + B.h + i * T.rise;
+    return P.level + B.h + N * T.rise;
+  };
+  const D = TERRAIN_STEP, st = D / GI.d, S = [];
+  for (let u = -fin[0] - Aw[0]; u <= fin[1] + Aw[1] + 1e-6; u += 0.2) for (let v = -fin[2] - Aw[2]; v <= fin[3] + Aw[3] + 1e-6; v += 0.2) {
+    const [x, z] = W(u, v), gx = (x - GI.x0) / D, gz = (z - GI.z0) / D, I = Math.floor(gx), J = Math.floor(gz), fx = gx - I, fz = gz - J;
+    const k = (i, j) => (j * st) * GI.nx + i * st;
+    S.push(fx + fz <= 1 ? [k(I, J), k(I + 1, J), k(I, J + 1), 1 - fx - fz, fx, fz, laid(u, v) - 0.06] : [k(I + 1, J + 1), k(I, J + 1), k(I + 1, J), fx + fz - 1, 1 - fx, 1 - fz, laid(u, v) - 0.06]);
+  }
+  const F = GI.F, touched = new Set(), fk = new Map(), top = k => P.level + B.h + T.n[k] * T.rise;
+  { // first the ring of lattice nodes just outside the steps is levelled with the top step on its side (the lowest, at a corner), so lawn and plaza meet it flush
+    const [x0, z0, x1, z1] = bbox([W(-fin[0] - D, -fin[2] - D), W(fin[1] + D, -fin[2] - D), W(fin[1] + D, fin[3] + D), W(-fin[0] - D, fin[3] + D)]);
+    for (let J = Math.ceil((z0 - GI.z0) / D); J <= Math.floor((z1 - GI.z0) / D); J++) for (let I = Math.ceil((x0 - GI.x0) / D); I <= Math.floor((x1 - GI.x0) / D); I++) {
+      const dx = GI.x0 + I * D - P.x, dz = GI.z0 + J * D - P.z, u = dx * c + dz * s, v = -dx * s + dz * c, o = [-u - fin[0], u - fin[1], -v - fin[2], v - fin[3]];
+      if (Math.max(...o) <= 0 || Math.max(...o) > D) continue;
+      F[J * st * GI.nx + I * st] = Math.min(...[0, 1, 2, 3].filter(k => o[k] > 0).map(top)) - 0.08;
+    }
+  }
+  const f = k => { // nodes outside the steps give way 20x less, so the lawn and plaza dip as little as they can
+    if (!fk.has(k)) { const dx = GI.x0 + (k % GI.nx) * GI.d - P.x, dz = GI.z0 + Math.floor(k / GI.nx) * GI.d - P.z, u = dx * c + dz * s, v = -dx * s + dz * c; fk.set(k, u >= -fin[0] && u <= fin[1] && v >= -fin[2] && v <= fin[3] ? 1 : 0.05); }
+    return fk.get(k);
+  };
+  for (let pass = 0; pass < 200; pass++) { // lower the three nodes of any triangle that rises above a sample, in proportion to their weights
+    let worst = 0;
+    for (const [a, b, d, wa, wb, wd, y] of S) {
+      const e = F[a] * wa + F[b] * wb + F[d] * wd - y; if (e <= 0) continue;
+      const fa = f(a) * wa, fb = f(b) * wb, fd = f(d) * wd, n = wa * fa + wb * fb + wd * fd;
+      F[a] -= e * fa / n; F[b] -= e * fb / n; F[d] -= e * fd / n; touched.add(a).add(b).add(d); worst = Math.max(worst, e);
+    }
+    if (worst < 0.002) break;
+  }
+  const [x0, z0, x1, z1] = bbox([W(-fin[0] - D, -fin[2] - D), W(fin[1] + D, -fin[2] - D), W(fin[1] + D, fin[3] + D), W(-fin[0] - D, fin[3] + D)]), mid = [];
+  if (touched.size) cells(GI, x0, z0, x1, z1, (x, z, k) => { if ((k % GI.nx) % st || Math.floor(k / GI.nx) % st) mid.push([k, latticeAt(GI.x0, GI.z0, D, x, z)]); });
+  for (const [k, h] of mid) F[k] = h;
+}
 // water agent. The mapped ponds (four-cornered water outlines: the hospital garden's pool, a small one by the stadium): dug level,
 // 0.4 m under their lowest bank, so water.js can lay a flat surface in them and you wade on the real ground.
 const PONDS = data.areas.water.map(a => pts(a.r[0])).filter(r => r.length === 4).map(r => ({ r, y: Math.min(...r.map(p => heightAt(p[0], p[1]))) }));
@@ -3065,7 +3111,7 @@ createApp({
   floor: 'none', shade: 0.58, shadeModel: 1, grain: 0.02, bloom: 1, glowKnee: [0.35, 1.1, 0.04], bloomLite: true, diffusion: 0.24, vignette: 0.18, exposure: 1.07,
   grade: { lift: [0.002, 0.007, 0.02], gain: [0.02, 0.008, 0], sat: 1.05 }, // print shoulder + cool toe, warm gain, mid saturation
   fogNear: 200, fogFar: 4000, fogPow: 1.5,
-  rig: 0, zoom: 1, pauseMenu: true, bounds: 2400, start, walkSpeed: 2.6, sprintSpeed: 9.75, funWalk: 4.8, funSprint: 16, avatar: 'student', wind: [0.8, 0.5],
+  rig: 0, zoom: 1, pauseMenu: true, bounds: 2400, start, walkSpeed: 4.8, sprintSpeed: 9.5, funWalk: 4.8, funSprint: 16, avatar: 'student', wind: [0.8, 0.5],
   sun: { dir: [-0.5, 0.55, -0.5], extent: SUN_EXTENT, size: 4096 }, // 7 cm texels on High (Q.shadow caps it per tier): eave shadows on walls stay clean-edged
   tod: { hour: 15.5 }, // sky.js: the sun/palette follow a 0-24 h clock (real arc, 21 June); 15:30 = clear, warm afternoon
   palette: { skyTop: '#3b78cc', skyMid: '#8db6e4', horizon: '#efe0c9', floor: '#ffffff', shade: '#7f86bd', sun: '#fff0d6' },

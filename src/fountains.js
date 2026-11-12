@@ -96,10 +96,10 @@ export function fountainParts(THREE, P, drop = 0.2) {
   // ---- hoop: a red pipe ring held up on two legs, raining a curtain all round into a foam ring on the water
   const Hp = P.hoop;
   if (Hp && Hp.r > 0) {
-    const yc = water + Hp.y, gs = [new THREE.TorusGeometry(Hp.r, Hp.tube, 8, 72).rotateX(Math.PI / 2).translate(0, yc, 0)];
+    const yc = water + Hp.y, gs = [new THREE.TorusGeometry(Hp.r, Hp.tube, 12, 72).rotateX(Math.PI / 2).translate(0, yc, 0)]; // a round pipe, 12 sides
     for (const d of Hp.legs) { // straight down into the pool, a round elbow where each leg meets the ring
       const u = Math.cos(d * D2R) * Hp.r, v = Math.sin(d * D2R) * Hp.r;
-      gs.push(cyl(Hp.tube, Hp.tube, water - 0.3, yc, 10, true).translate(u, 0, v), new THREE.SphereGeometry(Hp.tube * 1.04, 10, 6).translate(u, yc, v));
+      gs.push(cyl(Hp.tube, Hp.tube, water - 0.3, yc, 12, true).translate(u, 0, v), new THREE.SphereGeometry(Hp.tube * 1.04, 12, 8).translate(u, yc, v));
     }
     add(gs, C.hoop);
     // the rain curtain (Commons "Fountain outside Green Library", siegelr "fountain bike"): thin straight streams all
@@ -112,7 +112,8 @@ export function fountainParts(THREE, P, drop = 0.2) {
   // each side can climb to its own grade; ring i is a level band all round, the sides that ran out of treads drop out
   const Tr = P.terrace;
   if (Tr && B.r > 0 && sides === 4) {
-    const c0 = outer * Math.cos(a0), ext = (k, i) => c0 + Math.min(i, Tr.n[k]) * Tr.tread[k], q = [], yb = -drop;
+    const c0 = outer * Math.cos(a0), ext = (k, i) => c0 + Math.min(i, Tr.n[k]) * Tr.tread[k], yb = -drop;
+    let q = [];
     const face = (pts, n) => { // a quad, wound to face n
       const [a, b, c] = pts, e1 = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], e2 = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
       const cr = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]], p = cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2] >= 0 ? pts : [...pts].reverse();
@@ -130,9 +131,46 @@ export function fountainParts(THREE, P, drop = 0.2) {
       // the ends of flights that outlast the side they meet
       if (i >= Tr.n[2]) { if (i < Tr.n[0]) wallV(-oN, -oW, -iW, yb, y1, -1); if (i < Tr.n[1]) wallV(-oN, iE, oE, yb, y1, -1); }
       if (i >= Tr.n[3]) { if (i < Tr.n[0]) wallV(oS, -oW, -iW, yb, y1, 1); if (i < Tr.n[1]) wallV(oS, iE, oE, yb, y1, 1); }
+      for (const [k, sv] of [[2, -1], [3, 1]]) if (i < Tr.n[k]) { // and of the north and south flights past the west and east ones
+        const [a, b] = k === 2 ? [-oN, -iN] : [iS, oS];
+        if (i >= Tr.n[0]) wallU(-iW, a, b, yb, y1, -1); if (i >= Tr.n[1]) wallU(iE, a, b, yb, y1, 1);
+      }
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)); g.computeVertexNormals();
-    add([g], C.step ?? C.stone);
+    const geo = () => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(q, 3)); g.computeVertexNormals(); q = []; return g; };
+    add([geo()], C.step ?? C.stone);
+    // aprons: the lawn or paving level with the top step for a few metres out on each side (the 4 m ground lattice dips
+    // next to the pit), west and south over the corners, a riser where two sides meet at different heights, skirts outside
+    const A = Tr.apron;
+    if (A) {
+      const f = [0, 1, 2, 3].map(k => ext(k, Tr.n[k])), t = [0, 1, 2, 3].map(k => Tr.n[k] * Tr.rise), w = A.w;
+      // corners go to the north, south and east aprons (the plaza east, the path north), west keeps to its own side
+      const R = [[-f[0] - w[0], -f[0], -f[2], f[3]], [f[1], f[1] + w[1], -f[2] - w[2], f[3] + w[3]], [-f[0] - w[0], f[1], -f[2] - w[2], -f[2]], [-f[0] - w[0], f[1], f[3], f[3] + w[3]]];
+      R.forEach(([u0, u1, v0, v1], k) => {
+        const y = t[k] - 0.01; face([[u0, y, v0], [u1, y, v0], [u1, y, v1], [u0, y, v1]], [0, 1, 0]);
+        if (k !== 1) wallU(u0, v0, v1, yb, y, -1); if (k === 1) wallU(u1, v0, v1, yb, y, 1); if (k === 1 || k === 2) wallV(v0, u0, u1, yb, y, -1); if (k === 1 || k === 3) wallV(v1, u0, u1, yb, y, 1);
+        add([geo()], A.col[k]);
+      });
+      // where two aprons meet at different heights, a short flight of the same risers down from the higher onto the lower.
+      // along 0: the top riser stands at u = at (1: at v = at), across a0..a1; dir: which way it steps down
+      const flight = (along, at, a0, a1, ya, yb2, dir) => {
+        const lo = Math.min(ya, yb2) - 0.01, hi = Math.max(ya, yb2) - 0.01, m = Math.round((hi - lo) / Tr.rise); if (m < 1) return;
+        const h = (hi - lo) / m, wall = (p, y0, y1) => along ? wallV(p, a0, a1, y0, y1, dir) : wallU(p, a0, a1, y0, y1, dir), ends = (p0, p1, y) => {
+          const [l, r] = [Math.min(p0, p1), Math.max(p0, p1)];
+          if (along) { wallU(a0, l, r, lo, y, -1); wallU(a1, l, r, lo, y, 1); } else { wallV(a0, l, r, lo, y, -1); wallV(a1, l, r, lo, y, 1); }
+          return [l, r];
+        };
+        wall(at, hi - h, hi);
+        for (let j = 1; j < m; j++) {
+          const y = lo + j * h, b = at + dir * (m - j) * 0.4, [l, r] = ends(at, b, y);
+          face(along ? [[a0, y, l], [a1, y, l], [a1, y, r], [a0, y, r]] : [[l, y, a0], [r, y, a0], [r, y, a1], [l, y, a1]], [0, 1, 0]); wall(b, y - h, y);
+        }
+        add([geo()], C.step ?? C.stone);
+      };
+      flight(1, -f[2], -f[0] - w[0], -f[0], t[0], t[2], t[0] > t[2] ? -1 : 1); // west down to north
+      flight(1, f[3], -f[0] - w[0], -f[0], t[0], t[3], t[0] > t[3] ? 1 : -1); // west / south
+      flight(0, f[1], -f[2] - w[2], -f[2], t[2], t[1], t[1] > t[2] ? -1 : 1); // east down to north
+      flight(0, f[1], f[3], f[3] + w[3], t[3], t[1], t[3] > t[1] ? 1 : -1); // south down to east
+    }
   }
   // ---- the Claw: spiralling bronze blades curling out of a gnarled rock base
   const K = P.claw;

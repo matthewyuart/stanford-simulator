@@ -1198,3 +1198,57 @@ The first pass listed photos as viewed when the image reads had returned "media 
 - **Change:** `src/landmarks-campus.js` `putGlow()` puts bulbs into the shared chunks through the facade shader's lit-window path (storefront glass over the whole face, window seed forced to 0 so every bulb comes on with the first windows; fades with `uNight`). The module exports `nightLights` (two pools per wire run, one at the bar). `src/stanford.js` `streetProps`: one line adds landmark modules' `nightLights` before `bakeNightLights`. Bulbs 0.075 to 0.09 m.
 - **Numbers:** no new materials or meshes; 163 calls, 1.97 Mtris at the court after (no before bench; frame times were noise with other agents running). GL error 0.
 - **Gaps:** Tresidder's hand-modelled glass (north wing, spine) still has no lit windows. Bulbs by day are a paler glass white than the old cream. Not compared against a night photo.
+## ring 2026-11-11: Red Hoop Fountain (Green Library east entrance, by Coupa)
+- **What:** new preset `redHoop` in `src/fountain-presets.js` at (247.3, 110.8), rot 14.6, level -0.6: a 6.8 m square sunken pool (dark slate painted water, foam ring under the hoop), a red pipe hoop r 3 m, 2.55 m above the water on two legs at the north side, a curtain of 160 thin streams breaking into drops, seat-step flights on each side (W 6, E 4, N 4, S 6 risers of 0.18) up to lawn and plaza grade. `src/fountains.js`: optional `hoop` and `terrace` blocks, `curtainGeo()`, `ripple.fine`, square-pool collision posts. `src/stanford.js`: `RED_HOOP` added to `PAVED` (no grass on the steps) and a `gradePad` digging the pool and lower steps to -1.05 (you walk on the treads through the solid chunk tris).
+- **Where/why:** nothing was there (lawn over the LiDAR pit). The user's spot (259.5, 109.3) is on the plaza ~12 m east; the fountain is placed from the OSM lawn notch (no OSM fountain node), the LiDAR pit (water ~-0.77) and the Google Maps "Red hoop Fountain" pin and imagery.
+- **Photos viewed:** Commons "Fountain outside Green Library" (2015); siegelr "fountain bike" (curtain of streams, foam ring, concrete coping); Google Maps visitor photos of "Red hoop Fountain" (Sep/Oct 2026, kid by the pool for scale); Google satellite (plan, ~8 m pool, ~6 m hoop).
+- **Numbers:** fountain 7,354 tris (hoop 1.4k, curtain 3.4k, water 2.5k, steps 92), all in the shared chunks, no new draw calls or materials. Spot before 200 calls 2.13 Mtris, after 199 / 2.17; spawn 194 / 2.02 before, 191 / 2.02 after (other sessions' changes in between). ms too noisy to compare (other game tabs open). GL 0, no console errors.
+- **Inferred / gaps:** hoop height, tube size and leg spacing are estimated from photos; static water (no animation in the fountain system). The 2 m DEM can't follow the treads: a few paving-coloured terrain bumps show through the outer W and S treads, and a shallow slope remains along the E edge. Fountain-lab "Save to game" may drop the new `hoop`/`terrace` keys if the lab doesn't carry unknown keys (not checked).
+- **Review fixes (same day):** hoop raised to 2.95 m over the water (Commons proportions; it was at eye level and read as a flat band), pipe r 0.15 with 12 sides, legs the same pipe. Ground: the old `gradePad` dig is replaced by a block in `stanford.js` that lowers the 4 m drawn-lattice nodes just enough for every terrain triangle to pass 5+ cm under the laid steps, coping, water and aprons (weighted projection, outside nodes give way 20x less; the 2 m nodes between follow the triangles), after levelling the node ring just outside with the top step. Drawn ground is now ≥ 4.8 cm under every laid surface (sampled at 0.25 m). New `terrace.apron`: 2.5 m lawn/paving aprons level with the top step on each side, with short flights where two sides meet at different heights, and end walls on the N/S flights. N flight back to 2 risers, E 4. Fountains total 17,036 tris (all fountains, campusStats), spot 199 calls / 2.17 Mtris, spawn 191 / 2.02, GL 0, no console errors. Snaps: `ring-after-se`, `ring-after-west`, `ring-after-golden-sw`, `ring-after-top`, `ring-after-user`, `ring-after-steps0..2` (walking down the west steps; the player stands on each tread).
+
+## seethru 2026-11-11 20:15: holes at the Quad front range (Oval side) closed
+- **Report:** "pos 39.0, -1.16, -145.4 yaw 3.76 why can i see through these buildings". Sky showed through a 4 m wide slot under the roof where the Quad's front range steps in height (2-storey block / Memorial Arch link at E 27.3, 2-storey / big block at E 56.8, big block / corner at E 110), both halves.
+- **Cause:** `arcade()` in `src/landmarks-quad.js` builds the upper arcade face (z 0..-thick) and the walkway ceiling, and the block behind starts at z = -depth, but nothing closed the ends of the 4 m deep space above the ceiling. Where the next range is lower you look into that void and up through the one-sided (FrontSide) roof at the sky. Not far-LOD, dithering, camera fade or culling (ruled out: the missing faces never existed; world.solids raycasts and freeCam views at the junctions).
+- **Fix:** for arcades with `upper` (the multi-storey ranges), an outward-facing sandstone quad at each end from the ceiling to the top, between the face and the block (3 lines). +8 triangles per run, in the existing `sand` mesh.
+- **Numbers:** spawn at 1930x1140 dpr 2, fresh loads: baseline 207 calls / 2.09 Mtris / 23.2-24.1 ms, after 207 / 2.09 / 22.1-22.8 ms (noise). GL error 0, no console errors.
+- **Snaps:** seethru-before, seethru-before-move-b, seethru-dbg-close2 (the hole) vs seethru-after, seethru-after-move-a/-b, seethru-after-close2, seethru-after-west-junction; checks seethru-after-quad, -aerial, -hoover, spawn-new.
+- **Gaps:** single-storey arcades (no `upper`) are not closed; none showed a hole. Note for the quad landmark agent: file is theirs.
+
+## player 2026-11-11 (late): player put back as it was on GitHub
+- At the user's request `src/player.js` is origin/main's (7efe075, Nov 6: the procedurally posed student), plus one line:
+  a `blob` stub, since kit.js now hides `avatar.blob`. Speeds back to then: walk 4.8, sprint 9.5 (stanford.js), aim 2.6,
+  charge crouch 1.4 (kit.js). Today's player commits (72a6070..db55b5d) and the uncommitted mocap/model work are not in it.
+
+## player 2026-11-11 (night): the Nov 6 student, moved by real clips at stride-matched pace
+- Root cause of the "shuffling speed-walk" since Nov 6: the step clock ran at 1 + 0.3 x speed cycles/s (2.44 strides/s,
+  ~290 steps/min at the 4.8 m/s default), so the legs were never tied to the ground covered.
+- `src/player.js` (the Nov 6 student and rig, unchanged): its procedural `poseLoco` replaced by the clip engine from db55b5d
+  (IDLE/JOG/RUN tables, gaitOf, stepPhase), with the CMU 07_12 brisk-walk mocap as WALK; `strideClock()` advances the
+  step clock at speed / stride, for the player and remote players. At 4.8 m/s the body plays the run cycle (a jog), Shift
+  9.5 lengthens stride and flight; the walk plays below 2 m/s (aiming, charge crouch). Speeds stay 4.8 / 9.5.
+- Checked: 0 GL errors, no console errors, no joint flips (max 23 deg/frame at 30 fps sprinting). Clips: docs/media/v-jog.gif, v-sprint.gif.
+
+## player 2026-11-11 (night, 2): calmer default jog, Spidey poses, fun-mode momentum, faster bike
+- `player.js` clipLoco: at the default pace the jog is contained (arms carried close, knees kick back ~40% less above 20 deg),
+  thighs untouched so stride and planted feet stay; fades out by a sprint (5.5-8.5 m/s).
+- `poseSwing`: the free arm was folded across the chest (outward sign flipped); now flung out wide, chest turned to the web,
+  knees up through the bottom, legs long on the climb. New `poseFlight` (air at >~10 m/s): dive / leap / spread-eagle, one per
+  flight, all going to the spread when falling hard. Snaps: docs/media/spidey-poses.png.
+- `kit.js` fun mode: landing keeps speed (`mv.carry`, eases 0.8 m/s per s while you hold a direction); landing at >13 m/s
+  rolls; rolls speed you up (x1.2 through the roll, carry x1.15 out of it) instead of bleeding 65%; air steering never brakes.
+  Measured: land at 16 -> roll to 20.5 -> ~18 on the ground. Off fun mode: unchanged.
+- Bike: cruise 8 -> 9.5 m/s, sprint 11 -> 13, a little more pickup. No console errors, GL 0.
+
+## player 2026-11-11 (night, 3): Spider-Man silhouettes from the user's PS4 references
+- `poseSwing`: legs together, knees bent with shins trailing; free arm out and down to its side; knees tuck up in front
+  on the climb. `poseFlight`: rising -> the tuck (knees to chest, arms flung wide and back), the leap, or the reach (one
+  per flight); falling hard -> head-down dive (legs together up, arms along the head) or the spread-eagle.
+  Pose sheet: docs/media/spidey-poses-2.png (swing drop/bottom/climb; tuck, leap, reach rising / from behind / falling).
+
+## player 2026-11-11 (night, 4): Spidey poses per the user's mark-up, and flips
+- Swing: the leg opposite the web arm always stretches back; the other bends up in front (never both forward).
+- Air: the frog tuck hunched over with the knees spread ~110-120 deg; the reach's trailing leg further back; no head-down
+  dive: falling hard stays upright (tuck opens, reach -> brace, leap -> spread-eagle).
+- Flips: `fx.flipKind` 0 front, 1 back, 2 cartwheel, 3 flat 360 (`flipSide` picks the way), about the body's middle with the
+  tuck. Fun mode: letting go of a swing throws one 70% of the time (always when you jump off), the fun double jump picks one
+  at random, a wall kick-off is a back flip. Sheet: docs/media/spidey-poses-3.png.

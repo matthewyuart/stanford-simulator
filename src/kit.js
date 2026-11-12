@@ -1434,7 +1434,7 @@ export function createApp(cfg) {
   const rope = ropeMesh(), ghost = ropeMesh(); // ghost: the web you just let go of, fading where it hung
   // movement state for fun mode: ground | air | swing | zip | wall | glide | hang | climb
   const mv = { mode: 'ground', t: 0, jumps: 0, charge: 0, flip: 0, super: 0, land: 0, vert: false, webCD: 0, wallCD: 0, ledgeCD: 0, hand: 1,
-    rollDir: new V3(), rollSpeed: 0, contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
+    rollDir: new V3(), rollSpeed: 0, carry: 0, flipKind: 0, flipSide: 1, contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
   const setMode = m => { if (mv.mode !== m) { mv.mode = m; mv.t = 0; } };
   // Web targets come only from the aim zone (the [ ] brackets mid-screen): rays from the camera through a grid over
   // the zone find the drawn buildings behind it, then a line from the hand confirms each point is really reachable
@@ -1496,6 +1496,8 @@ export function createApp(cfg) {
     if (zip) { if (jump) vy = Math.max(vy, JUMP_V); return; } // let go before the yank: just drop
     if (jump) vy = Math.max(vy, 0) + SWING.jumpUp; else if (vy > -2) vy += SWING.releaseUp; // let go on the upswing: launch
     vel.x *= 1.06; vel.z *= 1.06;
+    // fun: let go of a swing and throw a trick (most of the time): a front flip, a back flip, a cartwheel or a flat 360
+    if (fun?.on && (jump || Math.random() < 0.7)) { mv.flip = 0.001; mv.flipKind = Math.floor(Math.random() * 4); mv.flipSide = Math.random() < 0.5 ? -1 : 1; }
   };
   // the top of a ledge in front of a wall (n points out of it), if it's within reach of your hands and has headroom
   const ledgeTop = (x, z, n, y) => {
@@ -1579,14 +1581,14 @@ export function createApp(cfg) {
     }
     // -- landing roll after a big drop: a forward somersault along the way you were going, momentum bleeding off
     if (mv.mode === 'roll') {
-      const u = Math.min(1, mv.t / ROLL_T), sp = mv.rollSpeed * (1 - 0.65 * u);
+      const u = Math.min(1, mv.t / ROLL_T), sp = mv.rollSpeed * (fun?.on ? 1 + 0.2 * Math.sin(Math.PI * u) + 0.15 * u : 1 - 0.65 * u); // fun: hit the ground running, faster out of it
       vel.set(mv.rollDir.x * sp, 0, mv.rollDir.z * sp); vy = 0;
       pos.x += vel.x * dt; pos.z += vel.z * dt;
       sweep(p0);
       const gy = Math.max(heightAt(pos.x, pos.z, p0.y), groundAt(world.platforms, pos.x, pos.z));
       if (pos.y - gy > 0.6) { setMode('air'); air = true; return; } // rolled off an edge: fall
       pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); air = false;
-      if (u >= 1) { setMode('ground'); mv.land = 0.2; }
+      if (u >= 1) { setMode('ground'); mv.land = fun?.on ? 0 : 0.2; if (fun?.on) mv.carry = Math.min(32, mv.rollSpeed * 1.15); }
       return;
     }
     // -- hanging from a ledge: Jump climbs, Let go (or pulling away) drops, left/right shimmies along it
@@ -1619,10 +1621,10 @@ export function createApp(cfg) {
       else if (mv.mode === 'wall') {
         const n = mv.wallN, k = mv.vert ? 7.5 : 8;
         vel.x = (mv.vert ? 0 : vel.x * 0.75) + n.x * k; vel.z = (mv.vert ? 0 : vel.z * 0.75) + n.z * k; vy = 9;
-        setMode('air'); fling = true; mv.jumps = 0; mv.wallCD = 0.3; mv.flip = mv.vert ? 0.001 : 0;
+        setMode('air'); fling = true; mv.jumps = 0; mv.wallCD = 0.3; mv.flip = mv.vert ? 0.001 : 0; mv.flipKind = 1; // off a wall: a back flip
       } else if (mv.mode === 'ground') { vy = JUMP_V; setMode('air'); air = true; }
       else if (has('doublejump') && mv.jumps < 1 && mv.mode !== 'glide') {
-        vy = JUMP_V * 1.18; mv.jumps++; mv.flip = 0.001; setMode('air');
+        vy = JUMP_V * 1.18; mv.jumps++; mv.flip = 0.001; mv.flipKind = fun?.on ? Math.floor(Math.random() * 4) : 0; mv.flipSide = Math.random() < 0.5 ? -1 : 1; setMode('air');
         if (moving) { const hs = Math.max(Math.hypot(vel.x, vel.z), 5); vel.x = wishDir.x * hs; vel.z = wishDir.z * hs; } // a mid-air change of heading
       }
     }
@@ -1672,7 +1674,13 @@ export function createApp(cfg) {
         tx /= tl; tz /= tl; vel.x = tx * sp - n.x * 2; vel.z = tz * sp - n.z * 2;
       }
     } else {
-      const rate = moving ? 9 : !ground && fun?.on ? 1.2 : 12; // fun: let go of the keys mid-air and you keep your momentum
+      if (fun?.on && moving) { // fun: nothing kills momentum. In the air you steer at the speed you have; on the ground the
+        // speed you landed with (or rolled out with) carries, easing off slowly while you keep moving
+        const wl = Math.hypot(wish.x, wish.z), keep = ground ? mv.carry : Math.min(32, Math.hypot(vel.x, vel.z));
+        if (wl > 0.1 && keep > wl) { wish.x *= keep / wl; wish.z *= keep / wl; }
+      }
+      if (ground) mv.carry = fun?.on && moving ? Math.max(0, mv.carry - 0.8 * dt) : Math.max(0, mv.carry - 10 * dt);
+      const rate = moving ? (fun?.on && !ground ? 3 : 9) : !ground && fun?.on ? 1.2 : 12; // fun: let go of the keys mid-air and you keep your momentum
       vel.x = damp(vel.x, wish.x, rate, dt); vel.z = damp(vel.z, wish.z, rate, dt);
     }
     // -- vertical
@@ -1717,12 +1725,12 @@ export function createApp(cfg) {
     if (!ground) {
       if (vy <= 0 && pos.y <= gy) {
         pos.y = gy;
-        if (!hook && -vy > ROLL_V && mv.super < 0.25) { // a big drop: roll out of it (a charge jump keeps its superhero landing)
-          const hs = Math.hypot(vel.x, vel.z);
+        const hs = Math.hypot(vel.x, vel.z);
+        if (!hook && (-vy > ROLL_V || (fun?.on && hs > 13 && -vy > 6)) && mv.super < 0.25) { // a big drop (fun: or landing at speed): roll out of it (a charge jump keeps its superhero landing)
           if (hs > 0.5) mv.rollDir.set(vel.x / hs, 0, vel.z / hs); else mv.rollDir.set(Math.sin(facing), 0, Math.cos(facing));
-          mv.rollSpeed = Math.min(12, Math.max(4.5, hs)); vy = 0; setMode('roll'); fling = false; mv.jumps = 0; mv.super = 0; mv.land = 0;
+          mv.rollSpeed = fun?.on ? Math.min(30, Math.max(8, hs)) : Math.min(12, Math.max(4.5, hs)); vy = 0; setMode('roll'); fling = false; mv.jumps = 0; mv.super = 0; mv.land = 0;
         }
-        else if (!hook) { mv.land = Math.max(mv.land, Math.min(1, -vy / 16)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
+        else if (!hook) { if (fun?.on) mv.carry = Math.max(mv.carry, Math.min(32, hs)); mv.land = Math.max(mv.land, Math.min(1, -vy / 16) * (fun?.on ? 0.5 : 1)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
         else vy = 0; // on a web: skim it
       }
     } else if (pos.y - gy > 0.6) { setMode('air'); vy = 0; } // stepped off a ledge: fall, don't glide down
@@ -1794,7 +1802,7 @@ export function createApp(cfg) {
     const moving = !riding && wish.lengthSq() > 0;
     if (moving) wishDir.copy(wish).normalize(); else wishDir.set(0, 0, 0);
     let sprint = moving && !aiming && held.sprint && mv.charge === 0 && mv.mode !== 'wall';
-    if (moving) wish.normalize().multiplyScalar(aiming ? 1.2 : mv.charge > 0 ? 0.8 : sprint ? (fun?.on ? cfg.funSprint ?? cfg.sprintSpeed ?? 7.5 : cfg.sprintSpeed ?? 7.5) : fun?.on ? cfg.funWalk ?? cfg.walkSpeed ?? 2.4 : cfg.walkSpeed ?? 2.4); // a quick walk; Shift runs; with Fun mode on, Shift is a superhuman dash
+    if (moving) wish.normalize().multiplyScalar(aiming ? 2.6 : mv.charge > 0 ? 1.4 : sprint ? (fun?.on ? cfg.funSprint ?? cfg.sprintSpeed ?? 7.5 : cfg.sprintSpeed ?? 7.5) : fun?.on ? cfg.funWalk ?? cfg.walkSpeed ?? 2.4 : cfg.walkSpeed ?? 2.4); // a quick walk; Shift runs; with Fun mode on, Shift is a superhuman dash
     mv.t += dt; mv.contactT += dt; mv.webCD -= dt; mv.wallCD -= dt; mv.ledgeCD -= dt;
     mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
     if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either
@@ -1831,7 +1839,7 @@ export function createApp(cfg) {
     world.update?.(dt, t, { pos, facing, speed, swept: !!avatar }); // swept: already collided along the way (and climbing passes over walls)
     // after the world's own collision (walls, trunks): the bike follows pos, bounces off hard hits; pose both
     if (avatar) { // what the body should be doing (player.js poses it)
-      const fx = fxState; fx.mode = mv.mode; fx.t = mv.t; fx.charge = mv.charge; fx.flip = mv.flip; fx.super = mv.super; fx.land = mv.land;
+      const fx = fxState; fx.mode = mv.mode; fx.t = mv.t; fx.charge = mv.charge; fx.flip = mv.flip; fx.flipKind = mv.flipKind ?? 0; fx.flipSide = mv.flipSide ?? 1; fx.super = mv.super; fx.land = mv.land;
       fx.vert = mv.vert; fx.hook = hook; fx.hand = mv.hand; fx.ledgeY = mv.ledgeY; fx.climb = mv.climb; fx.shimmy = mv.shimmy; fx.launch = mv.mode === 'launch' ? Math.min(1, mv.t / (mv.launchT || 1)) : 0;
       fx.roll = mv.mode === 'roll' ? Math.min(1, mv.t / ROLL_T) : 0;
       fx.wallSide = mv.mode === 'wall' && !mv.vert ? -Math.sign(mv.wallN.x * Math.cos(facing) - mv.wallN.z * Math.sin(facing)) || 1 : 0;
