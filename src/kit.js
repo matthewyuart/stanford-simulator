@@ -1765,7 +1765,7 @@ export function createApp(cfg) {
     const moving = !riding && wish.lengthSq() > 0;
     if (moving) wishDir.copy(wish).normalize(); else wishDir.set(0, 0, 0);
     let sprint = moving && !aiming && held.sprint && mv.charge === 0 && mv.mode !== 'wall';
-    if (moving) wish.normalize().multiplyScalar(aiming ? 1.2 : mv.charge > 0 ? 0.8 : sprint ? (fun?.on ? cfg.funSprint ?? cfg.sprintSpeed ?? 7.5 : cfg.sprintSpeed ?? 7.5) : cfg.walkSpeed ?? 2.4); // a quick walk; Shift runs; with Fun mode on, Shift is a superhuman dash
+    if (moving) wish.normalize().multiplyScalar(aiming ? 1.2 : mv.charge > 0 ? 0.8 : sprint ? (fun?.on ? cfg.funSprint ?? cfg.sprintSpeed ?? 7.5 : cfg.sprintSpeed ?? 7.5) : fun?.on ? cfg.funWalk ?? cfg.walkSpeed ?? 2.4 : cfg.walkSpeed ?? 2.4); // a quick walk; Shift runs; with Fun mode on, Shift is a superhuman dash
     mv.t += dt; mv.contactT += dt; mv.webCD -= dt; mv.wallCD -= dt; mv.ledgeCD -= dt;
     mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
     if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either

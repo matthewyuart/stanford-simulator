@@ -170,6 +170,7 @@ const RED_HOOP = [[-7.8, -5.35], [5.7, -5.35], [5.7, 8.4], [-7.8, 8.4]].map(([u,
 const TANNER_RING = Array.from({ length: 36 }, (_, i) => [305.6 + 17 * Math.cos(i * Math.PI / 18), -104.6 + 17 * Math.sin(i * Math.PI / 18)]);
 const inTanner = (x, z) => Math.hypot(x - 305.6, z + 104.6) < 17.6;
 gradePad(GI, TERMAN_DG, 2.02, 2.5);
+gradePad(GI, RED_HOOP, -1.05, 0.01); // dug out under the pool and steps (2 m grid, too coarse to follow the treads), which you walk on instead
 // rec agent. AOERC ("Farrillaga", arrillaga-gyms.js; u east along the south front, v south): the sunken pool deck at 5.6 (LiDAR), retaining
 // walls north and south with the ground kept up right behind them, a level paved front at 10.2. ACSR likewise: its south plaza at -5.75.
 const uvRect = (XY, u0, u1, v0, v1) => [XY(u0, v0), XY(u1, v0), XY(u1, v1), XY(u0, v1)];
@@ -3049,7 +3050,7 @@ createApp({
   floor: 'none', shade: 0.58, shadeModel: 1, grain: 0.02, bloom: 1, glowKnee: [0.35, 1.1, 0.04], bloomLite: true, diffusion: 0.24, vignette: 0.18, exposure: 1.07,
   grade: { lift: [0.002, 0.007, 0.02], gain: [0.02, 0.008, 0], sat: 1.05 }, // print shoulder + cool toe, warm gain, mid saturation
   fogNear: 200, fogFar: 4000, fogPow: 1.5,
-  rig: 0, zoom: 1, pauseMenu: true, bounds: 2400, start, walkSpeed: 2.4, sprintSpeed: 7.5, funSprint: 26, avatar: 'student', wind: [0.8, 0.5],
+  rig: 0, zoom: 1, pauseMenu: true, bounds: 2400, start, walkSpeed: 2.4, sprintSpeed: 7.5, funWalk: 4.8, funSprint: 16, avatar: 'student', wind: [0.8, 0.5],
   sun: { dir: [-0.5, 0.55, -0.5], extent: SUN_EXTENT, size: 4096 }, // 7 cm texels on High (Q.shadow caps it per tier): eave shadows on walls stay clean-edged
   tod: { hour: 15.5 }, // sky.js: the sun/palette follow a 0-24 h clock (real arc, 21 June); 15:30 = clear, warm afternoon
   palette: { skyTop: '#3b78cc', skyMid: '#8db6e4', horizon: '#efe0c9', floor: '#ffffff', shade: '#7f86bd', sun: '#fff0d6' },

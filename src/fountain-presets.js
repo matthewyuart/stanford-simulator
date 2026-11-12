@@ -457,8 +457,8 @@ export default {
         "y": 2.55,
         "tube": 0.16,
         "legs": [-90, -125],
-        "strands": 130,
-        "w": 0.05,
+        "strands": 160,
+        "w": 0.022,
         "spots": 30,
         "foam": 0.3
       },
@@ -496,8 +496,8 @@ export default {
         "step": "#c9c1af",
         "hoop": "#c43a2c",
         "curtain": [
-          "#a9c6d2",
-          "#f4f9fa"
+          "#9dbccb",
+          "#eef5f7"
         ],
         "jet": [
           "#d7e8ea",
