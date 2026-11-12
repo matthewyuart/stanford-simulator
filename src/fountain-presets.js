@@ -184,7 +184,7 @@ export default {
         "sides": 40,
         "h": 0.45,
         "lip": 0.45,
-        "depth": 0.15,
+        "depth": 0.07,
         "stretch": 1
       },
       "tiers": [],
@@ -335,7 +335,7 @@ export default {
         "sides": 4,
         "h": 0.35,
         "lip": 0.636,
-        "depth": 0.12,
+        "depth": 0.05,
         "stretch": 4.826,
         "ripple": {
           "deep": "#2b4a68",
@@ -420,6 +420,7 @@ export default {
         "h": 0,
         "lip": 0.495,
         "depth": 0.12,
+        "wade": 0.3,
         "stretch": 1,
         "ripple": {
           "deep": "#1d3446",

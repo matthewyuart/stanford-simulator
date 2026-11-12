@@ -17,6 +17,8 @@ const V3 = THREE.Vector3, V2 = THREE.Vector2;
 // structures the raw files gave (`?rawdata` loads the raw files). PACK.ROOFS / PACK.STYLES are the roof bake and
 // research styles. window.__tritonLoad (stanford.html) is the loading bar.
 import { loadWorld } from './loader.js';
+import { createWater, addWaterQuad } from './water.js'; // every fountain basin, pool and pond: surfaces, jets, splashes
+import { swimPose } from './swim.js';
 import { stadGround, stadInside, STAD_PAVED, STAD_PAINT, stadShrubs } from './stadium.js';
 import { OVAL_C, OVAL_GARDEN, paintOvalGarden, ovalFlowers } from './oval-garden.js';
 import { KMC_PAVED, KMC_LUSH, KMC_PALMS, KMC_LAMPS, KMC_BOX, kmcZone, kmcCutRoads, paintKnightCenter } from './knight-center.js';
@@ -171,6 +173,17 @@ const TANNER_RING = Array.from({ length: 36 }, (_, i) => [305.6 + 17 * Math.cos(
 const inTanner = (x, z) => Math.hypot(x - 305.6, z + 104.6) < 17.6;
 gradePad(GI, TERMAN_DG, 2.02, 2.5);
 gradePad(GI, RED_HOOP, -1.05, 0.01); // dug out under the pool and steps (2 m grid, too coarse to follow the treads), which you walk on instead
+// water agent. The mapped ponds (four-cornered water outlines: the hospital garden's pool, a small one by the stadium): dug level,
+// 0.4 m under their lowest bank, so water.js can lay a flat surface in them and you wade on the real ground.
+const PONDS = data.areas.water.map(a => pts(a.r[0])).filter(r => r.length === 4).map(r => ({ r, y: Math.min(...r.map(p => heightAt(p[0], p[1]))) }));
+for (const p of PONDS) gradePad(within(GI, ...p.r[0]) ? GI : GO, p.r, p.y - 0.4, 1.5);
+// Avery Aquatic Center: only the competition pool's U of stands is mapped (w232715573, not extruded). Its pool lies in the court
+// between them: 25 yd x 37 m as built, laid 2 m inside the mapped court (u across from the court's west corner, v out toward
+// its open end). The court is levelled as the deck; the pool is water.js. The centre's other three pools are not in the data.
+const AVERY_XY = (u, v) => [796.5 + u * 0.7607 + v * 0.6494, -417.5 - u * 0.6494 + v * 0.7607];
+const AVERY_DECK = [AVERY_XY(0, 0), AVERY_XY(26.9, 0), AVERY_XY(26.9, 43.5), AVERY_XY(0, 43.5)], AVERY_POOL = [[2, 2.5], [24.9, 2.5], [24.9, 39.5], [2, 39.5]].map(p => AVERY_XY(...p));
+const AVERY_Y = heightAt(...AVERY_XY(13.45, 21));
+gradePad(within(GI, ...AVERY_DECK[0]) ? GI : GO, AVERY_DECK, AVERY_Y, 6); // (LiDAR has the deck 2 m below the stands around it: the ramp is their slope)
 // rec agent. AOERC ("Farrillaga", arrillaga-gyms.js; u east along the south front, v south): the sunken pool deck at 5.6 (LiDAR), retaining
 // walls north and south with the ground kept up right behind them, a level paved front at 10.2. ACSR likewise: its south plaza at -5.75.
 const uvRect = (XY, u0, u1, v0, v1) => [XY(u0, v0), XY(u1, v0), XY(u1, v1), XY(u0, v1)];
@@ -407,6 +420,7 @@ for (const r of [TERMAN_LAWN, TANNER_RING, LAG_FRONT, ...AOERC_LAWNS]) AREAS.gra
 // grass and cracked clay, which is how most visitors see it. It is drawn dry (no mirror pass needed).
 const LAKE_BED = AREAS.water.filter((a, i) => data.areas.water[i].n === 'Lake Lagunita');
 AREAS.water = AREAS.water.filter(a => !LAKE_BED.includes(a));
+const AVERY_AREA = { rings: [AVERY_DECK], box: bbox(AVERY_DECK) }; AREAS.water.push(AVERY_AREA); // no grass or shrubs on the pool deck
 const ROADS = data.roads.map(r => { const p = pts(r.slice(2)); return { w: r[0], cls: r[1], p, box: bbox(p) }; });
 for (const [i, back, fwd, bl, br, pl, pr] of data.lanes ?? []) ROADS[i].lanes = { back, fwd, bl, br, pl, pr }; // car-road cross-sections (tools/roadwidth.py)
 kmcCutRoads(ROADS, bbox); // the Knight Center's walks are painted from its plan (knight-center.js)
@@ -1095,7 +1109,7 @@ function paintGroundInto(c, R) {
   fillAreas(c, AREAS.grass, LAWN); fillAreas(c, AREAS.garden, LAWN);
   fillAreas(c, AREAS.pitch, '#5f9a46'); fillAreas(c, AREAS.stadium.filter(a => a.rings !== STADIUM_RINGS), '#c8baa0');
   discs(c, litter(), LITTER);
-  fillAreas(c, AREAS.water, '#5f93a0');
+  fillAreas(c, AREAS.water, '#a9c6c4'); fillAreas(c, [AVERY_AREA], '#d4c9b6'); fillAreas(c, [{ rings: [[[1.5, 2], [25.4, 2], [25.4, 40], [1.5, 40]].map(p => AVERY_XY(...p))], box: AVERY_AREA.box }], '#ece9e0'); // a pond's pale floor (the water over it is water.js); Avery's concrete deck and cream coping
   fillAreas(c, LAKE_BED, '#b3a487'); // dry lake bed: bleached grass over clay
   c.strokeStyle = 'rgba(40,30,20,0.16)'; c.lineWidth = 3.2; for (const { b, box } of BLD) if (inView(box)) { trace(c, [b.rings[0]]); c.stroke(); } // contact AO
   c.fillStyle = '#c2ad86'; for (const { b, box } of BLD) if (inView(box)) { trace(c, b.rings); c.fill('evenodd'); }
@@ -3392,7 +3406,15 @@ createApp({
       });
     }, { x: start.x, z: start.z, r: 80 });
     stage('solidIndex');
-    world.height = (x, z, y) => { const g = drawnHeightAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y), SOLID.surfaceAt(x, z, y)); };
+    // Water (water.js). The landmark modules have registered their fountains and pools; the mapped ponds join them
+    // (PONDS; the Claw's outline is its preset). Where a body is drawn over level terrain (dig: the Avery Recreation
+    // Pool) its floor is the ground you stand on: the mover swims there.
+    for (const p of PONDS) addWaterQuad(p.r, { y: p.y - 0.04, depth: 0.36, floor: '#a9c6c4' });
+    addWaterQuad(AVERY_POOL, { y: AVERY_Y + 0.04, depth: 2.1, kind: 1, dig: true, floor: '#e9f3f1', lanes: { w: 22.9 / 9, along: 'u', half: 0.13 } });
+    const water = createWater({ scene, noCast: world.noCast });
+    world.water = (x, z) => water.at(x, z); // kit.js: { y: surface, depth, deep } or null
+    const groundAt = (x, z) => { const b = water.at(x, z); return b?.dig ? b.bottom : drawnHeightAt(x, z); };
+    world.height = (x, z, y) => { const g = groundAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y), SOLID.surfaceAt(x, z, y)); };
     world.ceiling = (x, z, y0, y1) => SOLID.ceilingAt(x, z, y0, y1);
     world.raycast = (o, d, far) => SOLID.raycast(o, d, far);
     // web anchors on trees: one point at the very top of each real tree (not shrubs), in a 20 m hash
@@ -3486,13 +3508,16 @@ createApp({
       LOD.full = 220 * (0.55 + 0.45 * k); LOD.imp = 650 * (0.6 + 0.4 * k); LOD.far = 1500 * (0.55 + 0.45 * k); LOD.bush = 130 * (0.5 + 0.5 * k); LOD.props = 0.5 + 0.5 * k;
       for (const m of trees.leafMats) m.uniforms.uFadeFar.value = LOD.full * 1.06;
       if (stanfordDebug.pos) trees.refresh(stanfordDebug.pos, true);
+      water.setLow(k < 0.5); // Low: flat colour and the foam line
     };
     world.relight = () => { for (let i = 0; i < trees.atlas.rows; i++) setTimeout(() => trees.atlas.rebake(i), i * 20); }; // time of day: impostors re-baked a row at a time when the sun moves
-    const stanfordDebug = window.stanford = { solid: SOLID, segs, collide, layers: stanfordDebugLayers, paintTimes: stanfordPaintTimes, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, curbs, proj, pos: null, courtC, churchM, DISH, ovalC,
+    const stanfordDebug = window.stanford = { water, solid: SOLID, segs, collide, layers: stanfordDebugLayers, paintTimes: stanfordPaintTimes, data, heightAt, drawnHeightAt, walk, originGround: GI.origin_ground, chunks, trees, curbs, proj, pos: null, courtC, churchM, DISH, ovalC,
       go(lat, lon) { const [x, z] = proj(lat, lon); this.pos.set(x, heightAt(x, z), z); } };
     return world;
   },
 });
+// water: each frame, after the avatar is posed and the camera placed: splashes and rings, the swim stroke (swim.js), the camera kept above the surface
+window.triton.onFrame((dt, t) => { const T = window.triton, w = window.stanford.water; swimPose(T.player, w, dt); w.update(dt, T, T.camera); });
 // minimap (minimap.js): painted once from the OSM data, top-left; M toggles north-up
 import('./minimap.js').then(m => m.minimap(window.stanford, window.triton)).catch(e => console.warn('minimap failed', e));
 // areas (areas.js): every spot has a name; entering an important place shows a title banner. Console: stanford.area

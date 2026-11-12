@@ -1411,6 +1411,7 @@ export function createApp(cfg) {
   pos.y = heightAt(pos.x, pos.z);
   let facing = avatar ? yaw + Math.PI : Math.PI, walkT = 0, lean = 0, vy = 0, air = false;
   const JUMP_V = 6.8, GRAVITY = 22; // ~1.05 m apex, ~0.62 s in the air: a snappy, game-feel hop
+  const SWIM_Y = 1.25; // swimming: the feet float this far under the surface (the chest at the waterline; swim.js CHEST_Y)
   const eye = new V3();
   // ---- web-swing (after Insomniac's Spider-Man; fun mode): hold to shoot a web at what's inside the aim zone (the
   // [ ] brackets mid-screen). Webs stick only to real things: the drawn buildings (world.raycast) or the top of a tree
@@ -1543,6 +1544,30 @@ export function createApp(cfg) {
     const jumpTap = jumpQueued; jumpQueued = false;
     if (!fun?.on && (mv.mode === 'hang' || mv.mode === 'wall' || mv.mode === 'glide')) setMode('air');
     p0.copy(pos);
+    // -- swimming (world.water: water.js bodies deep enough to float in). The chest rides at the surface on a damped
+    // spring (a plunge carries you under, then you bob up); strokes are drag-limited (1.5 m/s, Sprint 2.3) and turn
+    // slowly; Jump climbs out onto whatever standing place is within reach ahead (deck, coping, bulkhead).
+    if (mv.mode === 'swim') {
+      const wq = world.water?.(pos.x, pos.z);
+      if (!wq?.deep) setMode('air');
+      else {
+        const sp = moving ? (fun.down('sprint', keys) ? 2.3 : 1.5) : 0, k = 1 - Math.exp(-2.4 * dt);
+        vel.x += (wishDir.x * sp - vel.x) * k; vel.z += (wishDir.z * sp - vel.z) * k;
+        vy += ((wq.y - SWIM_Y - pos.y) * 26 - vy * 5.5) * dt;
+        pos.x += vel.x * dt; pos.z += vel.z * dt; pos.y = Math.max(wq.bottom, pos.y + vy * dt);
+        sweep(p0); unCross(p0);
+        if (!world.water(pos.x, pos.z)?.deep) { pos.x = p0.x; pos.z = p0.z; vel.x *= 0.5; vel.z *= 0.5; } // the pool's wall
+        air = false; fling = false; mv.jumps = 0;
+        if (jumpTap) {
+          const dx = moving ? wishDir.x : Math.sin(facing), dz = moving ? wishDir.z : Math.cos(facing);
+          for (let d = 0.4; d <= 1.61; d += 0.2) {
+            const x = pos.x + dx * d, z = pos.z + dz * d, h = heightAt(x, z, wq.y + 0.9);
+            if (h > wq.y - 0.3 && h < wq.y + 1.0) { mv.from.copy(pos); mv.to.set(x + dx * 0.25, h, z + dz * 0.25); mv.ledgeY = h; mv.climb = 0; mv.wallN.set(-dx, 0, -dz); vel.set(0, 0, 0); vy = 0; setMode('climb'); break; }
+          }
+        }
+        return;
+      }
+    }
     // -- scripted: climbing up over a ledge (no collision: you're going over the wall's top)
     if (mv.mode === 'climb') {
       mv.climb = Math.min(1, mv.climb + dt / 0.55);
@@ -1703,6 +1728,9 @@ export function createApp(cfg) {
     } else if (pos.y - gy > 0.6) { setMode('air'); vy = 0; } // stepped off a ledge: fall, don't glide down
     else pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); // feet never lag into a slope
     air = mv.mode !== 'ground';
+    // -- into deep water (walked off the deck, jumped, fell): the water takes most of the speed, and you swim
+    if (!hook && pos.y < p0.y + 1e-4) { const wq = world.water?.(pos.x, pos.z);
+      if (wq?.deep && pos.y < wq.y - SWIM_Y + 0.12) { setMode('swim'); vy *= 0.45; vel.x *= 0.6; vel.z *= 0.6; fling = false; air = false; mv.jumps = 0; mv.super = 0; mv.flip = 0; mv.charge = 0; return; } }
     // -- wall run: in the air, holding the key, against a wall (head-on: run up it)
     if (has('wallrun') && mv.mode === 'air' && !hook && mv.contactT < 0.1 && fun.down('wallrun', keys) && mv.wallCD <= 0 && vy > -10) {
       const n = mv.contactN, ix = moving ? wishDir.x : Math.sin(facing), iz = moving ? wishDir.z : Math.cos(facing), into = -(ix * n.x + iz * n.z);
@@ -1771,6 +1799,7 @@ export function createApp(cfg) {
     mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
     if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either
       vel.set(0, 0, 0); p0.copy(pos); sprint = avatar.ride(dt, held).sprint; prePos.copy(pos); sweep(p0);
+      if (world.water?.(pos.x, pos.z)?.deep) pos.copy(p0); // no riding into a pool: its edge stops the bike like a wall
       air = false; vy = 0; hook = null; fling = false; setMode('ground'); mv.charge = 0;
     } else { stepFoot(dt, moving); prePos.copy(pos); avatar?.pushOut(pos); }
     taps.clear();
@@ -1786,6 +1815,7 @@ export function createApp(cfg) {
     else if (md === 'zip' && hook) facing = dampAngle(facing, Math.atan2(hook.x - pos.x, hook.z - pos.z), 16, dt);
     else if (md === 'swing') facing = dampAngle(facing, speed > 2 ? Math.atan2(vel.x, vel.z) : Math.atan2(aim.x, aim.z), 8, dt);
     else if (md === 'wall' || md === 'glide') facing = dampAngle(facing, Math.atan2(vel.x, vel.z), md === 'wall' ? 20 : 6, dt);
+    else if (md === 'swim') { if (speed > 0.25) facing = dampAngle(facing, Math.atan2(vel.x, vel.z), 3.5, dt); } // a swimmer comes round slowly
     else if (aiming || firstPerson) facing = dampAngle(facing, yaw + Math.PI, firstPerson ? 30 : 18, dt); // first person: the body faces where you look
     else if (speed > 0.3) facing = dampAngle(facing, Math.atan2(vel.x, vel.z), sprint ? 7 : 11, dt);
     else if (mv.charge > 0 && moving) facing = dampAngle(facing, Math.atan2(wishDir.x, wishDir.z), 11, dt);
