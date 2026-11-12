@@ -1729,7 +1729,7 @@ export function createApp(cfg) {
   let camDist = RIGS[rig].dist, fov = rigFov(RIGS[rig]), shoulder = 0.55;
   // The follow rig (see the frame loop): plain damped follow, eased zoom and dolly, a clean cut on a teleport.
   const cam = { zoom, zv: 0, d: RIGS[rig].dist, dv: 0, f: fov, fv: 0, pan: 0, panV: 0, tilt: 0, tiltV: 0, stand: 0, speedK: 0, cut: true, wasCut: true,
-    last: pos.clone(), pv: new V3(), prev: new V3() };
+    last: pos.clone(), pv: new V3(), prev: new V3(), tprev: pos.clone() };
   pivot.vx_ = pivot.vy_ = pivot.vz_ = 0; // the follow point's velocity (its springs' state)
   const smoothDamp = (o, k, kv, target, T, dt) => { // critically damped spring, exact for any dt (T: time to close most of the gap)
     const w = 2 / Math.max(T, 1e-3), x = w * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), ch = o[k] - target, tmp = (o[kv] + w * ch) * dt;
@@ -1820,9 +1820,9 @@ export function createApp(cfg) {
     if (cut) pivot.set(pos.x, ty, pos.z);
     else if (dt > 0) { // exact for a target that moved steadily through the frame: the lag is speed / rate whatever the frame time, so uneven frames do not shake it
       const fol = (x, t0, t1, k) => { const lag = (t1 - t0) / (k * dt); return t1 - lag + (x - t0 + lag) * Math.exp(-k * dt); };
-      pivot.x = fol(pivot.x, cam.prev.x, pos.x, 20); pivot.z = fol(pivot.z, cam.prev.z, pos.z, 20); pivot.y = fol(pivot.y, cam.prev.y, ty, 7);
+      pivot.x = fol(pivot.x, cam.tprev.x, pos.x, 20); pivot.z = fol(pivot.z, cam.tprev.z, pos.z, 20); pivot.y = fol(pivot.y, cam.tprev.y, ty, 7);
     }
-    cam.prev.set(pos.x, ty, pos.z);
+    cam.tprev.set(pos.x, ty, pos.z);
     if (avatar) avatar.chest(U.uFocus.value); else U.uFocus.value.set(pos.x, pos.y + 1.2, pos.z);
     shoulder = damp(shoulder, side * (aiming ? 0.75 : 0.55) * Math.min(1, R.dist / 6 + 0.4), 8, dt);
     origin.copy(pivot).addScaledVector(right, shoulder);
