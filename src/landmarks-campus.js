@@ -24,6 +24,7 @@ import { ovalHedges } from './oval-garden.js';
 import { santaTeresa } from './santa-teresa.js';
 import { fountainParts } from './fountains.js';
 import FOUNTAINS from './fountain-presets.js';
+import { worldEdge } from './world-edge.js';
 const OFF = typeof location !== 'undefined' && /[?&]nocampus\b/.test(location.search); // ?nocampus: A/B benchmarking
 export const replaces = OFF ? [] : [
   'w232805680', 'w232805660', // Green Library: Bing Wing, East Wing
@@ -452,11 +453,16 @@ export function build(ctx) {
       }
       add(CREAM, cyl(c[0], c[1], 0.16, 0.16, G, top + 0.2, 6)); }
     // ---- low walls and hedges (fs and tour photos: ochre plaster walls, tall privet behind; Commons 2013: north walk)
+    // a clipped hedge section: a box with chamfered top arrises (leaf dabs come from the facade shader)
+    const hedgeBox = (u0, u1, y0, y1, v0, v1, b = 0.14) => { const S = [[v0, y0], [v0 + 0.03, y1 - b], [v0 + b, y1], [v1 - b, y1], [v1 - 0.03, y1 - b], [v1, y0]], p = [];
+      for (let i = 0; i < 5; i++) { const [va, ya] = S[i], [vb, yb] = S[i + 1]; p.push(u0, ya, va, u1, yb, vb, u1, ya, va, u0, ya, va, u0, yb, vb, u1, yb, vb); }
+      for (let i = 1; i < 5; i++) p.push(u1, S[0][1], S[0][0], u1, S[i][1], S[i][0], u1, S[i + 1][1], S[i + 1][0], u0, S[0][1], S[0][0], u0, S[i + 1][1], S[i + 1][0], u0, S[i][1], S[i][0]);
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g; };
     const wallRun = (pts, y0, y1, th, col) => { for (let i = 0; i + 1 < pts.length; i++) add(col, box(0, dist(pts[i], pts[i + 1]), y0, y1, 0, th).applyMatrix4(eM(pts[i], pts[i + 1]))); };
     const WALLC = '#cbaf7c', HEDGE = ['#3e5f33', '#6f9a4e', G - 1.5, G + 1];
     wallRun([[-34, 297], [-27, 299], [-25, 312], [-25, 329.5], [-27, 329.5]], G - 2, G + 0.55, 0.3, WALLC);
     wallRun([[-27, 336.6], [-25, 337]], G - 2, G + 0.55, 0.3, WALLC);
-    const hedge = (a, c, y, h, w = 1.3) => { const L = dist(a, c), M = eM(a, c), n = Math.max(1, Math.round(L / 2.2)); for (let k = 0; k < n; k++) add(HEDGE, box(k * L / n - 0.1, (k + 1) * L / n + 0.1, y, y + h + (k % 2 ? 0.14 : 0), -w / 2, w / 2).applyMatrix4(M)); };
+    const hedge = (a, c, y, h, w = 1.3) => { const L = dist(a, c), M = eM(a, c), n = Math.max(1, Math.round(L / 2.2)); for (let k = 0; k < n; k++) add(HEDGE, hedgeBox(k * L / n - (k ? 0 : 0.1), (k + 1) * L / n + (k === n - 1 ? 0.1 : 0), y, y + h + (k % 2 ? 0.05 : 0), -w / 2, w / 2).applyMatrix4(M)); };
     hedge([-25.6, 299.8], [-23.7, 312], G - 1.3, 1.45); hedge([-23.7, 312], [-23.7, 329], G - 1.3, 1.45);
     hedge([-50, 289.6], [-32, 294], heightAt(-40, 292), 1.25); wallRun([[-50, 288.5], [-32, 292.8]], heightAt(-40, 291) - 0.8, heightAt(-40, 291) + 0.5, 0.3, '#c4bba7');
     hedge([-34.6, 368], [-34.6, 381], G, 1.3); hedge([-39, 389.5], [-48, 389.5], heightAt(-44, 389.5), 1.1);
@@ -3745,5 +3751,5 @@ export function build(ctx) {
     ...santaTeresa({ THREE, ctx, heightAt, frame, gy, begin, put, putAll, box, cyl, merge, face, FX, style, block, hip, solid, post, triGeo, quadT, addSeg, count })];
   for (const f of builders) { try { f(); } catch (e) { console.error('campus landmark failed', f.name, e); } }
   globalThis.campusStats = { tris: Math.round(tris), ...stats }; // hand geometry only (addBuilding walls/roofs not counted)
-  return { solids: [] };
+  return { solids: [], update: worldEdge(ctx) }; // world-edge.js: the land past the map, built on the first frame
 }

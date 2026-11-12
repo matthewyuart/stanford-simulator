@@ -13,6 +13,8 @@ const NAMES = ['position', 'normal', 'aCol', 'aTrim', 'aGlass', 'aWall', 'aWin',
 // lens: past it their longest edge is under about 4 px at 2552x1800. Narrower lenses push it out (see update).
 const EDGE = 1.0, CELL = 5, DENSE = 15, COARSE = 400, FINE = 250, DETAIL_FAR = 300, DETAIL_FADE = 60, WIDE_TAN = 0.77;
 
+function freeArray() { this.array = null; } // BufferAttribute.onUpload: drop the CPU copy once it is on the GPU (bounds are computed before)
+
 export function splitChunks({ THREE, scene, meshes, mat }) {
   const uDetailFar = { value: new THREE.Vector2(DETAIL_FAR - DETAIL_FADE, DETAIL_FAR) };
   const detailMat = new THREE.ShaderMaterial({ side: mat.side, defines: { DETAIL_FADE: 1 }, uniforms: { ...mat.uniforms, uDetailFar }, vertexShader: mat.vertexShader, fragmentShader: mat.fragmentShader });
@@ -62,7 +64,7 @@ export function splitChunks({ THREE, scene, meshes, mat }) {
         const src = arrs[at[t * 2]], v = at[t * 2 + 1] * it;
         for (let q = 0; q < w; q++) out[o++] = src[v + q];
       }
-      g.setAttribute(name, new THREE.BufferAttribute(out, it));
+      g.setAttribute(name, new THREE.BufferAttribute(out, it).onUpload(freeArray)); // ~115 bytes a vertex, 1.5 M vertices: the GPU's copy is the only one needed
     });
     g.computeBoundingSphere(); g.computeBoundingBox();
     const m = new THREE.Mesh(g, detail ? detailMat : mat); scene.add(m); drawn.push(m);

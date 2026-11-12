@@ -27,6 +27,21 @@ export function build(ctx) {
     fig: null, fig2: null,                                                      // mosaic figures (alpha-cut, made below)
     hoov: styleMat('#cfc1a1', '#e9e0cb', g0, g0 + 90),                         // Hoover Tower's pigmented stucco (greyer buff than the Quad)
   };
+  // Rock-faced ashlar on the Quad's sandstone (spandrels, piers, gate, church, stumps): the same courses as the shared facade
+  // shader (0.42 m courses, 1.2 m staggered blocks, a flat tone per block, a crisp joint), faded with distance and resolution.
+  MAT.sand.fragmentShader = MAT.sand.fragmentShader.replace('float s = uShade * uShadeScale;', /* glsl */`{
+    vec3 cn = normalize(vN);
+    if (abs(cn.y) < 0.35) {
+      vec2 hn = normalize(cn.xz + 1e-5); float su = dot(vWorld.xz, vec2(-hn.y, hn.x)), cy = vWorld.y / 0.42, row = floor(cy);
+      float bu = su / 1.2 + 0.5 * mod(row, 2.0) + fract(row * 0.37) * 0.3, fwv = fwidth(vWorld.y), fwu = fwidth(su);
+      float kd = (1.0 - smoothstep(0.035, 0.11, max(fwv, fwu))) * (1.0 - smoothstep(40.0, 115.0, distance(vWorld, cameraPosition))), flatF = step(fwidth(cn.x) + fwidth(cn.z), 0.01);
+      float bh = fract(sin(dot(vec2(floor(bu), row), vec2(12.9898, 78.233))) * 43758.5453);
+      float dy = (0.5 - abs(fract(cy) - 0.5)) * 0.42, dx = (0.5 - abs(fract(bu) - 0.5)) * 1.2;
+      float joint = max(1.0 - smoothstep(0.011, 0.011 + fwv, dy), flatF * (1.0 - smoothstep(0.011, 0.011 + fwu, dx)));
+      col *= mix(1.0, (0.97 + 0.06 * bh * flatF + 0.04 * step(0.86, bh) * flatF) * (1.0 - 0.16 * joint), kd);
+    }
+  }
+  float s = uShade * uShadeScale;`);
   const BUF = {};
   const buf = m => (BUF[m] ??= { p: [], uv: [] });
   // quad frame (E, y, N) -> module-local space (E, y, -N): a proper rotation of world space (applied at the end)
@@ -565,6 +580,19 @@ export function build(ctx) {
       addGeo('sand', new THREE.RingGeometry(o.r - 0.35, o.r + 0.01, 14, 1, 0, Math.PI).translate(o.c, o.s, -0.55), f.m); // recessed inner order
     }
     addGeo('light', new THREE.RingGeometry(2.25, 2.85, 14, 1, 0, Math.PI).translate(x(0), 9.8, 0.06), f.m);
+    // (Commons "Stanford Memorial Church May 2011 002": the mosaic is not only the gable: it runs down the whole upper storey
+    // round the organ-loft window and the triplets to the porch cornice; the big window is glazed behind stone tracery.)
+    { const band = new THREE.Shape([[0.6, 8.0], [2 * W - 0.6, 8.0], [2 * W - 0.6, 12.05], [0.6, 12.05]].map(p => new V2(...p)));
+      for (const o of upper) band.holes.push(new THREE.Path(archPts(o.c, o.r + (o.r > 1 ? 0.7 : 0.2), o.s, 8.0, 10).map(p => new V2(...p))));
+      addGeo('gold', new THREE.ShapeGeometry(band).translate(0, 0, 0.05), f.m);
+      for (const o of upper) if (o.r < 1) { // dressed-stone surrounds of the triplets
+        addGeo('light', new THREE.RingGeometry(o.r, o.r + 0.2, 8, 1, 0, Math.PI).translate(o.c, o.s, 0.1), f.m);
+        for (const k of [-1, 1]) addGeo('light', new THREE.PlaneGeometry(0.2, o.s - 8.0).translate(o.c + k * (o.r + 0.1), (o.s + 8.0) / 2, 0.1), f.m); }
+      const c = x(0), zt = -t + 0.42; // tracery: two lights under a roundel, a transom at the springing
+      for (const k of [-1, 0, 1]) addGeo('light', new THREE.BoxGeometry(0.16, 9.8 - 8.05 + (k ? 0 : 0.55), 0.14).translate(c + k * 0.74, (9.8 + 8.05) / 2 + (k ? 0 : 0.27), zt), f.m);
+      addGeo('light', new THREE.BoxGeometry(4.4, 0.16, 0.14).translate(c, 9.8, zt), f.m);
+      addGeo('light', new THREE.TorusGeometry(0.82, 0.09, 4, 16).translate(c, 10.95, zt), f.m);
+      for (const k of [-1, 1]) addGeo('light', new THREE.TorusGeometry(0.42, 0.07, 4, 12).translate(c + k * 1.35, 10.35, zt), f.m); }
     // gold-ground mosaics: the gable field and the panels over the side portals
     const gable = new THREE.Shape([[0.6, 12.5], [2 * W - 0.6, 12.5], [2 * W - 0.6, eave - 0.1], [W, apex - 0.7], [0.6, eave - 0.1]].map(p => new V2(...p)));
     addGeo('gold', new THREE.ShapeGeometry(gable).translate(0, 0, 0.05), f.m);

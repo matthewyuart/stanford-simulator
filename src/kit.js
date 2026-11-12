@@ -48,6 +48,8 @@ export const U = {
   uShadowMap: { value: Object.assign(new THREE.DepthTexture(1, 1), { compareFunction: THREE.LessEqualCompare, needsUpdate: true }) }, // a sampler2DShadow needs a compare-mode depth texture bound, even unused
   uShadowMatrix: { value: new THREE.Matrix4() },
   uShadowTexel: { value: new THREE.Vector2(1 / 2048, 1 / 2048) },
+  uCharMap: { value: Object.assign(new THREE.DepthTexture(1, 1), { compareFunction: THREE.LessEqualCompare, needsUpdate: true }) }, uCharMatrix: { value: new THREE.Matrix4() }, uCharOn: { value: 0 }, // the player's own small shadow map (sun shadow map, below)
+  uShadowBias: { value: 0.0008 }, uShadowSlope: { value: 0 }, // depth bias in the sun map's own units: set each frame from the sun's height and the texel size (sun shadow map, below)
   uFocus: { value: new THREE.Vector3() }, // the character's chest: foliage between it and the camera dissolves
   // Shading model. 0 = the paper-theatre look (shade lerps toward uShadeColor). 1 = Genshin/BotW: shade multiplies
   // the surface by a cool sky fill (hue preserved), faces turned from the sun get a lighter fill than cast
@@ -55,6 +57,11 @@ export const U = {
   uShadeModel: { value: 0 },
   uFill: { value: new THREE.Color(0.42, 0.50, 0.58) },
   uBounce: { value: new THREE.Color(0.30, 0.22, 0.12) },
+  // HDR sun (TOON, the film post): how far a sun fleck may burn past the plain sunlit colour (0 at night). A shader
+  // that paints flecks emits albedo * uSunTint * (1.0 + uSunBurn * fleck), or just hands toonShade sh = 1.0 + uSunBurn * fleck.
+  uSunBurn: { value: 0 },
+  uDeep: { value: new THREE.Color(0.65, 0.70, 0.78) }, // what open shade multiplies a surface by (sky.js "deep"); uFill is the older, lighter fill foliage normalises against
+  uBrush: { value: 1 }, // 0..1 the painted break-up of terminators and shadow edges, and the warm/cool drift between dabs (TOON)
   // time of day (sky.js): all default to "off", so materials that don't spread U behave as before
   uNight: { value: 0 },                            // 0 day .. 1 night: lit windows, lanterns, stars
   uSunDir: { value: new V3(0, 1, 0) },             // the real sun (uLightDir may be the moon, or a lifted sun)
@@ -67,9 +74,11 @@ export const U = {
   // z height-fog falloff 1/m, w height-fog base y; uFogMisc: x max fog, y aerial desaturation
   uFogExp: { value: new THREE.Vector4(0, 0, 0.03, 0) }, uFogMisc: { value: new THREE.Vector2(1, 0) },
   // cloud shadows (SHADOW): the sky's cloud deck projected along uCloudSun onto the world; uCloudShadow = darkening
-  uCloudTex: { value: null }, uCloudShadow: { value: 0 }, uCloudCover: { value: 0.5 }, uCloudH: { value: 1500 },
-  uCloudSun: { value: new V3(0, 1, 0) }, uCloudDrift: { value: new THREE.Vector2() },
+  uCloudTex: { value: null }, uCloudShadow: { value: 0 }, uCloudCover: { value: 0.5 }, uCloudH: { value: 2300 },
+  uCloudSun: { value: new V3(0, 1, 0) }, uCloudDrift: { value: new THREE.Vector2(1, 0) }, // drift: (cos, sin) of the cloud field's turn
 };
+// the fog's view of the sky gradient (FOG airColor): the same colours as uSkyTop / uSkyMid under names no host shader declares
+U.uAirTop = { value: U.uSkyTop.value }; U.uAirMid = { value: U.uSkyMid.value };
 
 function applyPalette(p) {
   U.uSkyTop.value.set(p.skyTop); U.uSkyMid.value.set(p.skyMid);
@@ -90,32 +99,142 @@ function mixPalette(a, b, t) {
 }
 
 // ---------------------------------------------------------------- shaders
-// Sun shadows from an orthographic depth map; 3x3 PCF keeps edges soft enough to band nicely.
-// Cloud shadows: the clouds' weather map (clouds.js) traced along the light onto the world, so the shadows on the
-// lawns are the clouds overhead. Off (uCloudShadow 0) at night.
+// Sun shadows. One orthographic depth map for solid things (buildings, trunks, props, the character), redrawn whole
+// every frame, its box laid where the view looks and faded out toward its rim (uKomoR), so nothing is cached, nothing
+// goes stale and no shadow ends in a line. Filtered with a smooth 3x3 tent up close, one hardware tap further off.
+// Cloud shadows: the clouds' weather map (clouds.js) traced along the light onto the world. Off (uCloudShadow 0) at night.
+// Tree crowns are not in the depth map: they are drawn into uCanopyMap with the same sun camera (trees.js
+// canopyCasterMat): r = broadleaf leaf masses on the ray to the sun, b = palm fronds, g = their summed height, blurred
+// by the map's mips. That gives soft, clean crown shade, only on what lies below the foliage (a wall or roof above or
+// beside a tree gets none), and none inside a solid shadow.
+// Komorebi, kept small: on High, near the camera (fading out by 40 m), with the sun well up (none below ~25 degrees)
+// and the camera near the ground (none from the air), broadleaf shade carries a few sun flecks: one read of a tiling
+// gap field (uKomoTex) laid on the world along the light, so they are world-pinned; they lie in drifts covering about
+// a tenth of the shade, with calm shade between, and the shadow's outline is cut leafy from the same read. Palms cast
+// plain soft shade.
+//   shadowAt(wp)      0 shade .. 1 sun, up to 1 + uKomoT.y inside a sun fleck. Sets komoFleck / komoShade (0 .. 1).
+//   shadowAtN(wp, n)  the same for a surface with normal n: the lookup steps off surfaces the sun only grazes (so the
+//                     relief of a wall doesn't streak it with aliased slivers), and walls take few flecks.
+//   shadowSoft(wp)    never any flecks (crowns shading themselves, palm trunks).
+//   komoGlow(col)     col warmed a little by komoFleck.
+// Texture reads per fragment (plus the cloud map's): beyond range or at night 0; in solid shade 4 (1 past 70 m); in
+// the open 4 + 1 (canopy); in broadleaf shade near the camera on High 4 + 1 + 1.
+// uKomoA: xy = horizontal run of the light per metre of height, z = the canopy map's height datum, w = path length per
+// metre of height. uKomoB: xy = the sun's azimuth, z = squash along it, w = 1 where the gap field is read at all.
+// uKomoR: xy = the box's centre in shadow-map uv, z..w = the fade band (uv radius, doubled). uKomoT: x = shade per
+// leaf mass, y = fleck burn, z = canopy map lod, w = fleck amount (0 .. 1).
+// The gap field, 512^2, tiling. r, g, b: three octaves (64, 24 and 8 cells a side), one gap per cell. Each gap is an
+// irregular lobed shape with its own size (most small), stretch and turn, in a domain bent by slow noise; the value is
+// the distance from its centre in units of its own radius, halved (so "inside a gap opened to t" is value * 2 < t and
+// every gap grows in proportion). a: slow noise (the drifts). cover: the part of the tile each octave lights at t = 1.
+function komoTexture(N = 512) {
+  let s = 90210; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+  const lat = P => Float32Array.from({ length: P * P }, rnd);
+  const vnoise = (L, P, x, y) => { const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+    const g = (i, j) => L[((j % P + P) % P) * P + ((i % P + P) % P)], a = g(xi, yi), b = g(xi + 1, yi), c = g(xi, yi + 1), d = g(xi + 1, yi + 1);
+    return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v; };
+  const octave = C => { // per cell: centre x, y, radius, stretch, turn, two lobe phases
+    const c = new Float32Array(C * C * 7);
+    for (let i = 0; i < C * C; i++) { const h = rnd(); c.set([0.5 + (rnd() - 0.5) * 0.8, 0.5 + (rnd() - 0.5) * 0.8, 0.07 + 0.36 * h * h * Math.sqrt(h), 1 + 1.3 * rnd() * rnd(), rnd() * Math.PI, rnd() * 6.283, rnd() * 6.283], i * 7); }
+    return { C, c, wx: lat(C / 4), wy: lat(C / 4) }; };
+  const field = (o, u, v) => { const { C, c } = o, W = C / 4;
+    const x = u * C + (vnoise(o.wx, W, u * W, v * W) - 0.5) * 1.1, y = v * C + (vnoise(o.wy, W, u * W, v * W) - 0.5) * 1.1, ix = Math.floor(x), iy = Math.floor(y); let best = 2;
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) {
+      const cx = ix + i, cy = iy + j, k = (((cy % C) + C) % C * C + ((cx % C) + C) % C) * 7, dx = cx + c[k] - x, dy = cy + c[k + 1] - y, r = c[k + 2];
+      if (dx * dx + dy * dy > r * r * 22) continue; // too far to matter (2 radii at the longest stretch)
+      const ca = Math.cos(c[k + 4]), sa = Math.sin(c[k + 4]), ex = (dx * ca + dy * sa) / c[k + 3], ey = dy * ca - dx * sa, th = Math.atan2(ey, ex);
+      best = Math.min(best, Math.hypot(ex, ey) / (r * (1 + 0.24 * Math.sin(3 * th + c[k + 5]) + 0.14 * Math.sin(5 * th + c[k + 6])))); }
+    return best; };
+  const O = [octave(64), octave(24), octave(8)], L3 = lat(3), L7 = lat(7), data = new Uint8Array(N * N * 4), cover = [0, 0, 0];
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = (x + 0.5) / N, v = (y + 0.5) / N, k = (y * N + x) * 4;
+    for (let q = 0; q < 3; q++) { const f = field(O[q], u, v); data[k + q] = Math.round(f * 127.5); if (f < 1) cover[q] += 1 / (N * N); }
+    data[k + 3] = 255 * (0.65 * vnoise(L3, 3, u * 3, v * 3) + 0.35 * vnoise(L7, 7, u * 7, v * 7));
+  }
+  const t = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
+  t.userData.cover = cover;
+  return t;
+}
+Object.assign(U, {
+  uKomoTex: { value: komoTexture() }, uKomoR: { value: new THREE.Vector4(0.5, 0.5, 0.74, 0.92) }, uKomoL: U.uLightDir,
+  uCanopyMap: { value: null }, uKomoA: { value: new THREE.Vector4(0, 0, 9, 1) }, uKomoB: { value: new THREE.Vector4(1, 0, 1, 0) },
+  uKomoT: { value: new THREE.Vector4(1.6, 0.3, 1.5, 1) },
+  uKomoTime: U.uTime, uKomoWind: U.uWind, uKomoNight: U.uNight, // the same values under names no host shader declares
+  uBrushTex: U.uCloudTex, // TOON's brush noise: the same texture object, so sky.js filling uCloudTex fills this too
+});
 export const SHADOW = /* glsl */`
-uniform highp sampler2DShadow uShadowMap; uniform sampler2D uCloudTex; uniform mat4 uShadowMatrix; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH; uniform vec2 uShadowTexel, uCloudDrift; uniform vec3 uCloudSun;
+uniform highp sampler2DShadow uShadowMap; uniform float uShadowBias; uniform float uShadowSlope; uniform highp sampler2DShadow uCharMap; uniform mat4 uCharMatrix; uniform float uCharOn; uniform sampler2D uCloudTex, uCanopyMap, uKomoTex; uniform mat4 uShadowMatrix; uniform vec4 uKomoR; uniform vec3 uKomoL; uniform float uShadowOn, uCloudShadow, uCloudCover, uCloudH, uKomoTime, uKomoNight; uniform vec2 uShadowTexel, uCloudDrift, uKomoWind; uniform vec3 uCloudSun; uniform vec4 uKomoA, uKomoB, uKomoT;
 ${WEATHER}
+float komoFleck = 0.0, komoShade = 0.0; float komoSlope = 0.0; // extra depth bias for this lookup (shadowAtN: a wall the sun grazes)
 float cloudShadow(vec3 wp){
   if (uCloudShadow <= 0.0) return 1.0;
-  return 1.0 - uCloudShadow * cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 0.0).x;
+  return 1.0 - uCloudShadow * smoothstep(0.3, 0.8, cloudWeather(wp.xz + uCloudSun.xz / max(uCloudSun.y, 0.15) * (uCloudH - wp.y), 2.0).x); // the part of the cover thick enough to be a visible cloud
 }
-float shadowAt(vec3 wp){
+vec3 komoHash(vec2 p){ vec3 a = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973)); a += dot(a, a.yzx + 33.33); return fract((a.xxy + a.yzz) * a.zyx); }
+// The light the tree crowns over wp let through (0 .. 1, and a little over 1 inside a sun fleck). uv: wp in the canopy map.
+float komoCanopy(vec3 wp, vec2 uv, float fine){
+  vec4 cm = textureLod(uCanopyMap, uv, uKomoT.z);
+  float tot = cm.r + cm.b; if (tot < 0.03) return 1.0;
+  float up = cm.g / tot + uKomoA.z - wp.y, above = smoothstep(0.5, 2.5, up); // only foliage above wp shades it (the ray to the sun climbs)
+  float T = cm.r * above, shade = smoothstep(0.12, 0.26, T), lit = 0.0; // a firm edge: the painted light (TOON's brush) turns a wide penumbra into blotches
+  float palm = 1.0 - smoothstep(0.4, 0.6, cm.b * above); // a palm's crown: one plain round shade (full shade: TOON's brush hatches any in-between value into blotches)
+  if (uKomoB.w > 0.5 && T > 0.03) {
+    float dist = distance(wp, cameraPosition), near = 1.0 - smoothstep(22.0, 40.0, dist);
+    if (near > 0.0) {
+      float hr = min(up * uKomoA.w, 30.0); // how far the light falls from the leaves to here: gaps throw larger, softer images the further
+      vec2 q = wp.xz + uKomoA.xy * (uKomoA.z - wp.y); // where the ray to the sun crosses the datum plane
+      q += uKomoWind * (sin(uKomoTime * 0.9 + dot(q, vec2(0.8, 1.1))) * 0.012); // the boughs sway
+      q = vec2(dot(q, uKomoB.xy) * uKomoB.z, q.x * uKomoB.y - q.y * uKomoB.x);
+      vec4 k = textureLod(uKomoTex, q * 0.125, log2(max(dist * 0.055, 1.0)));
+      // the outline: thin canopy keeps its shade only inside leaf-cluster shapes
+      shade = mix(shade, smoothstep(-0.03, 0.03, T - 0.07 - 0.25 * min(k.b * 2.0, 1.0)), near);
+      float amt = fine * uKomoT.w * near;
+      if (amt > 0.01) { // a few flecks, in drifts (k.a), breathing
+        vec2 tt = smoothstep(0.44, 0.68, k.a) * (1.0 + 0.06 * sin(uKomoTime * 0.6 + k.a * 25.0)) * vec2(0.9 - 0.55 * smoothstep(4.0, 12.0, hr), 0.8 * smoothstep(2.5, 9.0, hr));
+        vec2 soft = (0.003 + 0.0014 * hr + dist * 0.0005) * vec2(15.0, 5.0);
+        vec2 fl = 1.0 - smoothstep(tt - soft, tt + soft, k.gb * 2.0);
+        lit = max(fl.x, fl.y) * amt * step(0.02, max(tt.x, tt.y));
+      }
+    }
+  }
+  komoShade = shade; komoFleck = shade * lit;
+  return (1.0 - shade * (1.0 - lit)) * palm * (1.0 + uKomoT.y * komoFleck * (1.0 - uKomoNight)); // a fleck in deep shade burns past the open ground beside the tree
+}
+// The depth map, bilinear-weighted 4x4 PCF (a smooth 3x3 tent): shadow edges slide continuously instead of stepping
+// a texel at a time, so eave shadows leave no dotted streaks on walls and lawns. The same filter as 16 depth compares,
+// done as 4 hardware-filtered ones: each pair of texel columns (weights 1-f,1 and 1,f) is one bilinear compare placed
+// between them by its weight ratio.
+float komoSolid(vec3 p){
+  vec2 t = p.xy / uShadowTexel - 0.5, f = fract(t), base = (floor(t) + 0.5) * uShadowTexel;
+  vec2 wa = 2.0 - f, wb = 1.0 + f, oa = (1.0 / wa - 1.0) * uShadowTexel, ob = (1.0 + f / wb) * uShadowTexel;
+  float z = p.z - uShadowBias - komoSlope;
+  return (wa.x * wa.y * texture(uShadowMap, vec3(base + oa, z)) + wb.x * wa.y * texture(uShadowMap, vec3(base + vec2(ob.x, oa.y), z))
+        + wa.x * wb.y * texture(uShadowMap, vec3(base + vec2(oa.x, ob.y), z)) + wb.x * wb.y * texture(uShadowMap, vec3(base + ob, z))) / 9.0;
+}
+float komoAt(vec3 wp, float fine){
+  komoFleck = 0.0; komoShade = 0.0;
   float cs = cloudShadow(wp);
   if (uShadowOn < 0.01) return cs; // uShadowOn doubles as strength (time of day fades shadows out at night)
   vec4 sc = uShadowMatrix * vec4(wp, 1.0); vec3 p = sc.xyz / sc.w;
-  if (p.x < 0. || p.x > 1. || p.y < 0. || p.y > 1. || p.z > 1.) return cs;
-  // bilinear-weighted 4x4 PCF (a smooth 3x3 tent): shadow edges slide continuously instead of stepping a texel
-  // at a time, so eave and canopy shadows no longer leave dotted streaks on walls and lawns. The same filter as
-  // 16 depth compares, done as 4 hardware-filtered ones: each pair of texel columns (weights 1-f,1 and 1,f) is one
-  // bilinear compare placed between them by its weight ratio.
-  vec2 t = p.xy / uShadowTexel - 0.5, f = fract(t), base = (floor(t) + 0.5) * uShadowTexel;
-  vec2 wa = 2.0 - f, wb = 1.0 + f, oa = (1.0 / wa - 1.0) * uShadowTexel, ob = (1.0 + f / wb) * uShadowTexel;
-  float z = p.z - 0.0008;
-  float s = wa.x * wa.y * texture(uShadowMap, vec3(base + oa, z)) + wb.x * wa.y * texture(uShadowMap, vec3(base + vec2(ob.x, oa.y), z))
-          + wa.x * wb.y * texture(uShadowMap, vec3(base + vec2(oa.x, ob.y), z)) + wb.x * wb.y * texture(uShadowMap, vec3(base + ob, z));
-  return mix(1.0, s / 9.0, min(uShadowOn, 1.0)) * cs;
-}`;
+  float r = length(p.xy - uKomoR.xy) * 2.0; // from the middle of what the view looks at: shadows fade out toward the rim of the map
+  if (r > uKomoR.w || p.z > 1.0) return cs;
+  float s = distance(wp, cameraPosition) > 70.0 ? texture(uShadowMap, vec3(p.xy, p.z - uShadowBias - komoSlope)) : komoSolid(p);
+  if (s > 0.004) s *= komoCanopy(wp, p.xy, fine);
+  if (uCharOn > 0.5) { // the student and the bike: the wide map's texels are wider than a leg, so they cast through a small map of their own
+    vec4 pc = uCharMatrix * vec4(wp, 1.0);
+    if (all(lessThan(abs(pc.xy - 0.5), vec2(0.49))) && pc.z < 1.0) s = min(s, texture(uCharMap, vec3(pc.xy, pc.z - 0.0009)));
+  }
+  return mix(1.0, s, min(uShadowOn, 1.0) * (1.0 - smoothstep(uKomoR.z, uKomoR.w, r))) * cs;
+}
+float shadowAt(vec3 wp){ return komoAt(wp, 1.0); }
+float shadowSoft(vec3 wp){ return komoAt(wp, 0.0); }
+float shadowAtN(vec3 wp, vec3 n){ float g = 1.0 - smoothstep(0.0, 0.4, dot(n, uKomoL)), wall = 1.0 - smoothstep(0.3, 0.8, abs(n.y)); // walls look up the shadow half a metre out: their own ribs and mouldings don't hatch them
+  // A surface the sun grazes spans a lot of depth across the filter's footprint: bias by that much (cot of the
+  // incidence x the footprint), or the wall speckles its own lit face.
+  float d = clamp(dot(n, uKomoL), 0.0, 1.0); komoSlope = uShadowSlope * min(sqrt(1.0 - d * d) / max(d, 0.12), 8.0) * wall;
+  float sh = komoAt(wp + n * (0.12 + 0.5 * wall + 1.5 * g * g), 1.0 - 0.7 * wall); komoSlope = 0.0; return sh; }
+vec3 komoGlow(vec3 col){ return col * (1.0 + komoFleck * (1.0 - uKomoNight) * vec3(0.16, 0.1, 0.0)); }`;
 
 // Foliage never blocks the view (as in Genshin / BotW the camera passes through it): fragments close to the
 // lens, or inside a soft cone around the camera-to-character sightline, are dithered away (screen-door,
@@ -147,42 +266,95 @@ void lodFade(vec3 origin){
 // toonShade(col, n, d, sh, s): d = dot(n, light), sh = shadow-map visibility (0..1), s = shade strength.
 // Hosts declare uShadeColor and uSunTint themselves.
 export const TOON = /* glsl */`
-uniform vec3 uFill, uBounce; uniform float uShadeModel, uGold;
-// Shadow is never lighter than the sunlit surface it falls on: the cool fill keeps its hue but is held to at most
-// 60% of the lit luminance (Genshin's two-tone split), easing off at dusk/night when the sun no longer dominates.
+uniform vec3 uFill, uBounce, uDeep; uniform float uShadeModel, uGold, uSunBurn, uBrush; uniform sampler2D uBrushTex; // the shared noise (uCloudTex) under a name of its own: not every host includes SHADOW, which declares that one
+// ---- The light, as the film post expects it (scene-referred, linear):
+//   sunlit       = albedo * uSunTint                      (the exposure anchor: the tone curve leaves it where it is)
+//   open shade   = albedo * uDeep                         (the sky's blue fill: about 2 to 2.5 stops under the sun by day)
+//   a sun fleck  = albedo * uSunTint * (1.0 + uSunBurn)   (HDR, above 1.0: the film shoulder rolls it off and the
+//                                                          halation pass makes it glow. uSunBurn is ~1.6 by day, 0 at night)
+// toonShade takes sh (shadow visibility) above 1.0: sh = 1.0 + uSunBurn * fleck burns the lit colour by that much, so
+// komorebi flecks only need to come out of shadowAt() brighter than 1. Shaders that light themselves multiply by the
+// same factor. Nothing clamps before the post; keep emission and flecks under ~6.
+// Shadow is never lighter than the sunlit surface it falls on (matters at dusk and by moonlight, when the fill
+// and the key are close): held to at most 60% of the lit luminance while the sun dominates.
 vec3 shadeCap(vec3 shade, vec3 lit){
   const vec3 Y = vec3(0.2126, 0.7152, 0.0722);
   float k = mix(1.0, 0.6, smoothstep(0.15, 0.45, dot(uSunTint, Y)));
   return shade * min(1.0, k * dot(lit, Y) / max(dot(shade, Y), 1e-4)); }
-vec3 toonShade(vec3 col, vec3 n, float d, float sh, float s){
+// The brush: one read of the shared tileable noise, pinned to the world (a sheared plan projection, so walls get it
+// too) and stretched into strokes. b: dab-sized cells, a: the slow drift between dabs. Mip-mapped, so it melts into
+// its average with distance: far things are painted in fewer, plainer touches and nothing shimmers.
+vec4 brushAt(vec3 wp){ vec2 q = wp.xz + wp.y * vec2(0.37, 0.53); return texture2D(uBrushTex, vec2(q.x * 0.131 + q.y * 0.036, q.y * 0.087 - q.x * 0.024)); }
+vec3 toonShadeW(vec3 col, vec3 n, float d, float sh, float s, vec3 wp){
+  float burn = max(sh - 1.0, 0.0); sh = min(sh, 1.0);
   vec3 lit = col * uSunTint;
   if (uShadeModel < 0.5) return mix(shadeCap(mix(col, uShadeColor, s), lit), lit, smoothstep(-0.02, 0.06, d) * sh);
-  float nl = smoothstep(-0.05, 0.12, d);
-  vec3 full = col * mix(vec3(1.0), uFill, s), away = col * mix(vec3(1.0), uFill, s * 0.62);
-  vec3 shade = shadeCap(mix(full, away, 1.0 - nl) + col * uBounce * max(-n.y, 0.0) * 0.35, lit);
+  float ground = smoothstep(0.5, 0.9, abs(n.y)), wall = 1.0 - ground;
+  vec4 bn = brushAt(wp);
+  float amp = uBrush * mix(0.45, 1.0, ground), dab = (bn.b - 0.42) * amp, drift = (bn.a - 0.5) * amp; // quiet on architecture, stronger on ground and foliage
+  float nl = smoothstep(-0.05, 0.12, d);                              // a plain terminator: only tree shade is broken up (SHADOW's komorebi)
+  float k = min(s * 1.72, 1.0);                                       // the usual shade strength (0.58) is the whole fill
+  // Faces turned from the sun see the whole sky and the sunlit ground in front of them: a lighter, warmer shade than
+  // a cast shadow's (a shaded sandstone front stays buff, not grey-blue).
+  vec3 full = col * mix(vec3(1.0), uDeep, k), away = col * mix(vec3(1.0), mix(uDeep, uFill, 0.8), k);
+  vec3 shade = shadeCap(mix(full, away, 1.0 - nl) + col * uBounce * (max(-n.y, 0.0) * 0.35 + wall * mix(0.1, 0.8, 1.0 - nl)), lit);
   // Sunlit walls step down as they turn from the sun, so two lit faces of a box differ. Ground and roofs stay at full lit.
-  float wall = 1.0 - smoothstep(0.5, 0.9, abs(n.y));
   float ramp = mix(1.0, mix(0.8, 1.0, smoothstep(0.1, 0.6, d)), wall);
   // Same for walls turned away: darker as they face further from the sun. After shadeCap, which would flatten it, and it never touches cast shadow (d > -0.05).
   shade *= mix(1.0, mix(1.0, 0.78, smoothstep(0.05, 0.5, -d)), wall);
   // Golden hour: what faces the low sun glows, walls and roof slopes but not the ground, against the cool shade side.
-  lit *= mix(vec3(1.0), vec3(1.26, 1.06, 0.82), uGold * smoothstep(0.0, 0.5, d) * (1.0 - smoothstep(0.9, 1.0, n.y)));
-  return mix(shade, lit * ramp, nl * sh);
-}`;
+  lit *= mix(vec3(1.0), vec3(1.26, 1.06, 0.82), uGold * smoothstep(0.0, 0.5, d) * (1.0 - smoothstep(0.9, 1.0, n.y))) * ramp;
+  // Three mixes, as a painter lays them: light, half-tone, shade. The edge of a shadow is where the dabs change
+  // mix, so it runs ragged along the brush instead of fading through a gradient; each mix drifts a little warm or
+  // cool from dab to dab (light and shade drift opposite ways).
+  float L = nl * sh, Lp = L; // cast shadows keep a regular clean edge everywhere: the brush no longer hatches or feathers them
+  float t1 = smoothstep(0.10, 0.24, Lp), t2 = smoothstep(0.50, 0.72, Lp);
+  lit *= 1.0 + drift * vec3(0.14, 0.03, -0.16) + dab * 0.06;
+  shade *= 1.0 + drift * vec3(-0.20, 0.0, 0.18) - dab * 0.12;
+  // The half-tone is the light's own penumbra: most of the way to lit and warm (light bleeding out of a sun patch),
+  // so the rim of a fleck glows instead of reading as a dark contour between the shade and the burn.
+  // What burns pales toward the sun's own colour, as film does: a fleck on grass is a light warm sage, not neon.
+  vec3 pale = uSunTint * dot(lit, vec3(0.2126, 0.7152, 0.0722)) * 1.15;
+  // A regular shadow edge: shade straight to light, no rim and no half-tone band (the pale rim read as a halo round
+  // every cast shadow). Only a komorebi fleck (burn > 0) keeps its glow, added below.
+  vec3 c = mix(shade, lit, smoothstep(0.25, 0.75, L));
+  return mix(c, pale, 0.42 * (1.0 - exp(-burn * 8.0))) * (1.0 + burn);
+}
+// (a macro, so every host's call picks up its own world position: all of them carry vWorld)
+#define toonShade(col, n, d, sh, s) toonShadeW(col, n, d, sh, s, vWorld)
+`;
 
 // Aerial perspective (look-research #2): exponential distance fog plus analytic height fog (iq), capped at
 // uFogMisc.x so far silhouettes survive, with slight desaturation. uFogExp.x == 0 keeps the legacy linear fog.
 export const FOG = /* glsl */`
-uniform vec3 uHorizon, uSunDir, uFogGlow, uGradeMul; uniform float uFogNear, uFogFar, uFogPow, uGradeAmt, uGradeDesat, uGradeLeaf, uLampAmt, uLampWarm;
+uniform vec3 uHorizon, uSunDir, uFogGlow, uGradeMul, uAirTop, uAirMid; uniform float uFogNear, uFogFar, uFogPow, uGradeAmt, uGradeDesat, uGradeLeaf, uLampAmt, uLampWarm;
 uniform sampler2D uLampTex; uniform vec4 uLampRect; uniform vec2 uLampY;
 uniform vec4 uFogExp; uniform vec2 uFogMisc;
 float fogF(vec3 wp){ vec3 rd = wp - cameraPosition; float d = length(rd);
   if (uFogExp.x <= 0.0) return pow(clamp((d - uFogNear) / (uFogFar - uFogNear), 0., 1.), uFogPow);
   float ry = rd.y / max(d, 1e-3), b = uFogExp.z; ry = abs(ry) < 1e-3 ? 1e-3 : ry;
   float fh = uFogExp.y * exp(-b * (cameraPosition.y - uFogExp.w)) * (1.0 - exp(-d * ry * b)) / (ry * b);
-  return min(1.0 - exp(-d * uFogExp.x - max(fh, 0.0)), uFogMisc.x); }
+  float f = 1.0 - exp(-d * uFogExp.x - d * d * 1.45e-7 - max(fh, 0.0));            // + d^2: thin up close, building in layers past ~1 km
+  // The haze gathers into planes, as a painter steps a distance back: each row of trees and roofs sits in its own
+  // slightly bluer, lighter layer instead of sliding down one gradient (the steps are soft, and none falls close by).
+  float s = f * 7.0, k = fract(s); f = mix(f, (floor(s) + k * k * (3.0 - 2.0 * k)) / 7.0, 0.55 * uFogMisc.x);
+  return min(f, uFogMisc.x); }
 vec3 aerial(vec3 c, float f){ return mix(c, vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), f * uFogMisc.y); }
-vec3 fogColor(vec3 v){ float g = max(dot(normalize(vec3(v.x, 0.0, v.z) + 1e-6), uSunDir), 0.0); g *= g; return uHorizon + uFogGlow * g * g * (0.4 + 0.6 * g); }
+// The clear sky in unit direction v at height y = max(v.y, 0): deep zenith -> mid -> a luminous horizon (the thick air,
+// (1-y)^10: held low, so the sky is already its full blue ten degrees up), the sun-side glow low down, a little darker
+// opposite the sun. The sky dome draws exactly this.
+vec3 airColor(vec3 v, float y){
+  float q = 1.0 - y, q2 = q * q, q4 = q2 * q2, hz = q4 * q4 * q2;
+  vec3 c = mix(mix(uAirMid, uAirTop, pow(y, 0.62)), uHorizon, hz);
+  float g = max(dot(normalize(vec3(v.x, 0.0, v.z) + 1e-6), uSunDir), 0.0); g *= g;
+  c += uFogGlow * g * g * (0.4 + 0.6 * g) * (1.0 - smoothstep(0.0, 0.6, y));
+  float o = max(-dot(v, uSunDir), 0.0);
+  return c * (1.0 - 0.14 * o * o * (1.0 - hz)); }
+// Fog in-scatter colour: the sky looking along the ground in that direction, so haze and horizon agree all round
+// (and far terrain sits a shade bluer than the horizon line behind it).
+vec3 fogColor(vec3 v){ v = normalize(v); return airColor(v, max(v.y, 0.0) * 0.5 + 0.065); }
+// Blue-biased extinction: the same fog amount, spent sooner in blue than in red, so distance goes blue before it goes pale.
+vec3 fog3(float f){ return 1.0 - pow(vec3(1.0 - f), vec3(0.88, 1.0, 1.4)); }
 // Low light takes colour before it takes brightness: stone keeps some value while foliage, dry grass and tile, whose
 // colour is most of what they have, drop away (and come back under a lamp).
 vec3 todGrade(vec3 c){ if (uGradeAmt <= 0.0) return c;
@@ -198,8 +370,11 @@ vec3 lampLight(vec3 c, vec3 wp){ if (uLampAmt <= 0.0) return vec3(0.0);
   float Y = dot(c, vec3(0.2126, 0.7152, 0.0722)), hi = max(c.r, max(c.g, c.b)), sat = (hi - min(c.r, min(c.g, c.b))) / max(hi, 1e-3);
   float leaf = max(smoothstep(0.0, 0.3, (c.g - max(c.r, c.b)) / max(Y, 1e-3)), smoothstep(0.66, 0.88, sat));
   return c * mix(vec3(2.6, 1.56, 0.7), vec3(3.4, 1.7, 0.58), uLampWarm) * mix(1.0, 0.4, leaf) * l.r * uLampAmt * (1.0 - smoothstep(reach * 0.55, reach, up)); } // lawns and leaves take the light less than stone
-vec3 applyFog(vec3 c, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f), fogColor(wp - cameraPosition), f); }
-vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); return mix(aerial(todGrade(c) + lampLight(c, wp), f) + e, fogColor(wp - cameraPosition), f); }`;
+// (the near field, under half a percent of haze, skips the sky lookup: most of the grass and everything at your feet)
+vec3 applyFogE(vec3 c, vec3 e, vec3 wp){ float f = fogF(wp); c = todGrade(c) + lampLight(c, wp);
+  if (f < 0.005) return c + e;
+  return mix(aerial(c, f) + e, fogColor(wp - cameraPosition), fog3(f)); }
+vec3 applyFog(vec3 c, vec3 wp){ return applyFogE(c, vec3(0.0), wp); }`;
 
 const VS = /* glsl */`
 uniform float uTime, uSway;
@@ -666,22 +841,24 @@ function resolve(colliders, pos, rad) {
 }
 
 // ---------------------------------------------------------------- app
-// Cinema diffusion (Pro-Mist style): a wide soft glow screened over the frame, so highlights halate and the
-// image lifts into a gentle haze. The glow is built at 1/8 resolution (downsample, separable Gaussian), so
-// it costs a fraction of a millisecond instead of dozens of full-resolution taps per pixel.
+// Cinema diffusion (Pro-Mist style) for the EffectComposer scenes: a wide soft glow screened over the frame, built at
+// 1/8 resolution (downsample, separable Gaussian). The map does not run it: its film chain (LitePipeline, below) has
+// its own glow, and only borrows this pass's uAmount as the mist amount.
 const QUAD_VS = `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+// HDR targets are half-float where the GPU can render to them (createApp checks); otherwise 8-bit: highlights clip
+// before the bloom and the shoulder instead of rolling off, everything else looks the same.
+let RT_TYPE = THREE.HalfFloatType;
 class DiffusionPass extends Pass {
   constructor(amount = 0.3) {
     super();
     this.uniforms = { uAmount: { value: amount } };
-    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE });
     this.a = rt(); this.b = rt();
     const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
-    // uK > 0 (the merged pipeline): the bloom isn't in tSrc yet, so its low-res glow is added here
-    this.down = mat(`uniform sampler2D tSrc, t8, t16; uniform vec2 uPx; uniform float uK; varying vec2 vUv;
-      void main(){ vec3 s = vec3(0.), bl = uK > 0. ? uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb) : vec3(0.);
-        for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) s += min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb + bl, vec3(1.5));
-        gl_FragColor = vec4(s / 16.0, 1.0); }`, { tSrc: { value: null }, t8: { value: null }, t16: { value: null }, uK: { value: 0 }, uPx: { value: new THREE.Vector2() } });
+    this.down = mat(`uniform sampler2D tSrc; uniform vec2 uPx; varying vec2 vUv;
+      void main(){ vec3 s = vec3(0.);
+        for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) s += min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb, vec3(1.5));
+        gl_FragColor = vec4(s / 16.0, 1.0); }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
     this.blur = mat(`uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
       void main(){ vec3 s = vec3(0.); float w = 0.;
         for (int i = -7; i <= 7; i++) { float k = exp(-float(i * i) / 18.0); s += texture2D(tSrc, vUv + uDir * float(i) * 2.2).rgb * k; w += k; }
@@ -694,10 +871,9 @@ class DiffusionPass extends Pass {
   }
   setSize(w, h) { const sw = Math.max(1, Math.round(w / 8)), sh = Math.max(1, Math.round(h / 8)); this.a.setSize(sw, sh); this.b.setSize(sw, sh); this.res = [sw, sh]; }
   run(renderer, mat, target) { this.quad.material = mat; renderer.setRenderTarget(target); this.quad.render(renderer); }
-  glow(renderer, src, bloom = null) { // the 1/8-res glow (this.a); bloom: a BloomLitePass whose glow() already ran
+  glow(renderer, src) { // the 1/8-res glow (this.a)
     const [sw, sh] = this.res, d = this.down.uniforms;
     d.tSrc.value = src.texture; d.uPx.value.set(1 / src.width, 1 / src.height);
-    d.uK.value = bloom ? bloom.strength : 0; if (bloom) { d.t8.value = bloom.a.texture; d.t16.value = bloom.c.texture; }
     this.run(renderer, this.down, this.a);
     this.blur.uniforms.tSrc.value = this.a.texture; this.blur.uniforms.uDir.value.set(1 / sw, 0); this.run(renderer, this.blur, this.b);
     this.blur.uniforms.tSrc.value = this.b.texture; this.blur.uniforms.uDir.value.set(0, 1 / sh); this.run(renderer, this.blur, this.a);
@@ -709,31 +885,83 @@ class DiffusionPass extends Pass {
   }
 }
 
-// Thresholded bloom at 1/8 + 1/16 resolution (BotW's datamined outdoor bloom: threshold ~1, intensity ~0.125,
-// clamp 2; look-research #6). Only HDR highlights (the sun disc, lanterns, lit windows) glow. Far cheaper than
-// UnrealBloom's mip chain: one 16-tap 1/8 downsample, a 4-tap 1/16 one, two tiny separable blurs, an add.
-class BloomLitePass extends Pass {
-  constructor(strength = 0.12, threshold = 0.9) {
-    super();
-    this.strength = strength;
-    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+// God rays at low sun: the bright sky around the sun, smeared away from it at quarter resolution (one 20-tap pass
+// over 1/16 of the pixels), so light streams between palms and towers. Sky-only: the sky dome writes alpha 0, the
+// world alpha 1, so the scene target's alpha is the mask and nothing else is needed. Off when the sun is high,
+// down, or behind the camera.
+class GodRayPass {
+  constructor() {
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE, depthBuffer: false });
+    this.amount = 0; this.sun = new THREE.Vector3();
+    this.mat = new THREE.ShaderMaterial({ vertexShader: QUAD_VS, depthTest: false, depthWrite: false,
+      uniforms: { tSrc: { value: null }, uSun: { value: new THREE.Vector2() }, uAspect: { value: 1 } },
+      fragmentShader: `uniform sampler2D tSrc; uniform vec2 uSun; uniform float uAspect; varying vec2 vUv;
+      void main(){ vec2 d = uSun - vUv; float far = length(d * vec2(uAspect, 1.0));
+        vec2 st = d * (min(far, 0.55) / max(far, 1e-4)) / 20.0;           // march toward the sun, at most ~half a screen
+        float j = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))), w = 1.0; vec3 s = vec3(0.);
+        for (int i = 0; i < 20; i++) { vec4 t = texture2D(tSrc, vUv + st * (float(i) + j));
+          s += max(min(t.rgb, vec3(2.5)) - 0.55, 0.0) * (1.0 - t.a) * w; w *= 0.93; }
+        gl_FragColor = vec4(s / 20.0 * (1.0 - smoothstep(0.25, 1.1, far)), 1.0); }` });
+    this.quad = new FullScreenQuad(this.mat);
+  }
+  setSize(w, h) { this.rt.setSize(Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(h / 4))); }
+  // sunDir: unit vector to the sun. Returns the strength to add (0: skipped).
+  render(renderer, src, camera, sunDir) {
+    this.amount = 0; if (!sunDir) return 0;
+    const alt = Math.asin(THREE.MathUtils.clamp(sunDir.y, -1, 1)) * 180 / Math.PI, S = THREE.MathUtils.smoothstep;
+    let k = S(alt, -5, 1) * (1 - S(alt, 14, 32)); if (k < 0.01) return 0;
+    const p = this.sun.copy(camera.position).addScaledVector(sunDir, 1000).applyMatrix4(camera.matrixWorldInverse);
+    if (p.z > -1) return 0;                                               // behind the lens
+    p.applyMatrix4(camera.projectionMatrix);
+    k *= 1 - S(Math.max(Math.abs(p.x), Math.abs(p.y)), 1.0, 1.7); if (k < 0.01) return 0; // fades as the sun leaves the frame
+    const u = this.mat.uniforms; u.tSrc.value = src.texture; u.uSun.value.set(p.x * 0.5 + 0.5, p.y * 0.5 + 0.5); u.uAspect.value = src.width / src.height;
+    renderer.setRenderTarget(this.rt); this.quad.render(renderer);
+    return (this.amount = k);
+  }
+}
+
+// ---- The film chain (the bloomLite scenes): what a film camera and a print would do to the frame, in two
+// full-resolution passes (the scene into one half-float target; one pass that composites, grades and writes sRGB)
+// and six tiny ones (FilmGlow).
+//
+// The scene is scene-referred linear light: sunlit = albedo * uSunTint sits where the palette puts it, open shade is
+// 2 to 2.5 stops under it (TOON), and sun flecks, cloud tops, the sun and lamps run above 1.0. The chain:
+//   1. glow    one soft-kneed highlight pyramid at 1/8 and 1/16 resolution. It is spent twice: as diffusion (the
+//              wide level traded against the pixel's own share, so flat areas keep their exposure and only edges
+//              bleed) and as halation (what spills past a bright edge, tinted red-orange like light bouncing off
+//              the film base).
+//   2. curve   exposure (1.07 on the map: what the old screen-blend diffusion used to add to the mid-tones, so sunlit
+//              colours land where they did), then a print shoulder per channel from 0.62 (so colour pales toward
+//              white as it burns), a slightly lifted cool toe, warm gain, a touch of mid saturation.
+//   3. lens    a gentle vignette; fine grain, strongest in the mid-tones, stepping at 24 fps.
+// Nothing here is a screen-space pattern laid over the picture: the painterly break-up lives in the materials (TOON).
+const GLOW_SRC = /* glsl */`
+uniform vec3 uKnee; // x: where highlights start to glow, y: where they glow fully, z: the share everything gives (mist)
+// rgb: the diffusion source; a: the halation source, the light above uHalT (only what truly burns leaves a red fringe)
+uniform float uHalT;
+vec4 glowSrc(vec3 c){ c = min(c, vec3(6.0)); float l = max(max(c.r, c.g), c.b), k = clamp((l - uKnee.x) / (uKnee.y - uKnee.x), 0.0, 1.0);
+  return vec4(c * (uKnee.z + (1.0 - uKnee.z) * k * k), max(dot(c, vec3(0.2126, 0.7152, 0.0722)) - uHalT, 0.0)); }`;
+class FilmGlow {
+  constructor(strength = 1, knee = [0.35, 1.1, 0.04]) {
+    this.strength = strength; this.enabled = true; // strength: halation (time of day adds a little at night)
+    this.knee = { value: new THREE.Vector3(...knee) }; this.halT = { value: 0.5 };
+    const rt = () => new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE, depthBuffer: false });
     this.a = rt(); this.b = rt(); this.c = rt(); this.d = rt();
     const mat = (fs, u) => new THREE.ShaderMaterial({ uniforms: u, vertexShader: QUAD_VS, fragmentShader: fs, depthTest: false, depthWrite: false });
-    this.pre = mat(`uniform sampler2D tSrc; uniform vec2 uPx; uniform float uThr; varying vec2 vUv;
-      void main(){ vec3 s = vec3(0.); for (int i = -1; i <= 2; i++) for (int j = -1; j <= 2; j++) {
-          vec3 c = min(texture2D(tSrc, vUv + (vec2(i, j) - 0.5) * uPx).rgb, vec3(4.0)); float l = max(max(c.r, c.g), c.b);
-          s += c * (max(l - uThr, 0.0) / max(l, 1e-4)); }
-        gl_FragColor = vec4(min(s / 16.0 * 1.5, vec3(2.0)), 1.0); }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uThr: { value: threshold } });
+    // 16 bilinear taps on texel corners: an exact 8x8 box, so small flecks neither flicker nor drop out
+    this.pre = mat(`uniform sampler2D tSrc; uniform vec2 uPx; varying vec2 vUv; ${GLOW_SRC}
+      void main(){ vec4 s = vec4(0.); for (int i = 0; i < 4; i++) for (int j = 0; j < 4; j++)
+          s += glowSrc(texture2D(tSrc, vUv + (vec2(i, j) * 2.0 - 3.0) * uPx).rgb);
+        gl_FragColor = s / 16.0; }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() }, uKnee: this.knee, uHalT: this.halT });
     this.down = mat(`uniform sampler2D tSrc; uniform vec2 uPx; varying vec2 vUv;
-      void main(){ gl_FragColor = vec4((texture2D(tSrc, vUv + uPx * vec2(-0.5, -0.5)).rgb + texture2D(tSrc, vUv + uPx * vec2(0.5, -0.5)).rgb
-        + texture2D(tSrc, vUv + uPx * vec2(-0.5, 0.5)).rgb + texture2D(tSrc, vUv + uPx * vec2(0.5, 0.5)).rgb) * 0.25, 1.0); }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
+      void main(){ gl_FragColor = (texture2D(tSrc, vUv + uPx * vec2(-0.5, -0.5)) + texture2D(tSrc, vUv + uPx * vec2(0.5, -0.5))
+        + texture2D(tSrc, vUv + uPx * vec2(-0.5, 0.5)) + texture2D(tSrc, vUv + uPx * vec2(0.5, 0.5))) * 0.25; }`, { tSrc: { value: null }, uPx: { value: new THREE.Vector2() } });
+    // 9-tap Gaussian as 5 bilinear reads
     this.blur = mat(`uniform sampler2D tSrc; uniform vec2 uDir; varying vec2 vUv;
-      void main(){ vec3 s = vec3(0.); float w = 0.;
-        for (int i = -4; i <= 4; i++) { float k = exp(-float(i * i) / 8.0); s += texture2D(tSrc, vUv + uDir * float(i) * 1.5).rgb * k; w += k; }
-        gl_FragColor = vec4(s / w, 1.0); }`, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
-    this.mix = mat(`uniform sampler2D tDiffuse, t8, t16; uniform float uK; varying vec2 vUv;
-      void main(){ gl_FragColor = vec4(texture2D(tDiffuse, vUv).rgb + uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb), 1.0); }`,
-      { tDiffuse: { value: null }, t8: { value: null }, t16: { value: null }, uK: { value: 0 } });
+      void main(){ vec4 s = texture2D(tSrc, vUv) * 0.2270270;
+        s += (texture2D(tSrc, vUv + uDir * 1.3846154) + texture2D(tSrc, vUv - uDir * 1.3846154)) * 0.3162162;
+        s += (texture2D(tSrc, vUv + uDir * 3.2307692) + texture2D(tSrc, vUv - uDir * 3.2307692)) * 0.0702703;
+        gl_FragColor = s; }`, { tSrc: { value: null }, uDir: { value: new THREE.Vector2() } });
     this.quad = new FullScreenQuad();
   }
   setSize(w, h) {
@@ -741,58 +969,89 @@ class BloomLitePass extends Pass {
     this.a.setSize(...s8); this.b.setSize(...s8); this.c.setSize(...s16); this.d.setSize(...s16); this.s8 = s8; this.s16 = s16;
   }
   run(renderer, mat, target) { this.quad.material = mat; renderer.setRenderTarget(target); this.quad.render(renderer); }
-  glow(renderer, readBuffer) { // the 1/8 (this.a) and 1/16 (this.c) glow levels
+  glow(renderer, src) { // the 1/8 (this.a) and 1/16 (this.c) levels
     const [w8, h8] = this.s8, [w16, h16] = this.s16, bl = this.blur.uniforms;
-    this.pre.uniforms.tSrc.value = readBuffer.texture; this.pre.uniforms.uPx.value.set(1 / readBuffer.width, 1 / readBuffer.height); this.run(renderer, this.pre, this.a);
+    this.pre.uniforms.tSrc.value = src.texture; this.pre.uniforms.uPx.value.set(1 / src.width, 1 / src.height); this.run(renderer, this.pre, this.a);
     bl.tSrc.value = this.a.texture; bl.uDir.value.set(1 / w8, 0); this.run(renderer, this.blur, this.b);
     bl.tSrc.value = this.b.texture; bl.uDir.value.set(0, 1 / h8); this.run(renderer, this.blur, this.a);
     this.down.uniforms.tSrc.value = this.a.texture; this.down.uniforms.uPx.value.set(1 / w8, 1 / h8); this.run(renderer, this.down, this.c);
-    bl.tSrc.value = this.c.texture; bl.uDir.value.set(1 / w16, 0); this.run(renderer, this.blur, this.d);
-    bl.tSrc.value = this.d.texture; bl.uDir.value.set(0, 1 / h16); this.run(renderer, this.blur, this.c);
-  }
-  render(renderer, writeBuffer, readBuffer) {
-    this.glow(renderer, readBuffer);
-    const m = this.mix.uniforms; m.tDiffuse.value = readBuffer.texture; m.t8.value = this.a.texture; m.t16.value = this.c.texture; m.uK.value = this.strength;
-    this.run(renderer, this.mix, this.renderToScreen ? null : writeBuffer);
+    bl.tSrc.value = this.c.texture; bl.uDir.value.set(1.6 / w16, 0); this.run(renderer, this.blur, this.d);
+    bl.tSrc.value = this.d.texture; bl.uDir.value.set(0, 1.6 / h16); this.run(renderer, this.blur, this.c);
   }
 }
 
-// The bloomLite scenes' post chain in two full-resolution passes instead of five: the scene renders into one
-// half-float target, bloom and diffusion build their low-res glows from it, and a single pass adds both glows,
-// grades (PostShader) and writes sRGB straight to the canvas. Same look as RenderPass > bloom > diffusion >
-// PostShader > OutputPass, without three extra full-screen read+writes (~46 MB each at 3024x1890).
+const FilmShader = /* glsl */`
+uniform sampler2D tDiffuse, t8, t16, tRays; uniform float uTime, uGrain, uVignette, uSat, uSpeed, uHal, uMist, uExposure; uniform vec3 uLift, uGain, uRays, uUp; varying vec2 vUv;
+${GLOW_SRC}
+float hash(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main(){
+  vec3 c = texture2D(tDiffuse, vUv).rgb;
+  if (uUp.z > 0.0) { // The scene is drawn at fewer pixels than the screen (LitePipeline): the bilinear read, plus the local contrast a
+    // soft upscale loses, never past what the four neighbours span (so no halo, and a sun fleck stays a fleck).
+    vec3 n = texture2D(tDiffuse, vUv + vec2(0.0, uUp.y)).rgb, s = texture2D(tDiffuse, vUv - vec2(0.0, uUp.y)).rgb, e = texture2D(tDiffuse, vUv + vec2(uUp.x, 0.0)).rgb, w = texture2D(tDiffuse, vUv - vec2(uUp.x, 0.0)).rgb;
+    c = clamp(c + (4.0 * c - n - s - e - w) * uUp.z, min(c, min(min(n, s), min(e, w))), max(c, max(max(n, s), max(e, w))));
+  }
+  if (uSpeed > 0.001) { // speed blur: only the far corners streak a little toward the middle (4 taps there, none elsewhere)
+    vec2 d = vUv - 0.5; float m = uSpeed * smoothstep(0.38, 0.7, length(d));
+    if (m > 0.004) { vec3 sum = vec3(0.); float j = hash(gl_FragCoord.xy);
+      for (int i = 1; i <= 4; i++) sum += texture2D(tDiffuse, vUv - d * ((float(i) - j) * 0.012 * m)).rgb;
+      c += (sum / 4.0 - c) * min(0.6, m); }
+  }
+  if (uMist > 0.0) { // 1. glow
+    vec4 own = glowSrc(c), g8 = texture2D(t8, vUv), g16 = texture2D(t16, vUv);
+    c += uMist * (g16.rgb * 0.7 + g8.rgb * 0.3 - own.rgb);                       // diffusion: bright bleeds into dark, flat areas hold
+    c += uHal * max(g8.a * 0.6 + g16.a * 0.4 - own.a, 0.0) * vec3(1.0, 0.42, 0.16); // halation: the spill past a burning edge, red-orange
+    c = max(c, 0.0);
+  }
+  if (uRays.r > 0.0) c += texture2D(tRays, vUv).rgb * uRays;                     // GodRayPass
+  c *= uExposure;                                                                // 2. curve
+  const float A = 0.62;
+  c = mix(c, A + (1.0 - A) * (1.0 - exp(-(c - A) / (1.0 - A))), step(A, c));
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722)), il = 1.0 - l;
+  c += uLift * il * il + uGain * l * l;
+  c = mix(vec3(l), c, mix(1.0, uSat, 4.0 * l * il));
+  c *= 1.0 - uVignette * smoothstep(0.35, 0.95, length(vUv - 0.5));              // 3. lens
+  float n = hash(gl_FragCoord.xy + floor(uTime * 24.0) * vec2(37.0, 17.0)) + hash(gl_FragCoord.yx * 1.31 + floor(uTime * 24.0) * 11.0) - 1.0;
+  c += n * uGrain * (0.25 + 3.0 * l * il) * (0.3 + c);
+  gl_FragColor = linearToOutputTexel(vec4(max(c, 0.0), 1.0));
+}`;
+
 // Speaks just enough of EffectComposer's API (setPixelRatio, setSize, render) for createApp.
+// glow: a FilmGlow; mist: { value } the diffusion amount; post: the PostShader pass whose uniforms (uTime, uSpeed,
+// uGrain, uVignette, uLift, uGain, uSat) the rest of the app already drives.
 class LitePipeline {
-  constructor(renderer, scene, camera, bloom, diffusion, post) {
-    Object.assign(this, { renderer, scene, camera, bloom, diffusion, post, pr: renderer.getPixelRatio(), w: 1, h: 1 });
-    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType });
+  constructor(renderer, scene, camera, glow, mist, post) {
+    Object.assign(this, { renderer, scene, camera, glow, mist, pr: renderer.getPixelRatio(), w: 1, h: 1, maxPx: Infinity });
+    this.rt = new THREE.WebGLRenderTarget(1, 1, { type: RT_TYPE });
+    this.rays = new GodRayPass(); this.sunDir = null; // sunDir: () => the sun's direction (set by createApp when there is a time of day)
     const P = post.uniforms;
     this.mat = new THREE.ShaderMaterial({
-      uniforms: { ...P, tDiffuse: { value: this.rt.texture }, t8: { value: bloom.a.texture }, t16: { value: bloom.c.texture }, uK: { value: 0 },
-        tGlow: { value: diffusion.a.texture }, uAmount: { value: 0 } },
-      vertexShader: QUAD_VS, depthTest: false, depthWrite: false,
-      fragmentShader: PostShader.fragmentShader
-        .replace('uniform sampler2D tDiffuse;', 'uniform sampler2D tDiffuse, t8, t16, tGlow; uniform float uK, uAmount;')
-        .replace('vec3 c = texture2D(tDiffuse, vUv).rgb;', `vec3 c = texture2D(tDiffuse, vUv).rgb;
-    if (uK > 0.) c += uK * (0.5 * texture2D(t8, vUv).rgb + texture2D(t16, vUv).rgb);  // BloomLitePass mix
-    if (uAmount > 0.) { vec3 b = texture2D(tGlow, vUv).rgb;                            // DiffusionPass mix
-      vec3 screen = 1.0 - (1.0 - clamp(c, 0., 1.)) * (1.0 - clamp(b, 0., 1.) * 0.85); c = mix(c, max(c, screen), uAmount); }`)
-        .replace('gl_FragColor = vec4(c, 1.0);', 'gl_FragColor = linearToOutputTexel(vec4(c, 1.0));'), // OutputPass: sRGB out
+      uniforms: { uTime: P.uTime, uGrain: P.uGrain, uVignette: P.uVignette, uSat: P.uSat, uSpeed: P.uSpeed, uLift: P.uLift, uGain: P.uGain,
+        tDiffuse: { value: this.rt.texture }, t8: { value: glow.a.texture }, t16: { value: glow.c.texture }, uKnee: glow.knee, uHalT: glow.halT,
+        uHal: { value: 0 }, uMist: { value: 0 }, uExposure: { value: 1 }, tRays: { value: this.rays.rt.texture }, uRays: { value: new THREE.Vector3() }, uUp: { value: new THREE.Vector3() } },
+      vertexShader: QUAD_VS, depthTest: false, depthWrite: false, fragmentShader: FilmShader,
     });
+    this.exposure = this.mat.uniforms.uExposure;
     this.quad = new FullScreenQuad(this.mat);
   }
   setPixelRatio(pr) { this.pr = pr; this.setSize(this.w, this.h); }
+  // The scene target holds at most maxPx pixels, whatever the screen: a full-screen retina window is 8-9 million pixels
+  // of the dearest shaders in the frame, and a painted picture does not need them. The film pass draws it up to the
+  // canvas (which stays at the screen's own resolution, so grain and the DOM over it are native).
+  setScenePixels(n) { if (n !== this.maxPx) { this.maxPx = n; this.setSize(this.w, this.h); } }
   setSize(w, h) {
-    this.w = w; this.h = h; const W = Math.floor(w * this.pr), H = Math.floor(h * this.pr);
-    this.rt.setSize(W, H); this.bloom.setSize(W, H); this.diffusion.setSize(W, H);
+    this.w = w; this.h = h; const cw = Math.floor(w * this.pr), ch = Math.floor(h * this.pr), k = Math.min(1, Math.sqrt(this.maxPx / Math.max(1, cw * ch)));
+    const W = Math.max(1, Math.round(cw * k)), H = Math.max(1, Math.round(ch * k));
+    if (W !== this.rt.width || H !== this.rt.height) { this.rt.setSize(W, H); this.glow.setSize(W, H); this.rays.setSize(W, H); }
+    this.mat.uniforms.uUp.value.set(1 / W, 1 / H, k < 0.985 ? Math.min(0.3, 0.75 * (1 / k - 1)) : 0);
   }
   render() {
-    const { renderer, rt, bloom, diffusion, mat } = this, u = mat.uniforms;
+    const { renderer, rt, glow, mat } = this, u = mat.uniforms, on = glow.enabled;
     renderer.setRenderTarget(rt); renderer.render(this.scene, this.camera);
-    const b = bloom.enabled, d = diffusion.enabled;
-    if (b) bloom.glow(renderer, rt);
-    if (d) diffusion.glow(renderer, rt, b ? bloom : null);
-    u.uK.value = b ? bloom.strength : 0; u.uAmount.value = d ? diffusion.uniforms.uAmount.value : 0;
+    if (on) glow.glow(renderer, rt);
+    u.uHal.value = on ? glow.strength : 0; u.uMist.value = on ? this.mist.value : 0;
+    const r = on && this.sunDir ? this.rays.render(renderer, rt, this.camera, this.sunDir()) : 0; // with the glow (off on Low)
+    u.uRays.value.set(1.0, 0.86, 0.66).multiplyScalar(r * 0.9);
     renderer.setRenderTarget(null); this.quad.render(renderer);
   }
 }
@@ -802,9 +1061,9 @@ class LitePipeline {
 // prop draw distance, via world.setDetail). Auto starts on High and steers the pixel ratio to hold ~60 fps,
 // stepping the preset down/up only when resolution alone can't.
 export const QUALITY = {
-  low: { name: 'Low', dpr: 1, shadow: 1024, shadowEvery: 3, post: false, detail: 0.45 },
-  medium: { name: 'Medium', dpr: 1.5, shadow: 2048, shadowEvery: 2, post: true, detail: 0.7 },
-  high: { name: 'High', dpr: 2, shadow: 2048, shadowEvery: 1, post: true, detail: 1 },
+  low: { name: 'Low', dpr: 1, px: 1.0e6, shadow: 1024, shadowEvery: 3, post: false, detail: 0.45 },
+  medium: { name: 'Medium', dpr: 2, px: 2.3e6, shadow: 2048, shadowEvery: 2, post: true, detail: 0.7 },
+  high: { name: 'High', dpr: 2, px: 3.7e6, shadow: 4096, shadowEvery: 1, post: true, detail: 1 }, // px: the most pixels the scene is drawn at (about 1440p); the canvas keeps the screen's
 };
 const TIERS = ['low', 'medium', 'high'];
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
@@ -818,7 +1077,7 @@ const RIGS = [
   { name: 'Explore', fov: 55, dist: 4.6 },
   { name: 'Cinematic', fov: 30, dist: 9 },
   { name: 'Poster', fov: 13, dist: 21 },
-  { name: 'Ultrawide', hfov: 100, dist: 5.2 }, // the default: a wide lens, measured across the screen, so it frames the same on any monitor
+  { name: 'Ultrawide', hfov: 100, dist: 5.2 }, // a wide lens, measured across the screen, so it frames the same on any monitor
 ];
 // vertical fov for a rig: fixed, or derived from its horizontal fov and the window shape (clamped, so a portrait
 // window doesn't balloon and a 32:9 monitor doesn't letterbox the world into a slit)
@@ -849,7 +1108,7 @@ export function createApp(cfg) {
   if (cfg.sun) U.uLightDir.value.fromArray(cfg.sun.dir).normalize();
   if (cfg.wind) U.uWind.value.set(...cfg.wind);
   applyPalette({ ...PALETTES.dusk, ...cfg.palette });
-  const skyLayer = cfg.tod ? createSky(U, FOG) : null; // painted sky + time of day (sky.js); other scenes keep the gradient
+  const skyLayer = cfg.tod ? createSky(U, FOG, () => Math.max(0, TIERS.findIndex(t => QUALITY[t] === Q))) : null; // painted sky + time of day (sky.js); other scenes keep the gradient
   const sky = skyLayer?.mesh ?? skyDome(); scene.add(sky);
   // A scene module can supply its own world; it may add height(x,z), noCast[], update(dt, t, state).
   const world = { colliders: [], platforms: [], billboards: [], pools: [], shadows: [], solids: [], noCast: [],
@@ -881,6 +1140,8 @@ export function createApp(cfg) {
   const avatar = cfg.avatar === 'student' ? createAvatar({ scene, seed: cfg.avatarSeed ?? 11, spotFree,
     ground: (x, z, y) => Math.max(heightAt(x, z, y), groundAt(world.platforms, x, z)) }) : null;
   const player = avatar ? avatar.body : figure(cfg.robe ?? ['#d8342c', '#f6ece6'], { hat: true });
+  if (avatar) { world.noCast.push(avatar.blob); avatar.blob.visible = false; } // the student casts a real shadow now (sun.char); the painted blob under the feet read as a pale halo round it
+  // // the contact shadow is not a thing that casts one
   if (!avatar) scene.add(player);
   const fun = createSettings({ pauseMenu: !!cfg.pauseMenu, resume: () => requestLock() }); // settings.js: the one panel (gear / Esc)
   window.triton.settings = fun;
@@ -955,7 +1216,8 @@ export function createApp(cfg) {
   });
 
   // ---- post
-  const bloom = cfg.bloomLite ? new BloomLitePass(cfg.bloom ?? 0.12, cfg.bloomThreshold ?? 0.9) // HDR-highlight bloom
+  if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) RT_TYPE = THREE.UnsignedByteType; // no float targets: 8-bit post
+  const bloom = cfg.bloomLite ? new FilmGlow(cfg.bloom ?? 1, cfg.glowKnee) // the film chain's highlight glow (halation strength)
     : new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), cfg.bloom ?? 0.55, 0.7, 0.92);
   const diffusion = new DiffusionPass(cfg.diffusion ?? 0);
   const post = new ShaderPass(PostShader);
@@ -963,7 +1225,11 @@ export function createApp(cfg) {
   post.uniforms.uVignette.value = cfg.vignette ?? 0.35;
   if (cfg.grade) { const g = post.uniforms; g.uShoulder.value = 1; g.uLift.value.fromArray(cfg.grade.lift ?? [0, 0, 0]); g.uGain.value.fromArray(cfg.grade.gain ?? [0, 0, 0]); g.uSat.value = cfg.grade.sat ?? 1; }
   let composer;
-  if (cfg.bloomLite) composer = new LitePipeline(renderer, scene, camera, bloom, diffusion, post); // two full-res passes
+  if (cfg.bloomLite) { // the film chain: two full-res passes (diffusion here is only the holder of the mist amount)
+    composer = new LitePipeline(renderer, scene, camera, bloom, diffusion.uniforms.uAmount, post); composer.exposure.value = cfg.exposure ?? 1;
+    bloom.pipeline = composer; // (console: triton.passes.bloom.pipeline.exposure.value, .knee, .halT)
+    if (day) composer.sunDir = () => day.sunDir;
+  }
   else {
     composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, camera)); composer.addPass(bloom); composer.addPass(diffusion); composer.addPass(post); composer.addPass(new OutputPass());
@@ -997,7 +1263,7 @@ export function createApp(cfg) {
   let sun = null;
   const shadowMap = size => {
     const S = cfg.sun.extent ?? 90;
-    sun?.rt.dispose(); sun?.rt.depthTexture.dispose();
+    if (sun) { sun.rt.dispose(); sun.rt.depthTexture.dispose(); }
     const rt = new THREE.WebGLRenderTarget(size, size);
     rt.depthTexture = new THREE.DepthTexture(size, size); // compare mode + linear: each lookup is a 2x2 PCF in hardware
     Object.assign(rt.depthTexture, { compareFunction: THREE.LessEqualCompare, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
@@ -1006,15 +1272,28 @@ export function createApp(cfg) {
       cam: new THREE.OrthographicCamera(-S, S, S, -S, 1, 1400),
       bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),
       depthMat: new THREE.MeshBasicMaterial({ colorWrite: false, side: THREE.DoubleSide }),
-    }), rt, size, step: 2 * S / size };
+      // The tree crowns' own map, leaf masses added up (world.canopyScene: stanford.js forest). Its mips are the blur, and
+      // the sun camera moves in steps of one texel of mip 4 (9 m), so neither map's texels ever slide over the world.
+      canopy: Object.assign(new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType, depthBuffer: false, generateMipmaps: true, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter }), { key: '' }),
+      step: 2 * S / 512 * 16,
+    }), rt, size };
+    U.uCanopyMap.value = sun.canopy.texture;
   };
-  if (cfg.sun) { shadowMap(cfg.sun.size ?? 2048); sun.cam.layers.enable(1); } // layer 1: shadow-only casters (tree canopies)
+  if (cfg.sun) { shadowMap(cfg.sun.size ?? 2048); sun.cam.layers.enable(1);
+    const crt = new THREE.WebGLRenderTarget(512, 512); crt.depthTexture = new THREE.DepthTexture(512, 512);
+    Object.assign(crt.depthTexture, { compareFunction: THREE.LessEqualCompare, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    sun.char = { rt: crt, cam: new THREE.OrthographicCamera(-3.2, 3.2, 3.2, -3.2, 1, 60) }; U.uCharMap.value = crt.depthTexture;
+    renderer.setRenderTarget(crt); renderer.clear(); renderer.setRenderTarget(null); } // drawn into once now: sampling a depth texture nothing has been drawn into is a GL error // layer 1: shadow-only casters (tree canopies)
 
   // ---- quality: preset + (in Auto) a resolution governor driven by real frame times
-  let Q = null, auto = false, scale = 1, frames = 0, acc = 0, n = 0, calm = 0, fpsShown = 0, raisedAt = -1e9, holdUntil = 0, backoff = 15000;
+  // Auto (the default) starts on High and holds the frame rate by drawing the scene at fewer pixels (scale: the share of
+  // the tier's pixel budget), stepping the preset down only when that is not enough. scale never touches the canvas, so
+  // a step is one render-target resize, not a new drawing buffer.
+  let Q = null, auto = false, mode = 'auto', scale = 1, frames = 0, acc = 0, n = 0, calm = 0, fpsShown = 0, raisedAt = -1e9, holdUntil = 0, backoff = 12000, canvasD = 0;
   const applyRes = () => {
-    const d = Math.max(0.5, Math.min(dpr, Q.dpr) * scale);
-    renderer.setPixelRatio(d); composer.setPixelRatio(d); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+    const lite = !!composer.setScenePixels, d = Math.max(0.5, Math.min(dpr, Q.dpr) * (lite ? 1 : scale));
+    if (d !== canvasD) { canvasD = d; renderer.setPixelRatio(d); composer.setPixelRatio(d); renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight); }
+    composer.setScenePixels?.((Q.px ?? Infinity) * scale);
   };
   const setTier = tier => {
     Q = QUALITY[tier];
@@ -1022,14 +1301,16 @@ export function createApp(cfg) {
     world.setDetail?.(Q.detail);
     applyRes();
   };
-  const setQuality = name => {
-    auto = name === 'auto'; scale = 1; store.set('triton.quality', name);
-    setTier(auto ? 'high' : name);
+  // save: only the Settings panel remembers the choice. (triton.setQuality('high') from a console or a test used to be
+  // remembered too, which left the page pinned to High with the governor off: hence the new key.)
+  const setQuality = (name, save = false) => {
+    mode = name; auto = name === 'auto'; scale = 1; calm = 0; holdUntil = 0; backoff = 12000; if (save) store.set('triton.q', name);
+    setTier(auto ? 'high' : name); fun.refresh?.();
   };
   window.triton.setQuality = setQuality;
   fun.section('display', 'Display', [
     { type: 'select', label: 'View', options: RIGS.map((r, i) => [i, r.name]), get: () => rig, set: v => setRig(+v) },
-    { type: 'select', label: 'Quality', options: [['auto', 'Auto'], ...TIERS.map(t => [t, QUALITY[t].name])], get: () => store.get('triton.quality') || 'auto', set: setQuality },
+    { type: 'select', label: 'Quality', options: [['auto', 'Auto'], ...TIERS.map(t => [t, QUALITY[t].name])], get: () => mode, set: v => setQuality(v, true) },
     { type: 'select', label: 'Frame cap', options: Object.entries(CAPS), get: () => fpsCap, set: v => { fpsCap = +v; store.set('triton.fpsCap', String(fpsCap)); } },
     { type: 'toggle', label: 'Show FPS', get: () => !fpsEl.classList.contains('hidden'), set: showFps },
     ...(day ? [
@@ -1038,36 +1319,89 @@ export function createApp(cfg) {
     ] : []),
   ]);
   day?.onChange(() => fun.refresh());
+  const MIN_SCALE = 0.42; // of the tier's pixels: below this, the next tier down is the better trade
   const govern = (rawDt, cap) => { // called every frame with the real (unclamped) frame time and the cap's interval
     if (rawDt > 0.25 || document.hidden) return; // tab switches / hitches aren't load
     acc += rawDt; n++;
-    if (acc < 1) return;
+    if (acc < 0.5) return;
     const ms = acc / n * 1000; acc = 0; n = 0; fpsShown = 1000 / ms;
-    fpsEl.textContent = `${Math.round(fpsShown)} fps · ${ms.toFixed(1)} ms · ${Q.name}${auto ? ' (auto)' : ''} · ${renderer.getPixelRatio().toFixed(2)}x`;
+    const sr = composer.rt;
+    fpsEl.textContent = `${Math.round(fpsShown)} fps · ${ms.toFixed(1)} ms · ${Q.name}${auto ? ' (auto)' : ''} · ${sr ? sr.width + 'x' + sr.height : renderer.getPixelRatio().toFixed(2) + 'x'}`;
     if (!auto) return;
-    const tier = TIERS.indexOf(TIERS.find(t => QUALITY[t] === Q)), now = performance.now();
-    // thresholds follow the cap: holding 60 (or the idle 30) is "calm", falling well behind it is load
-    if (ms > Math.max(19, cap * 1.15)) { // under ~52 fps (or the cap): shed resolution first, then detail
+    const tier = TIERS.indexOf(TIERS.find(t => QUALITY[t] === Q)), now = performance.now(), want = Math.max(1000 / 60, cap);
+    // Behind the cap (60, or the idle 30): shed pixels at once, in proportion to how far behind (a frame that misses
+    // vsync shows as a doubled interval, so the measure overstates it: no more than 30 % a step), then detail.
+    if (ms > want * 1.12) {
       calm = 0;
       if (now - raisedAt < 6000) { holdUntil = now + backoff; backoff = Math.min(240000, backoff * 2); } // the last step up didn't hold: wait longer before retrying
-      if (scale > 0.6) { scale = Math.max(0.6, scale - 0.1); applyRes(); } else if (tier > 0) { scale = 1; setTier(TIERS[tier - 1]); }
-    } else if (ms < Math.max(14.5, cap * 1.06) && ++calm >= 3 && now > holdUntil) { // keeping up for 3 s: give quality back
+      if (scale > MIN_SCALE) { scale = Math.max(MIN_SCALE, scale * Math.min(0.92, Math.max(0.7, want * 0.9 / ms))); applyRes(); }
+      else if (tier > 0) { scale = 1; setTier(TIERS[tier - 1]); }
+    } else if (ms < want * 1.05 && ++calm >= 8 && now > holdUntil) { // keeping up for 4 s: give some back
       calm = 0; raisedAt = now;
-      if (scale < 1) { scale = Math.min(1, scale + 0.1); applyRes(); } else if (tier < TIERS.length - 1) setTier(TIERS[tier + 1]);
+      if (scale < 1) { scale = Math.min(1, scale * 1.15); applyRes(); } else if (tier < TIERS.length - 1) { scale = 0.6; setTier(TIERS[tier + 1]); }
     }
   };
+  const sunX = new V3(), sunY = new V3(), sunC = new V3(), sunD = new V3(), sunE = new V3(), sunClear = new THREE.Color();
+  window.triton.sunMaps = () => sun; // debug: the depth and canopy targets
+  const sunStats = window.triton.sunStats = { canopy: 0, frames: 0 }; // debug: how often each map was drawn
   const renderShadows = center => {
-    const { rt, cam, bias, depthMat, step } = sun;
-    const c = new V3(Math.round(center.x / step) * step, 0, Math.round(center.z / step) * step);
-    cam.position.copy(c).addScaledVector(U.uLightDir.value, 600); cam.lookAt(c); cam.updateMatrixWorld();
+    const { rt, cam, bias, depthMat, step, canopy } = sun, L = U.uLightDir.value, S = cfg.sun.extent ?? 90;
+    // The box lies where the view looks: its middle is the ground the camera is aimed at, at most half a box ahead
+    // (so the camera's own surroundings stay inside). triton.shadowEye = { pos, dir } overrides the eye (tests).
+    const eye = window.triton.shadowEye;
+    if (eye) { sunE.fromArray(eye.pos); sunD.fromArray(eye.dir).normalize(); } else { sunE.copy(camera.position); camera.getWorldDirection(sunD); }
+    const hl = Math.hypot(sunD.x, sunD.z), h = Math.max(sunE.y - center.y, 0), ahead = Math.min(sunD.y < -0.02 ? h / -sunD.y * hl : 1e9, 0.5 * S) * Math.min(1, hl * 3);
+    sunC.set(sunE.x + sunD.x / (hl || 1) * ahead, center.y, sunE.z + sunD.z / (hl || 1) * ahead);
+    world.sunCentre = { x: sunC.x, z: sunC.z }; // stanford.js picks the trees that cast from it
+    // The sun camera itself moves in whole steps along its own axes, so the maps' texels stay fixed on the world; the
+    // fade toward the rim is measured from the unsnapped middle (uKomoR), so it glides.
+    sunX.set(L.z, 0, -L.x).normalize(); sunY.crossVectors(L, sunX).normalize();
+    const a0 = sunC.dot(sunX), b0 = sunC.dot(sunY), ka = Math.round(a0 / step), kb = Math.round(b0 / step);
+    const c = sunC.addScaledVector(sunX, ka * step - a0).addScaledVector(sunY, kb * step - b0);
+    cam.position.copy(c).addScaledVector(L, 600); cam.lookAt(c); cam.updateMatrixWorld();
     U.uShadowMatrix.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+    const edge = 1 - step / S; // the middle can sit half a step off the map's: the fade ends inside the map whatever the snap
+    U.uKomoR.value.set(0.5 + (a0 - ka * step) / (2 * S), 0.5 + (b0 - kb * step) / (2 * S), edge * 0.8, edge);
+    const lh = Math.hypot(L.x, L.z), ly = Math.max(L.y, 0.12), kA = U.uKomoA.value; // the light's slope and azimuth
+    kA.x = L.x / ly; kA.y = L.z / ly; kA.w = 1 / ly;
+    { // Depth bias: just what one texel's slope across flat ground needs at this sun height (a fixed 0.0008 of the 1.4 km
+      // range was 1.1 m, so nothing within a metre of the ground cast: no shadow for people, bikes, benches or kerbs).
+      const texel = (cam.right - cam.left) / (U.uShadowTexel.value.x > 0 ? 1 / U.uShadowTexel.value.x : 2048);
+      U.uShadowBias.value = Math.min(1.1, 0.06 + 3.0 * texel * lh / ly) / (cam.far - cam.near);
+      U.uShadowSlope.value = 1.6 * texel / (cam.far - cam.near); }
+    // Flecks: High only, none with the sun under ~25 degrees, none from the air; the leafy outline: High, near the ground.
+    const high = Q.shadowEvery <= 1 ? 1 : 0, low = 1 - THREE.MathUtils.smoothstep(sunE.y - heightAt(sunE.x, sunE.z), 16, 26);
+    U.uKomoB.value.set(lh > 1e-4 ? L.x / lh : 1, lh > 1e-4 ? L.z / lh : 0, Math.min(1, Math.max(L.y, 0.36)), high * low > 0.01 ? 1 : 0);
+    U.uKomoT.value.w = high * low * THREE.MathUtils.smoothstep(L.y, 0.42, 0.62);
+    U.uKomoT.value.y = U.uSunBurn ? U.uSunBurn.value : 0.5; // how far a fleck burns past open sun: the film look's HDR headroom when it is there
     const hidden = [sky, mirror, ...world.noCast].filter(Boolean), was = hidden.map(o => o.visible); // put back as they were (a hidden web stays hidden)
     for (const o of hidden) o.visible = false;
     world.shadowPass?.(true);
-    scene.overrideMaterial = depthMat;
-    renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam); renderer.setRenderTarget(null);
+    scene.overrideMaterial = depthMat; sunStats.frames++;
+    renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
     scene.overrideMaterial = null;
     world.shadowPass?.(false);
+    { // The player's own map: 6.4 m across round them (1.25 cm texels), just the body and the bike, so they cast a plain
+      // body-shaped shadow on everything near them (the 300 m map's 15 cm texels cannot hold a person).
+      const cs = [avatar?.body, avatar?.bikeMesh].filter(o => o && o.visible), cc = sun.char;
+      U.uCharOn.value = cs.length ? 1 : 0;
+      if (cs.length) {
+        cc.cam.position.copy(center).addScaledVector(L, 30); cc.cam.lookAt(center); cc.cam.updateMatrixWorld();
+        U.uCharMatrix.value.copy(bias).multiply(cc.cam.projectionMatrix).multiply(cc.cam.matrixWorldInverse);
+        const ac = renderer.autoClear; renderer.autoClear = false; renderer.setRenderTarget(cc.rt); renderer.clear();
+        for (const m of cs) { const mat = m.material; m.material = depthMat; renderer.render(m, cc.cam); m.material = mat; }
+        renderer.autoClear = ac;
+      }
+    }
+    // The canopy map, with the same camera in the same frame; redrawn only when the camera steps, the light turns or the
+    // trees in it change (they don't sway in it).
+    const cs = world.canopyScene, key = cs ? `${ka},${kb},${L.x.toFixed(5)},${L.y.toFixed(5)},${L.z.toFixed(5)},${cs.userData.version}` : '';
+    if (cs && key !== canopy.key) {
+      canopy.key = key; sunStats.canopy++;
+      const al = renderer.getClearAlpha(); renderer.getClearColor(sunClear);
+      renderer.setRenderTarget(canopy); renderer.setClearColor(0x000000, 0); renderer.clear(); renderer.render(cs, cam); renderer.setClearColor(sunClear, al);
+    }
+    renderer.setRenderTarget(null);
     hidden.forEach((o, i) => { o.visible = was[i]; });
   };
 
@@ -1392,6 +1726,21 @@ export function createApp(cfg) {
   }
   const pivot = pos.clone().add(new V3(0, 1.55, 0));
   let camDist = RIGS[rig].dist, fov = rigFov(RIGS[rig]), shoulder = 0.55;
+  // The rig is operated like a film camera, not bolted to the character: it follows on critically damped springs
+  // (softer vertically), leads the way the character moves, frames them off-centre and a little low when they
+  // stand, breathes when idle, steps faintly with a walk, dollies out and widens with speed, and cuts cleanly on a
+  // teleport. Settings > Display > Camera motion scales all of it (0 = the rigid rig; the OS "reduce motion" default).
+  const cam = { zoom, zv: 0, d: RIGS[rig].dist, dv: 0, f: fov, fv: 0, pan: 0, panV: 0, tilt: 0, tiltV: 0, stand: 0, speedK: 0, cut: true, wasCut: true,
+    last: pos.clone(), pv: new V3(), prev: new V3() };
+  pivot.vx_ = pivot.vy_ = pivot.vz_ = 0; // the follow point's velocity (its springs' state)
+  const smoothDamp = (o, k, kv, target, T, dt) => { // critically damped spring, exact for any dt (T: time to close most of the gap)
+    const w = 2 / Math.max(T, 1e-3), x = w * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), ch = o[k] - target, tmp = (o[kv] + w * ch) * dt;
+    o[kv] = (o[kv] - w * tmp) * e; o[k] = target + (ch + tmp) * e;
+  };
+  // what a lens needs (depth of field, motion blur), for the post chain to read: focus distance to the character (m),
+  // vertical fov (deg), the camera's velocity (m/s, world), and whether this frame is a cut
+  const lens = window.triton.lens = { focus: RIGS[rig].dist, fov, vel: new V3(), speed: 0, cut: true, subject: U.uFocus.value, motion: 1 };
+  fun.addRow('display', { type: 'range', label: 'Camera motion', min: 0, max: 150, step: 10, get: () => Math.round(fun.camMotion * 100), set: v => { fun.camMotion = v / 100; }, fmt: v => +v ? `${v}%` : 'Off' });
   const ray = new THREE.Raycaster();
   const fwd = new V3(), right = new V3(), wish = new V3(), back = new V3(), origin = new V3();
   const clock = new THREE.Clock();
@@ -1413,7 +1762,7 @@ export function createApp(cfg) {
     const moving = !riding && wish.lengthSq() > 0;
     if (moving) wishDir.copy(wish).normalize(); else wishDir.set(0, 0, 0);
     let sprint = moving && !aiming && held.sprint && mv.charge === 0 && mv.mode !== 'wall';
-    if (moving) wish.normalize().multiplyScalar(aiming ? 2.6 : mv.charge > 0 ? 1.4 : sprint ? cfg.sprintSpeed ?? 9.5 : 4.8);
+    if (moving) wish.normalize().multiplyScalar(aiming ? 1.2 : mv.charge > 0 ? 0.8 : sprint ? (fun?.on ? cfg.funSprint ?? cfg.sprintSpeed ?? 7.5 : cfg.sprintSpeed ?? 7.5) : cfg.walkSpeed ?? 2.4); // a quick walk; Shift runs; with Fun mode on, Shift is a superhuman dash
     mv.t += dt; mv.contactT += dt; mv.webCD -= dt; mv.wallCD -= dt; mv.ledgeCD -= dt;
     mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
     if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either
@@ -1452,28 +1801,63 @@ export function createApp(cfg) {
       fx.vert = mv.vert; fx.hook = hook; fx.hand = mv.hand; fx.ledgeY = mv.ledgeY; fx.climb = mv.climb; fx.shimmy = mv.shimmy; fx.launch = mv.mode === 'launch' ? Math.min(1, mv.t / (mv.launchT || 1)) : 0;
       fx.roll = mv.mode === 'roll' ? Math.min(1, mv.t / ROLL_T) : 0;
       fx.wallSide = mv.mode === 'wall' && !mv.vert ? -Math.sign(mv.wallN.x * Math.cos(facing) - mv.wallN.z * Math.sin(facing)) || 1 : 0;
-      avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx });
+      avatar.update(dt, t, { pos, prePos, vel, facing, lean, speed, sprint, air: air ? 1 : 0, vy, fx, look: yaw + Math.PI, lookPitch: pitch });
     }
-    const rideK = avatar ? avatar.rideAmount : 0, rideV = avatar?.riding ? avatar.speed / 11 : 0;
+    const rideK = avatar ? avatar.rideAmount : 0, rideV = avatar?.riding ? avatar.speed / 9 : 0;
     if (riding) sprint = false; // the riding camera has its own speed response
 
-    // camera rig: pivot follows tightly horizontally, softer vertically (stairs/platforms)
-    pivot.x = damp(pivot.x, pos.x, 20, dt); pivot.z = damp(pivot.z, pos.z, 20, dt);
-    pivot.y = damp(pivot.y, pos.y + 1.55 - 0.2 * rideK, 7, dt); // lower while riding
+    // camera rig: the follow point chases the character on springs (soft vertically: stairs, platforms, jumps)
+    const M = firstPerson ? 0 : fun.camMotion, Mc = Math.min(M, 1), tanH = Math.tan(fov * Math.PI / 360);
+    const cut = cam.cut || pos.distanceTo(cam.last) > Math.max(4, (speed + Math.abs(vy)) * dt * 4 + 1); // spawn / teleport: a clean cut, nothing swings
+    if (dt > 0 && !cut) { const k = 1 - Math.exp(-12 * dt); cam.pv.x += ((pos.x - cam.last.x) / dt - cam.pv.x) * k; cam.pv.y += ((pos.y - cam.last.y) / dt - cam.pv.y) * k; cam.pv.z += ((pos.z - cam.last.z) / dt - cam.pv.z) * k; }
+    if (cut) cam.pv.set(0, 0, 0);
+    cam.last.copy(pos);
+    const Th = 0.05 + 0.13 * Mc, Tv = (air ? 0.2 + 0.25 * Mc : 0.14 + 0.14 * Mc) / (1 + 2 * Math.max(0, Math.abs(pos.y + 1.55 - pivot.y) - 1.2)); // never let them leave the frame
+    const lead = Th * 0.72; // feed the velocity forward: the lag is felt on a start, a stop or a turn, not at a steady run
+    const ty = pos.y + 1.55 - 0.2 * rideK; // lower while riding
+    if (cut) { pivot.set(pos.x, ty, pos.z); pivot.vx_ = pivot.vy_ = pivot.vz_ = 0; }
+    else { smoothDamp(pivot, 'x', 'vx_', pos.x + cam.pv.x * lead, Th, dt); smoothDamp(pivot, 'z', 'vz_', pos.z + cam.pv.z * lead, Th, dt); smoothDamp(pivot, 'y', 'vy_', ty, Tv, dt); }
     if (avatar) avatar.chest(U.uFocus.value); else U.uFocus.value.set(pos.x, pos.y + 1.2, pos.z);
     shoulder = damp(shoulder, side * (aiming ? 0.75 : 0.55) * Math.min(1, R.dist / 6 + 0.4), 8, dt);
     origin.copy(pivot).addScaledVector(right, shoulder);
+    // a walk is felt in the frame: a few millimetres of footfall, gone by a sprint (and with Camera motion off)
+    const gait = avatar?.gait, stepK = gait ? gait.amount * (1 - smooth01(Math.min(1, Math.max(0, (speed - 2) / 3.5)))) : 0;
+    // (no footstep bob and no handheld drift: the follow is a smooth glide; they read as camera shake)
 
     back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
+    // standing still the operator settles: eases in a touch, tilts up so the character sits lower under more sky
+    cam.stand = speed < 0.25 && !air && !riding ? cam.stand + dt : 0;
+    const settle = smooth01(Math.min(1, Math.max(0, (cam.stand - 0.8) / 2.5)));
+    // speed: dolly out and widen as a continuous function of how fast you go (sprint, bike), eased
+    const speedK = riding ? 0 : smooth01(Math.min(1, Math.max(0, (speed - 4) / 16)));
+    cam.speedK = speedK;
+    smoothDamp(cam, 'zoom', 'zv', zoom, cut ? 1e-3 : 0.14, dt); // the wheel eases
     // looking up pulls the camera in toward the character (Skyrim-style), aiming tightens
-    let want = R.dist * zoom * (aiming ? 0.62 : 1) * (sprint ? 1.12 : 1) * (1 + rideK * (0.2 + 0.12 * rideV)) * (pitch < 0 ? 1 + pitch * 0.55 : 1);
+    let want = R.dist * cam.zoom * (aiming ? 0.62 : 1) * (1 + speedK * (0.05 + 0.1 * Mc)) * (1 - 0.05 * settle * Mc) * (1 + rideK * (0.2 + 0.12 * rideV)) * (pitch < 0 ? 1 + pitch * 0.55 : 1);
     ray.set(origin, back); ray.far = want + 0.3;
     const hitD = world.cameraRay ? world.cameraRay(ray) : ray.intersectObjects(world.solids, true)[0]?.distance ?? Infinity;
-    if (hitD < Infinity) want = Math.max(0.6, hitD - 0.35);
-    camDist = want < camDist ? damp(camDist, want, 30, dt) : damp(camDist, want, 4, dt); // snap in, ease out
+    const blocked = hitD < Infinity;
+    if (blocked) want = Math.max(0.6, hitD - 0.35);
+    if (cut) { camDist = want; cam.dv = 0; }
+    else if (blocked && want < camDist) { camDist = damp(camDist, want, 30, dt); cam.dv = 0; } // a wall: in at once
+    else { cam.d = camDist; smoothDamp(cam, 'd', 'dv', want, 0.22 + 0.3 * Mc, dt); camDist = cam.d; } // everything else is a dolly move
     camera.position.copy(origin).addScaledVector(back, camDist);
     camera.position.y = Math.max(heightAt(camera.position.x, camera.position.z) + 0.4, camera.position.y);
-    camera.lookAt(origin.x - back.x, origin.y - back.y, origin.z - back.z);
+    // composition: the operator pans and tilts off the follow point. Rule of thirds on a wide screen (the shoulder
+    // offset already gives it on a tall one); lead room toward the way the character moves across the frame; more
+    // sky when standing; and, idle, the slow drift of a camera on a shoulder. The horizon stays level.
+    const tanW = tanH * camera.aspect, ndc = Math.abs(shoulder) / (Math.max(camDist, 0.6) * tanW);
+    const thirds = aiming ? 0 : Math.sign(shoulder) * Math.atan(Math.max(0, 0.22 - ndc) * tanW) * Math.min(1, camDist / 3);
+    const vr = cam.pv.x * right.x + cam.pv.z * right.z, across = Math.sign(vr) * Math.min(1, Math.abs(vr) / 9);
+    const still = settle * (blocked ? 0.3 : 1) * (1 - smooth01(Math.min(1, Math.max(0, (Math.abs(pitch - 0.18) - 0.25) / 0.4))));
+    smoothDamp(cam, 'pan', 'panV', aiming ? thirds : thirds + across * 0.055 * Mc, cut ? 1e-3 : 0.55, dt);
+    smoothDamp(cam, 'tilt', 'tiltV', aiming ? 0 : (0.05 * still + 0.012 * (1 - settle)) * Mc, cut ? 1e-3 : 0.9, dt);
+    const hh = 0; // handheld drift off (see above)
+    const dPan = hh * 0.0021 * (Math.sin(t * 0.43 + 1.3) + 0.6 * Math.sin(t * 0.97 + 4.1) + 0.25 * Math.sin(t * 2.3 + 0.7));
+    const dTilt = hh * 0.0017 * (Math.sin(t * 0.37 + 2.9) + 0.6 * Math.sin(t * 1.13 + 0.4) + 0.25 * Math.sin(t * 2.7 + 5.2));
+    const ly = yaw - cam.pan - dPan, lp = pitch - cam.tilt - dTilt, cl = Math.cos(lp);
+    camera.lookAt(camera.position.x - Math.sin(ly) * cl, camera.position.y - Math.sin(lp), camera.position.z - Math.cos(ly) * cl);
+    cam.cut = false; cam.wasCut = cut;
 
     // the web: shoots out over 0.08 s from the raised hand to the anchor
     rope.visible = !!hook;
@@ -1502,8 +1886,12 @@ export function createApp(cfg) {
     speedBlur = damp(speedBlur, Math.min(1, Math.max(0, (fast - 15) / 15)) ** 1.5, 5, dt); post.uniforms.uSpeed.value = speedBlur < 0.003 ? 0 : speedBlur;
     const flySpeed = hook || fling || mv.mode === 'launch' || mv.mode === 'glide' || mv.mode === 'wall' ? Math.min(1, Math.max(0, (Math.hypot(vel.x, vel.z, vy) - 8) / 22)) : 0; // swinging fast: wider lens
     const rf = rigFov(R);
-    fov = damp(fov, flySpeed * 14 + (firstPerson ? 72 + (sprint ? 6 : 0) + 8 * rideV : rf * (aiming ? 0.8 : 1) + (sprint ? rf * 0.12 : 0) + rf * rideK * (0.02 + 0.13 * rideV)), 6, dt);
+    cam.f = fov; smoothDamp(cam, 'f', 'fv', flySpeed * 14 + (firstPerson ? 72 + (sprint ? 6 : 0) + 8 * rideV : rf * (aiming ? 0.8 : 1) + rf * cam.speedK * (0.04 + 0.08 * Math.min(fun.camMotion, 1)) + rf * rideK * (0.02 + 0.13 * rideV)), 0.3, dt); fov = cam.f;
     if (Math.abs(camera.fov - fov) > 0.01) { camera.fov = fov; camera.updateProjectionMatrix(); }
+    // the lens, for whoever draws depth of field or motion blur
+    lens.focus = camera.position.distanceTo(U.uFocus.value); lens.fov = fov; lens.cut = cam.wasCut || !!window.triton.freeCam; lens.motion = fun.camMotion;
+    if (lens.cut || dt <= 0) lens.vel.set(0, 0, 0); else lens.vel.subVectors(camera.position, cam.prev).divideScalar(dt);
+    lens.speed = lens.vel.length(); cam.prev.copy(camera.position);
     reticle?.classList.toggle('on', aiming || firstPerson);
     if (fun) { // web aim zone: shown while web swing is on; the marker shows where a web goes (or is)
       const show = fun.has('web') && !riding && !window.triton.freeCam;
@@ -1531,8 +1919,25 @@ export function createApp(cfg) {
     lastDraw = iv && el < iv * 2 ? lastDraw + iv : now; // on schedule: stay on the grid; fell behind: restart from now
     frame();
   };
-  setQuality(store.get('triton.quality') || 'auto');
-  { const t0 = performance.now(); renderer.compileAsync(scene, camera).then(() => { performance.measure('load:compileAsync', { start: t0, end: performance.now() }); renderer.setAnimationLoop(paced); }); }
+  setQuality(store.get('triton.q') || 'auto');
+  { const t0 = performance.now();
+    // Compile for where things are really drawn. The scene goes to a render target (linear output), not the canvas: compiled for the
+    // canvas, every program was the wrong variant, so the first frame built the visible ones again, synchronously, and each kind first
+    // seen later (a bike rack's coloured instances, at the Oval) stalled a frame for about a second. The sun's depth pass draws with
+    // one material in a few shapes (plain, instanced, instanced with colours, skinned): one stand-in object of each kind.
+    if (sun) {
+      const kinds = new Set(), stand = new THREE.Scene();
+      scene.traverse(o => {
+        if (!o.isMesh || !o.geometry) return;
+        const k = (o.isInstancedMesh ? 1 : 0) | (o.instanceColor ? 2 : 0) | (o.isSkinnedMesh ? 4 : 0) | (o.geometry.morphAttributes?.position ? 8 : 0);
+        if (kinds.has(k)) return; kinds.add(k);
+        const p = Object.create(o); p.material = sun.depthMat; p.children = []; stand.children.push(p);
+      });
+      renderer.setRenderTarget(sun.rt); renderer.compile(stand, sun.cam, scene);
+    }
+    renderer.setRenderTarget(composer.rt ?? composer.renderTarget1 ?? null);
+    const compiled = renderer.compileAsync(scene, camera); renderer.setRenderTarget(null);
+    compiled.then(() => { performance.measure('load:compileAsync', { start: t0, end: performance.now() }); renderer.setAnimationLoop(paced); }); }
   // Debug: render frames on demand (works even when the tab isn't painting) and post a PNG to the dev server.
   window.triton.snap = async (name = 'snap', frames = 6) => {
     for (let i = 0; i < frames; i++) frame(0, true);
@@ -1543,7 +1948,7 @@ export function createApp(cfg) {
   window.triton.step = (frames = 1) => { for (let i = 0; i < frames; i++) frame(0, true); }; // debug: advance 1/30 s frames, no PNG
   // Debug: GPU-synced frame cost (readPixels blocks until the frame is done), plus draw calls/triangles
   // summed over every pass (shadow, scene, post). Works whether or not the tab is painting.
-  window.triton.renderer = renderer; window.triton.passes = { bloom, diffusion, post };
+  window.triton.renderer = renderer; window.triton.composer = composer; window.triton.passes = { bloom, diffusion, post };
   window.triton.bench = (n = 40) => {
     const gl = renderer.getContext(), px = new Uint8Array(4), ms = [];
     renderer.info.autoReset = false;
@@ -1555,6 +1960,6 @@ export function createApp(cfg) {
     const { calls, triangles } = renderer.info.render; renderer.info.autoReset = true;
     ms.sort((a, b) => a - b);
     return { ms: +ms[n >> 1].toFixed(2), p90: +ms[Math.floor(n * 0.9)].toFixed(2), fps: Math.round(1000 / ms[n >> 1]), calls, mtris: +(triangles / 1e6).toFixed(2),
-      px: [renderer.domElement.width, renderer.domElement.height] };
+      px: [renderer.domElement.width, renderer.domElement.height], scene: composer.rt ? [composer.rt.width, composer.rt.height] : null };
   };
 }
