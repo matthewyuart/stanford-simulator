@@ -1076,7 +1076,7 @@ function poseAir(P, vy, t) {
 // back), v 1 the leap (lead knee tucked, the other leg long behind, arms wide), v 2 the reach (one arm stretched up
 // and ahead, the other leg long behind). Falling hard they stay upright: the tuck opens a little, the reach becomes
 // a brace (arms out, knees soft), the leap the spread-eagle, chest to the ground. Flips come from the root (F.flipKind).
-let _airV = 0, _airT = 1e9;
+let _airV = 0, _airT = 1e9, _launchK = 1e9, _zipFrog = false;
 function poseFlight(P, vy, t, v) {
   const fall = smooth(-6, -15, vy), up = 1 - fall, sw = Math.sin(t * 3.1) * 0.06, sw2 = Math.sin(t * 2.3 + 1) * 0.06;
   const tuck = v === 0 ? 1 : 0, leap = v === 1 ? up : 0, reach = v === 2 ? up : 0, brace = v === 2 ? fall : 0, spread = v === 1 ? fall : 0;
@@ -1092,8 +1092,8 @@ function poseFlight(P, vy, t, v) {
     // arms
     const uaX = tuck * 1.02 + leap * (-0.3 - 0.3 * lead) + reach * (lead ? -2.8 : 0.55) + brace * -0.3 + spread * -0.7 + sw * sg;
     const uaZ = sg * (tuck * (1.2 + 0.15 * fall) + leap * (1.3 + 0.1 * lead) + reach * (lead ? 0.2 : 0.5) + brace * 1.25 + spread * 1.35);
-    qe(P.q[ua(k)], uaX, 0, uaZ); qe(P.q[fa(k)], -(tuck * 0.75 + leap * 0.45 + reach * (lead ? 0.08 : 0.3) + brace * 0.4 + spread * 0.35), 0, 0);
-    qe(P.q[hand(k)], -0.1, 0, sg * 0.35 * (tuck + leap + brace + spread));
+    qe(P.q[ua(k)], uaX, 0, uaZ); qe(P.q[fa(k)], -(tuck * 0.0 + leap * 0.45 + reach * (lead ? 0.08 : 0.3) + brace * 0.4 + spread * 0.35), 0, 0);
+    qe(P.q[hand(k)], -0.1 * (1 - tuck), 0, sg * 0.35 * (leap + brace + spread));
     // legs: the tuck's knees spread wide (some 110-120 degrees apart), feet under the seat
     const thX = tuck * (-1.75 + 0.5 * fall) + leap * (lead ? -1.6 : 0.5) + reach * (lead ? -1.2 : 0.65) + brace * (lead ? -0.55 : -0.2) + spread * (0.35 + sw2 * sg);
     const shX = tuck * (2.2 - 0.5 * fall) + leap * (lead ? 2.0 : 0.45) + reach * (lead ? 1.8 : 0.55) + brace * (lead ? 1.0 : 0.6) + spread * 0.75;
@@ -1230,7 +1230,12 @@ const _rest = newPose(), _tuck = newPose(), _super = newPose(), _crouch = newPos
 function poseFoot(P, { fm, F, ph, sp, t, vy, rope, ledge }) {
   if (fm === 'swing' && rope) return poseSwing(P, rope, F.hand > 0 ? 1 : 0, vy, t);
   if (fm === 'zip' && rope) return poseZipShoot(P, rope, t);
-  if (fm === 'launch') return poseLaunch(P, F.launch ?? 0, F.hand > 0 ? 1 : 0, t);
+  if (fm === 'launch') { // the zip's flight; some of the time it's the frog tuck between the yank and the landing
+    const k = F.launch ?? 0; if (k < _launchK) _zipFrog = Math.random() < 0.45; _launchK = k;
+    poseLaunch(P, k, F.hand > 0 ? 1 : 0, t);
+    if (_zipFrog) blendPose(P, P, poseFlight(_flight, vy, t, 0), smooth(0.1, 0.28, k) * (1 - smooth(0.7, 0.9, k)));
+    return P;
+  }
   if (fm === 'roll') return poseRoll(P, F.roll ?? 0, t);
   if (fm === 'glide') return poseGlide(P, t);
   if (fm === 'hang') return poseHang(P, t, HANG_Y, F.shimmy ?? 0, 0);

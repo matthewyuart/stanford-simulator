@@ -26,7 +26,19 @@ export const PALETTES = {
 };
 
 // Uniforms shared by every material, so palette / fog / light changes are global.
+// The value-noise lattice (nature.js NOISE vnoise): 512 x 512 random values, read four at a time with texelFetch and
+// blended exactly as before. It replaced a sin() hash per corner (four per vnoise, ~90 per turf pixel), which was the
+// ground's largest cost: same noise, same smooth shape, a different random draw. Periodic every 512 cells.
+const NOISE_N = 512;
+const noiseTex = (() => {
+  const a = new Float32Array(NOISE_N * NOISE_N); let s = 0x9e3779b9;
+  for (let i = 0; i < a.length; i++) { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; a[i] = (s >>> 0) / 4294967296; } // xorshift32
+  const t = new THREE.DataTexture(a, NOISE_N, NOISE_N, THREE.RedFormat, THREE.FloatType);
+  t.minFilter = t.magFilter = THREE.NearestFilter; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.generateMipmaps = false; t.needsUpdate = true;
+  return t;
+})();
 export const U = {
+  uNoiseTex: { value: noiseTex },
   uSkyTop: { value: new THREE.Color() },
   uSkyMid: { value: new THREE.Color() },
   uHorizon: { value: new THREE.Color() },
@@ -1268,7 +1280,7 @@ export function createApp(cfg) {
     rt.depthTexture = new THREE.DepthTexture(size, size); // compare mode + linear: each lookup is a 2x2 PCF in hardware
     Object.assign(rt.depthTexture, { compareFunction: THREE.LessEqualCompare, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     renderer.setRenderTarget(rt); renderer.clear(); renderer.setRenderTarget(null); // drawn into before anything samples it: a fresh depth texture bound to a shadow sampler is a GL error on every draw (seen whenever the quality tier changed the map's size)
-    U.uShadowMap.value = rt.depthTexture; U.uShadowOn.value = 1; U.uShadowTexel.value.set(1 / size, 1 / size);
+    U.uShadowMap.value = rt.depthTexture; U.uShadowOn.value = 1; U.uShadowTexel.value.set(1 / size, 1 / size); if (sun) sun.key = '';
     sun = { ...(sun ?? {
       cam: new THREE.OrthographicCamera(-S, S, S, -S, 1, 1400),
       bias: new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1),
@@ -1360,7 +1372,6 @@ export function createApp(cfg) {
     const a0 = sunC.dot(sunX), b0 = sunC.dot(sunY), ka = Math.round(a0 / step), kb = Math.round(b0 / step);
     const c = sunC.addScaledVector(sunX, ka * step - a0).addScaledVector(sunY, kb * step - b0);
     cam.position.copy(c).addScaledVector(L, 600); cam.lookAt(c); cam.updateMatrixWorld();
-    U.uShadowMatrix.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
     const edge = 1 - step / S; // the middle can sit half a step off the map's: the fade ends inside the map whatever the snap
     U.uKomoR.value.set(0.5 + (a0 - ka * step) / (2 * S), 0.5 + (b0 - kb * step) / (2 * S), edge * 0.8, edge);
     const lh = Math.hypot(L.x, L.z), ly = Math.max(L.y, 0.12), kA = U.uKomoA.value; // the light's slope and azimuth
@@ -1377,11 +1388,23 @@ export function createApp(cfg) {
     U.uKomoT.value.y = U.uSunBurn ? U.uSunBurn.value : 0.5; // how far a fleck burns past open sun: the film look's HDR headroom when it is there
     const hidden = [sky, mirror, ...world.noCast].filter(Boolean), was = hidden.map(o => o.visible); // put back as they were (a hidden web stays hidden)
     for (const o of hidden) o.visible = false;
-    world.shadowPass?.(true);
-    scene.overrideMaterial = depthMat; sunStats.frames++;
-    renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
-    scene.overrideMaterial = null;
-    world.shadowPass?.(false);
+    // The depth map only changes when its camera steps, the light turns, or the map is remade: the camera moves in whole
+    // texel-locked steps (5.6 m), so between steps it would draw the same picture again (a 4096-square pass of the whole
+    // neighbourhood's casters, every frame). It is still redrawn every 4th frame, for things that move on their own
+    // (other players). The player's own shadow is its own map below, drawn every frame.
+    const sKey = `${ka},${kb},${L.x.toFixed(5)},${L.y.toFixed(5)},${L.z.toFixed(5)},${rt.width},${sunStats.tier ?? ''}`;
+    if (sKey !== sun.key || ++sun.reuse >= 4 || window.triton.shadowEye || window.triton.shadowReuse === false) { // (triton.shadowReuse = false: draw it every frame, for comparing)
+      sun.key = sKey; sun.reuse = 0;
+      // the lookup matrix is the one this picture was drawn with: the box also slides along the light as the player
+      // rises and falls (its middle is at their height), which the key doesn't see, and a newer matrix read against an
+      // older picture shifts every depth (all shadows blinked out mid-swing)
+      U.uShadowMatrix.value.copy(bias).multiply(cam.projectionMatrix).multiply(cam.matrixWorldInverse);
+      world.shadowPass?.(true);
+      scene.overrideMaterial = depthMat; sunStats.frames++;
+      renderer.setRenderTarget(rt); renderer.clear(); renderer.render(scene, cam);
+      scene.overrideMaterial = null;
+      world.shadowPass?.(false);
+    } else sunStats.reused = (sunStats.reused ?? 0) + 1;
     { // The player's own map: 6.4 m across round them (1.25 cm texels), just the body and the bike, so they cast a plain
       // body-shaped shadow on everything near them (the 300 m map's 15 cm texels cannot hold a person).
       const cs = [avatar?.body, avatar?.bikeMesh].filter(o => o && o.visible), cc = sun.char;
@@ -1434,7 +1457,7 @@ export function createApp(cfg) {
   const rope = ropeMesh(), ghost = ropeMesh(); // ghost: the web you just let go of, fading where it hung
   // movement state for fun mode: ground | air | swing | zip | wall | glide | hang | climb
   const mv = { mode: 'ground', t: 0, jumps: 0, charge: 0, flip: 0, super: 0, land: 0, vert: false, webCD: 0, wallCD: 0, ledgeCD: 0, hand: 1,
-    rollDir: new V3(), rollSpeed: 0, carry: 0, flipKind: 0, flipSide: 1, contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
+    rollDir: new V3(), rollSpeed: 0, carry: 0, carryT: 0, flipKind: 0, flipSide: 1, contactN: new V3(), contactT: 9, wallN: new V3(), ledgeY: 0, climb: 0, from: new V3(), to: new V3(), shimmy: 0 };
   const setMode = m => { if (mv.mode !== m) { mv.mode = m; mv.t = 0; } };
   // Web targets come only from the aim zone (the [ ] brackets mid-screen): rays from the camera through a grid over
   // the zone find the drawn buildings behind it, then a line from the hand confirms each point is really reachable
@@ -1489,6 +1512,9 @@ export function createApp(cfg) {
     ghost.position.copy(rope.position); ghost.quaternion.copy(rope.quaternion); ghost.scale.copy(rope.scale); ghostFade = 1;
     hook = null;
   };
+  // fun: a speed boost (a roll's exit, landing fast). Its 4 s hold restarts only when it adds speed, so hopping along
+  // on the speed you already have doesn't keep it forever
+  const boost = v => { if (v > mv.carry + 0.5) mv.carryT = 0; mv.carry = Math.max(mv.carry, v); };
   const releaseHook = (jump = false) => {
     if (!hook) return;
     const zip = mv.mode === 'zip'; dropWeb(); fling = true; setMode('air');
@@ -1588,7 +1614,7 @@ export function createApp(cfg) {
       const gy = Math.max(heightAt(pos.x, pos.z, p0.y), groundAt(world.platforms, pos.x, pos.z));
       if (pos.y - gy > 0.6) { setMode('air'); air = true; return; } // rolled off an edge: fall
       pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); air = false;
-      if (u >= 1) { setMode('ground'); mv.land = fun?.on ? 0 : 0.2; if (fun?.on) mv.carry = Math.min(32, mv.rollSpeed * 1.15); }
+      if (u >= 1) { setMode('ground'); mv.land = fun?.on ? 0 : 0.2; if (fun?.on) boost(Math.min(32, mv.rollSpeed * 1.15)); }
       return;
     }
     // -- hanging from a ledge: Jump climbs, Let go (or pulling away) drops, left/right shimmies along it
@@ -1679,7 +1705,8 @@ export function createApp(cfg) {
         const wl = Math.hypot(wish.x, wish.z), keep = ground ? mv.carry : Math.min(32, Math.hypot(vel.x, vel.z));
         if (wl > 0.1 && keep > wl) { wish.x *= keep / wl; wish.z *= keep / wl; }
       }
-      if (ground) mv.carry = fun?.on && moving ? Math.max(0, mv.carry - 0.8 * dt) : Math.max(0, mv.carry - 10 * dt);
+      // the boost holds for 4 s, then eases off smoothly (about a third gone a second later, 90% after three)
+      if (ground) { mv.carryT += dt; mv.carry = fun?.on && moving ? (mv.carryT > 4 ? mv.carry * Math.exp(-0.9 * Math.min(1, mv.carryT - 4) * dt) - 0.3 * dt : mv.carry) : mv.carry - 10 * dt; mv.carry = Math.max(0, mv.carry); }
       const rate = moving ? (fun?.on && !ground ? 3 : 9) : !ground && fun?.on ? 1.2 : 12; // fun: let go of the keys mid-air and you keep your momentum
       vel.x = damp(vel.x, wish.x, rate, dt); vel.z = damp(vel.z, wish.z, rate, dt);
     }
@@ -1730,7 +1757,7 @@ export function createApp(cfg) {
           if (hs > 0.5) mv.rollDir.set(vel.x / hs, 0, vel.z / hs); else mv.rollDir.set(Math.sin(facing), 0, Math.cos(facing));
           mv.rollSpeed = fun?.on ? Math.min(30, Math.max(8, hs)) : Math.min(12, Math.max(4.5, hs)); vy = 0; setMode('roll'); fling = false; mv.jumps = 0; mv.super = 0; mv.land = 0;
         }
-        else if (!hook) { if (fun?.on) mv.carry = Math.max(mv.carry, Math.min(32, hs)); mv.land = Math.max(mv.land, Math.min(1, -vy / 16) * (fun?.on ? 0.5 : 1)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
+        else if (!hook) { if (fun?.on) boost(Math.min(32, hs)); mv.land = Math.max(mv.land, Math.min(1, -vy / 16) * (fun?.on ? 0.5 : 1)); vy = 0; setMode('ground'); fling = false; mv.jumps = 0; mv.super = 0; }
         else vy = 0; // on a web: skim it
       }
     } else if (pos.y - gy > 0.6) { setMode('air'); vy = 0; } // stepped off a ledge: fall, don't glide down

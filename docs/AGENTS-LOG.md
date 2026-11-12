@@ -1252,3 +1252,25 @@ The first pass listed photos as viewed when the image reads had returned "media 
 - Flips: `fx.flipKind` 0 front, 1 back, 2 cartwheel, 3 flat 360 (`flipSide` picks the way), about the body's middle with the
   tuck. Fun mode: letting go of a swing throws one 70% of the time (always when you jump off), the fun double jump picks one
   at random, a wall kick-off is a back flip. Sheet: docs/media/spidey-poses-3.png.
+
+## optimisation 2026-11-12: same picture, ~4 ms a frame less
+- Measured (tools/cdp_profile.mjs + cost_probe, headless Chrome 1276x1598 dpr 2, High, scene 1719x2153): the turf noise in
+  the ground shader was the largest single cost (6.6-7.5 ms: ~22 vnoise a pixel, each 4 sin() hashes).
+- `nature.js` NOISE: vnoise reads its four lattice corners from a 512x512 float table (`kit.js` U.uNoiseTex, xorshift
+  values, texelFetch, same smoothstep blend) instead of sin() hashes; `turfClump` takes its cell randoms from the same
+  table (lhash). Same noise and shapes, a different random draw (tufts and bare patches land elsewhere); blades and
+  ground still share it, so they still match. Ground at spawn 6.3 -> 4.5 ms, under trees 8.9 -> 5.1 ms.
+- `kit.js` renderShadows: the 4096 sun depth map is redrawn only when its texel-locked camera steps, the light turns or
+  the map is remade, and every 4th frame regardless (things that move on their own). Identical map; -0.8..1.4 ms.
+  `triton.shadowReuse = false` draws it every frame (for comparing).
+- Totals, median of 8 rounds, before -> after: spawn 26.6/29.9 -> 22.6/24.5 ms, tree 30.0/31.9 -> 26.1/26.2, quad
+  21.8/21.1 -> 17.5/17.7. GL 0, no console errors. Left alone: the film/post chain (already 1 full-res pass + tiny glow).
+- Also: the frog tuck's arms straight (player.js).
+
+## player/optimisation 2026-11-12 (later): shadow blink fix, zip frog tuck
+- kit.js renderShadows: uShadowMatrix is now set only when the depth map is drawn. The box's middle sits at the player's
+  height, so it slid along the light while swinging up/down; the reuse key didn't see that, and a new matrix read against
+  the old map shifted every depth (all shadows blinked out mid-swing). Stepped test while rising 3 m/frame: same pixels
+  with reuse on and off.
+- player.js poseFoot 'launch': 45% of web-zip launches blend in the frog tuck (poseFlight v0) between the yank and the landing.
+- (fun tuning) stanford.js funSprint 16 -> 12; kit.js fun momentum boost (mv.carry) holds 4 s (mv.carryT, restarted only when a boost adds speed), then eases off exponentially.

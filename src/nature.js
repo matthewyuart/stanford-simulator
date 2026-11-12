@@ -13,18 +13,22 @@ const GLSL_LIB = 'float length2(float x, float z){ return length(vec2(x, z)); }\
 // Shared value noise for patchy foliage (same function in the grass, the ground under it, and JS if needed).
 export const NOISE = /* glsl */`
 float nhash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+uniform highp sampler2D uNoiseTex; // kit.js U: the lattice's random values (512 x 512)
 float vnoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-  return mix(mix(nhash(i), nhash(i + vec2(1, 0)), f.x), mix(nhash(i + vec2(0, 1)), nhash(i + vec2(1, 1)), f.x), f.y); }
+  ivec2 c = ivec2(i) & 511, d = (c + 1) & 511;
+  return mix(mix(texelFetch(uNoiseTex, c, 0).r, texelFetch(uNoiseTex, ivec2(d.x, c.y), 0).r, f.x),
+             mix(texelFetch(uNoiseTex, ivec2(c.x, d.y), 0).r, texelFetch(uNoiseTex, d, 0).r, f.x), f.y); }
 // Clump cells ~0.6 m (Voronoi, off the lattice's axes): three randoms shared by every dab rooted in the cell.
 vec2 turfRot(vec2 p){ return vec2(p.x * 0.8 - p.y * 0.6, p.x * 0.6 + p.y * 0.8); } // off the noise lattice's axes: no boxy outlines
 vec2 gClumpTo; // (set by turfClump: metres from p to the cell's seed, the heart of the tuft)
+float lhash(vec2 i, int k){ return texelFetch(uNoiseTex, (ivec2(i) + ivec2(k * 97, k * 61)) & 511, 0).r; } // a lattice cell's k-th random (the noise table)
 vec3 turfClump(vec2 p){
   vec2 q = turfRot(p) / 0.62, i = floor(q), f = fract(q); float best = 9.0; vec2 id = vec2(0.0);
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    vec2 o = vec2(x, y), s = o + vec2(nhash(i + o), nhash(i + o + 31.7)) * 0.7 + 0.15 - f; float d = dot(s, s);
+    vec2 o = vec2(x, y), s = o + vec2(lhash(i + o, 0), lhash(i + o, 1)) * 0.7 + 0.15 - f; float d = dot(s, s);
     if (d < best) { best = d; id = i + o; } }
-  vec2 s = (id + vec2(nhash(id), nhash(id + 31.7)) * 0.7 + 0.15 - q) * 0.62; gClumpTo = vec2(s.x * 0.8 + s.y * 0.6, -s.x * 0.6 + s.y * 0.8);
-  return vec3(nhash(id + 5.3), nhash(id + 71.1), nhash(id + 13.9));
+  vec2 s = (id + vec2(lhash(id, 0), lhash(id, 1)) * 0.7 + 0.15 - q) * 0.62; gClumpTo = vec2(s.x * 0.8 + s.y * 0.6, -s.x * 0.6 + s.y * 0.8);
+  return vec3(lhash(id, 2), lhash(id, 3), lhash(id, 4));
 }
 vec2 gTurfGrad = vec2(0.0); // set by the host's mask field: the ground's slope at the sample
 // The Oval's lawn is mown short in stripes along its length (Commons, Stanford Oval May 2011). x = inside, y = stripe hue.
