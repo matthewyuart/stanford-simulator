@@ -1267,6 +1267,7 @@ export function createApp(cfg) {
     const rt = new THREE.WebGLRenderTarget(size, size);
     rt.depthTexture = new THREE.DepthTexture(size, size); // compare mode + linear: each lookup is a 2x2 PCF in hardware
     Object.assign(rt.depthTexture, { compareFunction: THREE.LessEqualCompare, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    renderer.setRenderTarget(rt); renderer.clear(); renderer.setRenderTarget(null); // drawn into before anything samples it: a fresh depth texture bound to a shadow sampler is a GL error on every draw (seen whenever the quality tier changed the map's size)
     U.uShadowMap.value = rt.depthTexture; U.uShadowOn.value = 1; U.uShadowTexel.value.set(1 / size, 1 / size);
     sun = { ...(sun ?? {
       cam: new THREE.OrthographicCamera(-S, S, S, -S, 1, 1400),
@@ -1333,10 +1334,10 @@ export function createApp(cfg) {
     // vsync shows as a doubled interval, so the measure overstates it: no more than 30 % a step), then detail.
     if (ms > want * 1.12) {
       calm = 0;
-      if (now - raisedAt < 6000) { holdUntil = now + backoff; backoff = Math.min(240000, backoff * 2); } // the last step up didn't hold: wait longer before retrying
+      if (now - raisedAt < 6000) { holdUntil = Infinity; } // the last step up didn't hold: this is the level this machine runs at; stay (each change of resolution is a visible shift of the picture, so no retrying)
       if (scale > MIN_SCALE) { scale = Math.max(MIN_SCALE, scale * Math.min(0.92, Math.max(0.7, want * 0.9 / ms))); applyRes(); }
       else if (tier > 0) { scale = 1; setTier(TIERS[tier - 1]); }
-    } else if (ms < want * 1.05 && ++calm >= 8 && now > holdUntil) { // keeping up for 4 s: give some back
+    } else if (ms < want * 1.05 && ++calm >= 16 && now > holdUntil) { // keeping up for 8 s: give some back
       calm = 0; raisedAt = now;
       if (scale < 1) { scale = Math.min(1, scale * 1.15); applyRes(); } else if (tier < TIERS.length - 1) { scale = 0.6; setTier(TIERS[tier + 1]); }
     }

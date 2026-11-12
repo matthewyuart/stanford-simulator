@@ -634,6 +634,25 @@ const JUMP_LAND = { n: 10, loop: false, T: 0.95, stride: 0, st: null,
   handR: [-14,-8,5, -14,-4,5, -13,-1,5, -12,-4,2, -12,-10,0, -12,-11,-1, -12,-11,-1, -12,-9,0, -12,-7,1, -13,-5,3],
 };
 const CLIPS = [IDLE, WALK, JOG, RUN, JUMP_UP, JUMP_AIR, JUMP_LAND];
+// The Walk's legs, smoothed. As re-fitted its knee track is lumpy (38, 18, 30, 14 degrees through one stance) and
+// turns sharply at the strike and at toe-off, which shows as knees that click. A person's knee over a stride is a
+// smooth two-humped wave, so each leg joint's track (and the pelvis) keeps only its first few harmonics over the
+// cycle: the shape and timing of the step stay, the lumps and corners go.
+{
+  const lowpass = (a, n, comps, H) => {
+    for (let c = 0; c < comps; c++) {
+      const out = new Array(n).fill(0); let mean = 0; for (let i = 0; i < n; i++) mean += a[i * comps + c] / n;
+      for (let h = 1; h <= H; h++) {
+        let re = 0, im = 0; for (let i = 0; i < n; i++) { const w = 2 * PI * h * i / n; re += a[i * comps + c] * Math.cos(w); im += a[i * comps + c] * Math.sin(w); }
+        for (let i = 0; i < n; i++) { const w = 2 * PI * h * i / n; out[i] += 2 / n * (re * Math.cos(w) + im * Math.sin(w)); }
+      }
+      for (let i = 0; i < n; i++) a[i * comps + c] = mean + out[i];
+    }
+  };
+  for (const k of ['thighL', 'shinL', 'footL', 'thighR', 'shinR', 'footR']) lowpass(WALK[k], WALK.n, 3, 3);
+  lowpass(WALK.hp, WALK.n, 3, 4);
+  for (const k of ['shinL', 'shinR']) for (let i = 0; i < WALK.n; i++) WALK[k][i * 3] = Math.max(WALK[k][i * 3], 6); // never past straight
+}
 { // tables -> quaternions (signs kept continuous along each bone's track), metres, radians
   const e = new THREE.Euler(), k = new Q(), D = PI / 180, NB = POSE_BONES.length;
   for (const c of CLIPS) {
@@ -844,6 +863,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
   scene.add(st.mesh, bk.mesh);
   const blob = contactShadow(); scene.add(blob.mesh);
   const bones = POSE_BONES.map(n => B[n]);
+  const LEGB = [B.thighL, B.shinL, B.footL, B.thighR, B.shinR, B.footR], legEase = { live: false, q: LEGB.map(() => new Q()), h: v() };
   const RIDE = v(0, G.S.y + SEAT - HIPS_Y, G.S.z + 0.03);
 
   // state
@@ -1172,6 +1192,17 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
       } else { Lg.live = false; Lg.drop = 0; Lg.feet[0].off = Lg.feet[1].off = 0; }
 
       applyPose(B, bones, out);
+      // Legs eased in time. The gait tables carry a few places where a knee or ankle turns far in one frame (the foot
+      // taking weight, the lock letting go): each reads as a knee that clicks. On the ground every leg joint and the
+      // pelvis follow their pose through a short lag, a few hundredths of a stride, so such a step is spread over
+      // three or four frames and ordinary motion is untouched. Off the ground (and on a cut) they follow at once.
+      {
+        const on = mode === 'foot' && fm === 'ground' && legEase.live, per = Lg.G.cyc > 0.05 ? 1 / Lg.G.cyc : 1.2;
+        const a = on ? 1 - Math.exp(-dt / clamp(0.032 * per, 0.008, 0.04)) : 1;
+        for (let i = 0; i < 6; i++) { const b = LEGB[i], q = legEase.q[i]; if (on) { q.slerp(b.quaternion, a); b.quaternion.copy(q); } else q.copy(b.quaternion); }
+        if (on) { legEase.h.lerp(B.hips.position, a); B.hips.position.copy(legEase.h); } else legEase.h.copy(B.hips.position);
+        legEase.live = mode === 'foot' && fm === 'ground';
+      }
       // glider: pops open with a little overshoot, folds away fast
       gl = damp(gl, fm === 'glide' ? 1 : 0, fm === 'glide' ? 9 : 16, dt); glV = fm === 'glide' ? glV + dt : 0;
       B.glider.scale.setScalar(Math.max(1e-4, gl * (1 + 0.12 * Math.sin(Math.min(glV, 0.6) * 10) * Math.exp(-glV * 5))));
