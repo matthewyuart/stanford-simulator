@@ -660,7 +660,7 @@ function gaitOf(sp, G) {
   let stride = 0, sw = 0, beta = 0;
   for (let j = 1; j < 3; j++) if (w[j] > 0) { stride += LOOPS[j].stride * w[j]; beta += LOOPS[j].st[1] * w[j]; sw += w[j]; }
   stride /= sw || 1; beta /= sw || 1;
-  G.sp = sp; G.cyc = sp > 0.02 ? Math.min(sp, 6.5) / stride : 0; G.stride = stride; G.beta = beta; G.mv = smooth(0.15, 1.0, sp);
+  G.sp = sp; G.cyc = sp > 0.02 ? Math.min(sp, 7.8) / stride : 0; G.stride = stride; G.beta = beta; G.mv = smooth(0.15, 1.0, sp);
   return G;
 }
 const makeLegs = () => ({ ph: 0, live: false, drop: 0, G: gaitOf(0, {}), feet: [0, 1].map(() => ({ w: v(), off: 0, a: v(), q: new Q(), lock: false, lw: v(), dl: v() })) });

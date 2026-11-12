@@ -1762,7 +1762,7 @@ export function createApp(cfg) {
     const moving = !riding && wish.lengthSq() > 0;
     if (moving) wishDir.copy(wish).normalize(); else wishDir.set(0, 0, 0);
     let sprint = moving && !aiming && held.sprint && mv.charge === 0 && mv.mode !== 'wall';
-    if (moving) wish.normalize().multiplyScalar(aiming ? 1.2 : mv.charge > 0 ? 0.8 : sprint ? cfg.sprintSpeed ?? 5.5 : 1.6); // a brisk walk; Shift runs
+    if (moving) wish.normalize().multiplyScalar(aiming ? 1.2 : mv.charge > 0 ? 0.8 : sprint ? (fun?.on ? cfg.funSprint ?? cfg.sprintSpeed ?? 7.5 : cfg.sprintSpeed ?? 7.5) : cfg.walkSpeed ?? 2.4); // a quick walk; Shift runs; with Fun mode on, Shift is a superhuman dash
     mv.t += dt; mv.contactT += dt; mv.webCD -= dt; mv.wallCD -= dt; mv.ledgeCD -= dt;
     mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
     if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either
@@ -1822,15 +1822,14 @@ export function createApp(cfg) {
     origin.copy(pivot).addScaledVector(right, shoulder);
     // a walk is felt in the frame: a few millimetres of footfall, gone by a sprint (and with Camera motion off)
     const gait = avatar?.gait, stepK = gait ? gait.amount * (1 - smooth01(Math.min(1, Math.max(0, (speed - 2) / 3.5)))) : 0;
-    const bob = M * 0.009 * stepK * Math.cos(4 * Math.PI * (gait?.phase ?? 0));
-    origin.y += bob;
+    // (no footstep bob and no handheld drift: the follow is a smooth glide; they read as camera shake)
 
     back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
     // standing still the operator settles: eases in a touch, tilts up so the character sits lower under more sky
     cam.stand = speed < 0.25 && !air && !riding ? cam.stand + dt : 0;
     const settle = smooth01(Math.min(1, Math.max(0, (cam.stand - 0.8) / 2.5)));
     // speed: dolly out and widen as a continuous function of how fast you go (sprint, bike), eased
-    const speedK = riding ? 0 : smooth01(Math.min(1, Math.max(0, (speed - 6) / 9)));
+    const speedK = riding ? 0 : smooth01(Math.min(1, Math.max(0, (speed - 4) / 16)));
     cam.speedK = speedK;
     smoothDamp(cam, 'zoom', 'zv', zoom, cut ? 1e-3 : 0.14, dt); // the wheel eases
     // looking up pulls the camera in toward the character (Skyrim-style), aiming tightens
@@ -1853,9 +1852,9 @@ export function createApp(cfg) {
     const still = settle * (blocked ? 0.3 : 1) * (1 - smooth01(Math.min(1, Math.max(0, (Math.abs(pitch - 0.18) - 0.25) / 0.4))));
     smoothDamp(cam, 'pan', 'panV', aiming ? thirds : thirds + across * 0.055 * Mc, cut ? 1e-3 : 0.55, dt);
     smoothDamp(cam, 'tilt', 'tiltV', aiming ? 0 : (0.05 * still + 0.012 * (1 - settle)) * Mc, cut ? 1e-3 : 0.9, dt);
-    const hh = M * (0.35 + 0.65 * settle) * (aiming ? 0.3 : 1); // handheld: sums of slow sines, a tenth of a degree
+    const hh = 0; // handheld drift off (see above)
     const dPan = hh * 0.0021 * (Math.sin(t * 0.43 + 1.3) + 0.6 * Math.sin(t * 0.97 + 4.1) + 0.25 * Math.sin(t * 2.3 + 0.7));
-    const dTilt = hh * 0.0017 * (Math.sin(t * 0.37 + 2.9) + 0.6 * Math.sin(t * 1.13 + 0.4) + 0.25 * Math.sin(t * 2.7 + 5.2)) - M * 0.0012 * stepK * Math.cos(4 * Math.PI * (gait?.phase ?? 0));
+    const dTilt = hh * 0.0017 * (Math.sin(t * 0.37 + 2.9) + 0.6 * Math.sin(t * 1.13 + 0.4) + 0.25 * Math.sin(t * 2.7 + 5.2));
     const ly = yaw - cam.pan - dPan, lp = pitch - cam.tilt - dTilt, cl = Math.cos(lp);
     camera.lookAt(camera.position.x - Math.sin(ly) * cl, camera.position.y - Math.sin(lp), camera.position.z - Math.cos(ly) * cl);
     cam.cut = false; cam.wasCut = cut;
