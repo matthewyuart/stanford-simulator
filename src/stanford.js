@@ -3050,7 +3050,7 @@ createApp({
   floor: 'none', shade: 0.58, shadeModel: 1, grain: 0.02, bloom: 1, glowKnee: [0.35, 1.1, 0.04], bloomLite: true, diffusion: 0.24, vignette: 0.18, exposure: 1.07,
   grade: { lift: [0.002, 0.007, 0.02], gain: [0.02, 0.008, 0], sat: 1.05 }, // print shoulder + cool toe, warm gain, mid saturation
   fogNear: 200, fogFar: 4000, fogPow: 1.5,
-  rig: 0, zoom: 1, pauseMenu: true, bounds: 2400, start, walkSpeed: 1.3, sprintSpeed: 7.5, funWalk: 4.8, funSprint: 16, avatar: 'student', wind: [0.8, 0.5],
+  rig: 0, zoom: 1, pauseMenu: true, bounds: 2400, start, walkSpeed: 2.6, sprintSpeed: 9.75, funWalk: 4.8, funSprint: 16, avatar: 'student', wind: [0.8, 0.5],
   sun: { dir: [-0.5, 0.55, -0.5], extent: SUN_EXTENT, size: 4096 }, // 7 cm texels on High (Q.shadow caps it per tier): eave shadows on walls stay clean-edged
   tod: { hour: 15.5 }, // sky.js: the sun/palette follow a 0-24 h clock (real arc, 21 June); 15:30 = clear, warm afternoon
   palette: { skyTop: '#3b78cc', skyMid: '#8db6e4', horizon: '#efe0c9', floor: '#ffffff', shade: '#7f86bd', sun: '#fff0d6' },
