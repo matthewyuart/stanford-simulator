@@ -12,6 +12,7 @@
 // Arrillaga Center for Sports and Recreation (2006, 341 Galvez). Seen in: Mar 2021 photosphere on the lawn (south front: flat-headed end
 // bay, two arches, wide entry arch, four date palms, racks, tables, pink concrete with a brick edge), rec.stanford.edu facility photo and
 // Commons "Arrillaga Center for Sports and Recreation" (sign, east arches, rail fence). Heights from LiDAR. West and north walls inferred.
+import { addWater } from './water.js';
 const GLYPH = { A: '010101111101101', B: '110101110101110', C: '011100100100011', D: '110101101101110', E: '111100110100111', F: '111100110100100', G: '011100101101011', I: '111010010010111', L: '100100100100111', M: '101111111101101', N: '110111111111101', O: '010101101101010', P: '110101110100100', R: '110101110101101', S: '011100010001110', T: '111010010010010', U: '101101101101111', V: '101101101101010', Y: '101101010010010', '&': '010101010101011', 2: '110001010100111', 5: '111100110001110', 8: '010101010101010' };
 
 export function arrillagaGyms({ THREE, byId, heightAt, addBuilding, addSeg, frame, begin, put, putAll, triGeo, quadT, box, cyl, local, style, post, solid }) {
@@ -154,22 +155,19 @@ export function arrillagaGyms({ THREE, byId, heightAt, addBuilding, addSeg, fram
     begin('aoercPool');
     const yd = Y(5.6), PU0 = 36.5, PU1 = 60, PV0 = -25.5, PV1 = 26, yw = yd + 0.12, cop = '#ece9e0';
     const lanes = 20, lw = (PV1 - PV0) / lanes;
-    // the water is a patchwork of near-identical blues, so no streak stacks on it (separateCoplanar buries anything closer than 8 cm)
-    const blue = [[], [], []];
-    for (let i = 0; i < lanes; i++) for (let k = 0; k < 6; k++) { const a0 = PU0 + k * (PU1 - PU0) / 6, a1 = a0 + (PU1 - PU0) / 6, v0 = PV0 + i * lw, h = (i * 0.618 + k * 0.37) % 1; blue[h < 0.55 ? 0 : h < 0.85 ? 1 : 2].push(...quadT([a0, yw, v0 + lw], [a1, yw, v0 + lw], [a1, yw, v0], [a0, yw, v0])); }
-    put(F, triGeo(blue[0], 1), '#3cb4d2'); put(F, triGeo(blue[1], 1), '#47bdd9'); put(F, triGeo(blue[2], 1), '#58c8df');
-    // lane stripes and ropes across the width (short-course yards: the photos' ropes run east-west), red and white with black middles.
-    // Stripes run down the lane centres, ropes along the lane edges, so they share one plane without overlapping.
-    const stripe = [], red = [], white = [], black = [], yl = yw + 0.12;
-    const rope = (u0r, u1r, v, into, w = 0.11) => into.push(...quadT([u0r, yl, v + w / 2], [u1r, yl, v + w / 2], [u1r, yl, v - w / 2], [u0r, yl, v - w / 2]));
+    // the water itself is water.js (a 50 m x 25 yd pool, 2.2 m deep: swimmable): the surface, the floor's lane lines and the walls below
+    { const [wx, wz] = F.P((PU0 + PU1) / 2, (PV0 + PV1) / 2);
+      addWater({ shape: 'rect', x: wx, z: wz, y: F.g + yw, rot: 14.4 * Math.PI / 180, hu: (PU1 - PU0) / 2, hv: (PV1 - PV0) / 2, depth: 2.2, kind: 1, dig: true, floor: '#e9f3f1', lanes: { w: lw, along: 'u', half: 0.16 } }); }
+    // lane ropes across the width (short-course yards: the photos' ropes run east-west), red and white with black middles, floating on the water
+    const red = [], white = [], black = [], yl = yw + 0.12, yr = yw + 0.035;
+    const rope = (u0r, u1r, v, into, w = 0.11) => into.push(...quadT([u0r, yr, v + w / 2], [u1r, yr, v + w / 2], [u1r, yr, v - w / 2], [u0r, yr, v - w / 2]));
     for (let i = 0; i < lanes; i++) {
-      const vc = PV0 + (i + 0.5) * lw, vr = PV0 + (i + 1) * lw;
-      stripe.push(...quadT([PU0 + 1.6, yl, vc + 0.16], [PU1 - 1.6, yl, vc + 0.16], [PU1 - 1.6, yl, vc - 0.16], [PU0 + 1.6, yl, vc - 0.16]));
+      const vr = PV0 + (i + 1) * lw;
       if (i === lanes - 1 || i === 9) continue; // none at the far wall or under the bulkhead
       rope(PU0 + 8, PU1 - 8, vr, black);
       for (const [a, z] of [[PU0, PU0 + 8], [PU1 - 8, PU1]]) for (let u = a, n = 0; u < z - 0.01; u += 0.8, n++) rope(u, Math.min(z, u + 0.8), vr, n % 2 ? red : white);
     }
-    for (const [g, c] of [[stripe, '#2279a8'], [black, '#20242a'], [white, '#f0ece2'], [red, '#b32a30']]) put(F, triGeo(g, 1), c);
+    for (const [g, c] of [[black, '#20242a'], [white, '#f0ece2'], [red, '#b32a30']]) put(F, triGeo(g, 1), c);
     // rim: gutter grate, tan tile line, cream coping
     const rim = (d0, d1, y, col) => { const P = quadT; put(F, triGeo([...P([PU0 - d1, y, PV1 + d1], [PU1 + d1, y, PV1 + d1], [PU1 + d0, y, PV1 + d0], [PU0 - d0, y, PV1 + d0]), ...P([PU0 - d0, y, PV0 - d0], [PU1 + d0, y, PV0 - d0], [PU1 + d1, y, PV0 - d1], [PU0 - d1, y, PV0 - d1]), ...P([PU0 - d1, y, PV0 - d1], [PU0 - d1, y, PV1 + d1], [PU0 - d0, y, PV1 + d0], [PU0 - d0, y, PV0 - d0]), ...P([PU1 + d0, y, PV0 - d0], [PU1 + d0, y, PV1 + d0], [PU1 + d1, y, PV1 + d1], [PU1 + d1, y, PV0 - d1])], 1), col); };
     rim(0, 0.42, yl, '#f4f2ea'); rim(0.42, 0.62, yl, '#8f4a3a'); rim(0.62, 1.1, yl, cop);

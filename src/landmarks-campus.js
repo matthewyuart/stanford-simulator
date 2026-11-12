@@ -23,6 +23,7 @@ import { dormBuilders } from './dorms.js';
 import { ovalHedges } from './oval-garden.js';
 import { santaTeresa } from './santa-teresa.js';
 import { fountainParts } from './fountains.js';
+import { addFountain } from './water.js';
 import FOUNTAINS from './fountain-presets.js';
 import { worldEdge } from './world-edge.js';
 const OFF = typeof location !== 'undefined' && /[?&]nocampus\b/.test(location.search); // ?nocampus: A/B benchmarking
@@ -679,6 +680,7 @@ export function build(ctx) {
       const base = P.level ?? hi, f = fountainParts(THREE, P, Math.max(0.4, base - lo + 0.2)), F = frame(P.x, P.z, P.rot, base); // level: a graded site's own height
       for (const [gs, col, vc] of f.parts) { if (vc) for (const g of gs) put(F, g, col, true); else putAll(F, gs, col); }
       for (const [u, v, r] of f.posts) post(F, u, v, r);
+      addFountain(f, F.M); // water.js draws the water and the jets
     }
   }
 

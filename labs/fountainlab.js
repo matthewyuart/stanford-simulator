@@ -7,6 +7,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createApp, styleMat } from '../src/kit.js';
 import { field, terrain, grassLayer } from '../src/nature.js';
 import { fountainParts } from '../src/fountains.js';
+import { createWater, clearWater, addFountain } from '../src/water.js';
 import FOLIAGE from '../src/foliage-presets.js';
 import SAVED from '../src/fountain-presets.js';
 import { LAB_LOOK, loadPresets, orbitCam, labPanel, fileButtons, sceneControls, disposeGroup } from './lab.js';
@@ -54,6 +55,12 @@ const layout = () => { // on a ring, each taking an arc as wide as it is, the ca
     Object.assign(slots.get(k), { a, pos: new V3(Math.sin(a) * R, 0, Math.cos(a) * R) });
   });
 };
+// the water and jets of every fountain shown (src/water.js, as on the map), rebuilt once after any of them changes
+let wet = null, wetQueued = false;
+const wetLater = () => { if (wetQueued) return; wetQueued = true; queueMicrotask(() => { wetQueued = false; wet?.dispose(); clearWater();
+  for (const s of slots.values()) if (s.info && s.group) addFountain(s.info, s.group.matrixWorld);
+  wet = createWater({ scene }); }); };
+window.triton.onFrame(dt => wet?.update(dt, null, null));
 // the map pushes these parts into its building chunks; here each colour is a mesh with the map's flat style
 function build(k) {
   const s = slots.get(k), P = FS[k];
@@ -66,7 +73,7 @@ function build(k) {
   }
   g.position.copy(s.pos); g.rotation.y = -P.rot * Math.PI / 180;
   scene.add(g);
-  s.group = g; s.info = f;
+  s.group = g; s.info = f; g.updateMatrixWorld(true); wetLater();
   const i = [...slots.keys()].indexOf(k); if (i < HOLES.length) HOLES[i].set(s.pos.x, s.pos.z, reach(P) + 0.6);
 }
 function select(k) {
