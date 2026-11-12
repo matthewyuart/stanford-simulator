@@ -528,8 +528,29 @@ const WALK = { n: 24, loop: true, T: 0.875, stride: 1.4, st: [0, 0.742, 0.5, 0.7
   handL: [-18,10,2, -14,10,1, -11,9,1, -9,8,0, -7,8,0, -5,8,-1, -4,8,-1, -4,9,-1, -4,10,-1, -6,11,0, -8,12,0, -10,13,1, -13,14,2, -15,15,3, -18,15,4, -21,16,5, -23,16,6, -25,16,6, -26,15,6, -26,15,6, -26,14,6, -25,13,5, -23,12,4, -21,11,3],
   handR: [-12,-14,-2, -15,-14,-3, -18,-15,-4, -21,-16,-5, -23,-16,-6, -25,-15,-6, -26,-15,-6, -26,-15,-6, -25,-14,-6, -24,-13,-5, -22,-12,-4, -19,-11,-3, -17,-10,-2, -14,-10,-1, -11,-9,-1, -9,-8,0, -7,-8,0, -5,-8,1, -4,-8,1, -4,-9,1, -4,-9,1, -5,-10,0, -6,-11,0, -8,-12,-1],
 };
-const RUN = { n: 20, loop: true, T: 0.667, stride: 3.667, st: [0, 0.167, 0.5, 0.163],
-  hp: [-11,916,-3, -2,936,-8, 8,944,-12, 17,943,-12, 24,956,-10, 28,967,-9, 29,974,-6, 27,972,-2, 22,963,3, 16,946,6, 10,920,4, 2,934,0, -8,937,-5, -19,932,-6, -26,951,-8, -30,964,-9, -30,968,-9, -27,966,-6, -22,957,-2, -17,941,0],
+const JOG = { n: 20, loop: true, T: 0.75, stride: 1.8, st: [0, 0.196, 0.5, 0.188],
+  hp: [-13,923,-2, -5,931,-6, 5,943,-11, 15,944,-12, 22,952,-10, 27,965,-9, 29,973,-7, 28,973,-3, 23,966,2, 17,951,5, 11,928,5, 4,931,1, -5,938,-4, -16,934,-6, -25,947,-8, -29,962,-9, -30,968,-9, -27,967,-6, -23,959,-3, -18,946,-1],
+  toe: [-11,9, -14,7, -16,4, -16,1, -13,-2, -8,-4, -1,-6, 4,-6, 8,-7, 11,-8, 12,-10, 11,-12, 10,-15, 7,-15, 5,-12, 2,-5, -1,1, -3,7, -6,10, -8,10],
+  hips: [-2,-14,-1, -4,-7,-2, -5,1,-4, -3,9,-5, 0,15,-5, 2,19,-6, 4,21,-6, 4,19,-5, 3,16,-4, 2,11,-3, 0,5,-3, -2,0,-2, -4,-6,0, -3,-14,2, -1,-20,3, 1,-24,3, 3,-25,3, 3,-23,3, 2,-21,2, 0,-19,1],
+  torso: [5,9,-4, 7,4,-3, 7,-1,0, 6,-6,2, 4,-11,3, 2,-15,4, 1,-16,4, 1,-16,5, 2,-15,5, 2,-12,4, 4,-8,4, 5,-4,3, 6,1,0, 6,6,-2, 5,11,-4, 3,14,-4, 2,15,-5, 1,15,-5, 2,14,-5, 4,12,-5],
+  head: [-15,-1,-1, -17,-1,0, -17,-1,0, -15,-1,1, -13,-1,2, -11,-1,3, -11,-1,4, -10,-1,5, -10,-1,4, -11,-1,3, -13,-1,1, -15,-1,0, -16,-1,-2, -15,-1,-3, -13,-1,-4, -12,-1,-4, -11,-1,-4, -11,-1,-3, -12,-1,-2, -14,-1,-1],
+  uArmL: [61,13,13, 48,11,15, 32,6,16, 17,1,17, 4,-2,16, -4,-4,16, -8,-6,15, -7,-7,15, -1,-8,15, 10,-8,15, 24,-7,15, 39,-5,15, 53,-1,14, 65,3,14, 74,6,14, 80,9,13, 84,11,13, 83,12,12, 79,13,12, 72,14,12],
+  fArmL: [-93,0,0, -98,0,0, -101,0,0, -103,0,0, -104,0,0, -104,0,0, -104,0,0, -103,0,0, -102,0,0, -101,0,0, -99,0,0, -98,0,0, -95,0,0, -91,0,0, -86,0,0, -83,0,0, -82,0,0, -82,0,0, -84,0,0, -88,0,0],
+  uArmR: [17,20,-19, 31,17,-19, 44,13,-19, 58,8,-19, 69,3,-20, 77,-1,-21, 81,-4,-21, 81,-6,-20, 77,-6,-20, 70,-5,-19, 59,-2,-19, 44,1,-19, 26,6,-18, 10,9,-17, -2,12,-16, -9,14,-15, -11,16,-15, -10,18,-16, -5,20,-17, 4,21,-18],
+  fArmR: [-97,0,0, -95,0,0, -93,0,0, -90,0,0, -87,0,0, -85,0,0, -85,0,0, -85,0,0, -86,0,0, -88,0,0, -92,0,0, -96,0,0, -98,0,0, -99,0,0, -100,0,0, -100,0,0, -100,0,0, -100,0,0, -99,0,0, -98,0,0],
+  thighL: [-22.1,14.6,7.1, -11.5,13.4,5.3, -7.1,16.2,7.9, -24.7,44.4,31, -121.9,36.1,144.2, 14.9,-0.9,12.4, 29.1,-3.8,13.1, 28.2,-5.4,12.4, 19.5,-5.4,10.2, 8.6,-3.6,7.9, -2.2,-0.4,6.4, -11.4,3.9,6.2, -20.3,8.4,7.5, -30.8,12,10.2, -41.2,14.1,13.7, -48.5,15.3,16.3, -49.4,16.9,16.7, -42.9,18.9,14.4, -30.2,20.4,9.6, -29.7,17.8,9.2],
+  shinL: [35,0,0, 28.7,0,0, 29.7,0,0, 41.8,0,0, 58.8,0,0, 35.4,0,0, 20.4,0,0, 25.2,0,0, 40,0,0, 55.7,0,0, 70.3,0,0, 79.7,0,0, 86.3,0,0, 90.1,0,0, 86.7,0,0, 75.6,0,0, 58,0,0, 35.1,0,0, 12,0,0, 28.2,0,0],
+  footL: [-14.4,-2.2,-3.3, -12.3,-6.9,-3, -10.1,-17.3,-1.4, 2.4,-55.9,17.4, 115.8,-32.6,157.7, 15,-11.6,5.3, 39.8,-6.2,4.6, 57.2,-3.2,4.2, 67.1,-1.2,3.9, 71.5,0.2,3.1, 69.5,0.4,2.2, 62.9,-0.3,1.7, 50.9,-1.2,1.5, 37,-2,1, 26.3,-2.4,0.2, 19.4,-2,-0.8, 15.4,-1.3,-1.5, 14.9,-0.7,-2, 16.1,-0.6,-2.3, -3.2,-1.1,-2.7],
+  thighR: [5,6,-3.7, -5.2,0.4,-1.8, -15.1,-5.3,-1.6, -26.6,-10,-3.3, -38.2,-13.1,-6.3, -46.4,-14.7,-8.9, -47.8,-15.9,-9.3, -41.6,-16.9,-7.1, -31.1,-16.9,-3.3, -27.3,-14.9,-1.7, -20.7,-11.8,0, -11.8,-10.4,0.8, -6.6,-16.6,-3.4, -117.2,-55.8,-135.6, -124.3,-27.1,-155.4, 31.4,8.8,-12.3, 42.8,10,-15.1, 43.9,10.9,-15.1, 29.4,12.1,-11, 16.8,10.1,-6.9],
+  shinR: [66,0,0, 76.6,0,0, 83.7,0,0, 87.6,0,0, 84.9,0,0, 74.5,0,0, 57.2,0,0, 35.3,0,0, 16.2,0,0, 24.6,0,0, 31.7,0,0, 29.5,0,0, 31.7,0,0, 45.7,0,0, 59.6,0,0, 16.7,0,0, 3.6,0,0, 3.6,0,0, 29.4,0,0, 49.1,0,0],
+  footR: [68.1,-2.6,-1.7, 60.2,-2.7,-1.6, 48.2,-2.2,-1.6, 34.9,-1.4,-1.4, 24.4,-1,-1.1, 18,-1,-0.9, 15.2,-1,-0.6, 15.4,-0.7,-0.3, 15.8,0,0.2, 1.6,1,1, -9.1,2.3,1.9, -10,6.4,1.9, -9.7,19.4,0.1, 133.1,55.9,-158.8, 120.2,21.3,-168.9, 22.2,3.7,-1.5, 48.1,1.2,-0.8, 67.7,0.4,-0.3, 71.4,-0.4,-1.2, 72.6,-1.6,-1.8],
+  chest: [5,9,-4, 7,4,-3, 7,-1,0, 6,-6,2, 4,-11,3, 2,-15,4, 1,-16,4, 1,-16,5, 2,-15,5, 2,-12,4, 4,-8,4, 5,-4,3, 6,1,0, 6,6,-2, 5,11,-4, 3,14,-4, 2,15,-5, 1,15,-5, 2,14,-5, 4,12,-5],
+  neck: [10,1,5, 10,1,4, 10,1,3, 11,1,0, 11,1,-2, 11,1,-4, 10,1,-6, 10,1,-6, 10,0,-6, 10,0,-6, 10,0,-4, 10,-1,-2, 10,-1,1, 10,-1,4, 11,-1,6, 12,0,7, 12,0,8, 12,1,8, 11,1,7, 11,1,6],
+  handL: [-6,6,-1, -3,6,-3, 1,5,-6, 5,5,-9, 7,4,-11, 8,3,-10, 7,3,-9, 6,3,-10, 4,3,-11, 0,4,-12, -3,5,-13, -7,6,-13, -9,7,-10, -10,7,-7, -8,6,-4, -6,6,-2, -5,6,0, -5,6,1, -5,6,1, -6,6,1],
+  handR: [5,-8,13, 2,-9,10, -1,-10,7, -3,-10,5, -5,-10,3, -7,-10,3, -9,-10,2, -10,-10,2, -10,-10,2, -9,-10,2, -8,-10,2, -6,-10,3, -2,-10,5, 0,-9,7, 0,-9,10, 1,-9,12, 2,-9,14, 5,-8,15, 7,-7,15, 6,-8,15],
+};
+const RUN = { n: 20, loop: true, T: 0.625, stride: 4.69, st: [0, 0.167, 0.5, 0.163],
+  hp: [-11,916,-3, -2,936,-8, 8,941,-12, 17,929,-12, 24,954,-10, 28,967,-9, 29,974,-6, 27,972,-2, 22,963,3, 16,946,6, 10,920,4, 2,934,0, -8,923,-5, -19,905,-6, -26,949,-8, -30,964,-9, -30,968,-9, -27,966,-6, -22,957,-2, -17,941,0],
   toe: [-12,9, -15,6, -16,3, -16,0, -12,-3, -6,-5, 0,-6, 6,-7, 9,-7, 12,-8, 12,-10, 11,-13, 9,-15, 7,-15, 4,-11, 1,-4, -1,3, -4,8, -6,10, -9,10],
   hips: [-3,-13,-1, -5,-5,-2, -5,3,-4, -3,11,-5, 1,16,-5, 3,20,-6, 4,21,-5, 4,19,-5, 3,14,-4, 2,9,-3, 0,4,-3, -2,-1,-2, -4,-8,0, -3,-16,2, -1,-22,3, 1,-24,3, 3,-25,3, 3,-23,3, 2,-21,1, 0,-18,0],
   torso: [9,8,-4, 10,3,-2, 11,-2,0, 9,-7,3, 7,-12,4, 6,-15,5, 5,-17,5, 5,-16,5, 5,-14,5, 6,-11,5, 8,-7,4, 9,-2,2, 10,2,-1, 9,7,-3, 8,12,-5, 6,14,-6, 5,15,-6, 5,15,-6, 6,14,-6, 7,11,-5],
@@ -538,12 +559,12 @@ const RUN = { n: 20, loop: true, T: 0.667, stride: 3.667, st: [0, 0.167, 0.5, 0.
   fArmL: [-94,0,0, -99,0,0, -102,0,0, -103,0,0, -104,0,0, -104,0,0, -104,0,0, -103,0,0, -102,0,0, -100,0,0, -99,0,0, -98,0,0, -94,0,0, -89,0,0, -85,0,0, -82,0,0, -81,0,0, -82,0,0, -85,0,0, -89,0,0],
   uArmR: [13,19,-19, 27,16,-19, 41,12,-18, 54,7,-19, 65,3,-20, 72,0,-21, 75,-3,-21, 74,-5,-20, 69,-4,-20, 61,-3,-19, 49,0,-18, 33,3,-18, 15,7,-17, -1,10,-16, -12,12,-16, -17,14,-15, -18,16,-16, -15,18,-17, -9,20,-18, 0,20,-19],
   fArmR: [-97,0,0, -95,0,0, -92,0,0, -89,0,0, -86,0,0, -85,0,0, -85,0,0, -85,0,0, -86,0,0, -89,0,0, -93,0,0, -97,0,0, -99,0,0, -99,0,0, -100,0,0, -100,0,0, -100,0,0, -100,0,0, -99,0,0, -98,0,0],
-  thighL: [-26,14.4,8, -11.1,12.8,5.6, 3.3,9.9,6.5, 11.9,5.8,9, 21.6,-1.5,11.4, 31.3,-5.8,13.5, 34.9,-7.8,14.2, 32.9,-8.4,13.1, 26.6,-7.5,10.9, 17,-5.1,8.3, 4.7,-1.4,6.4, -9.3,3,6.4, -24.9,7.2,8.6, -40.3,10.1,12.6, -53.2,11.3,16.8, -60.8,11.9,19.5, -62.5,13,20.1, -58.7,14.7,18.8, -50.7,16.1,15.8, -40,16.2,12],
-  shinL: [31.9,0,0, 30.1,0,0, 25.2,0,0, 23.7,0,0, 25.7,0,0, 29.6,0,0, 41.5,0,0, 58.4,0,0, 76.7,0,0, 94.2,0,0, 108.1,0,0, 117.5,0,0, 119.8,0,0, 115.4,0,0, 105.1,0,0, 89.4,0,0, 71.7,0,0, 55.1,0,0, 42.5,0,0, 36,0,0],
-  footL: [-6.4,-3.8,-2.9, -12.4,-8.2,-3.1, -13.4,-12.2,-3.1, -8.9,-13.7,-1.5, 0,-9.4,0, 11.1,-5.7,0.4, 19.5,-3.7,0.3, 24.8,-2.7,0.2, 27.2,-2.1,0.1, 26.9,-1.9,0.1, 24.8,-2,0.1, 20.9,-2.6,0.4, 18,-3.1,0.4, 15.7,-3.2,0.1, 13.7,-2.8,-0.5, 12,-1.9,-1.2, 9.7,-1.1,-1.6, 7.1,-0.7,-1.8, 3.6,-1,-2, -1.2,-2,-2.3],
-  thighR: [11.4,7.5,-4.2, -3.3,1.6,-1.9, -19.7,-4.7,-2.3, -36,-9.6,-5.3, -50.1,-12,-9.2, -59.1,-12.9,-12.1, -61.6,-13.5,-12.8, -58.2,-14.5,-11.4, -50.1,-15.4,-8.2, -38.9,-15.2,-4.3, -23.8,-12.9,-0.4, -7.4,-8.7,1.1, 9.7,-3.4,-1.2, 19.5,2.5,-6.3, 31.7,9.4,-11.2, 42.3,11.7,-15, 44.8,12.7,-16, 41.9,13.3,-14.9, 35,13.1,-12.1, 25,11.4,-8.2],
-  shinR: [102.6,0,0, 113,0,0, 116.4,0,0, 113,0,0, 103.4,0,0, 89,0,0, 72.3,0,0, 56.5,0,0, 44.4,0,0, 37.5,0,0, 31.9,0,0, 28.1,0,0, 19.8,0,0, 18.5,0,0, 17.8,0,0, 19.6,0,0, 32.6,0,0, 50.5,0,0, 69.5,0,0, 87.7,0,0],
-  footR: [24.7,-0.3,0.6, 19.7,-0.4,0.1, 15.9,-0.4,-0.4, 13.1,-0.5,-0.7, 11.3,-0.7,-0.8, 10,-1,-0.7, 8.7,-1,-0.5, 7,-0.5,-0.4, 4.3,0.7,-0.2, -0.1,2.4,0.3, -5.1,4.3,1.3, -11.4,6.3,2.4, -12.1,7.8,2.9, -7.5,6.8,1.5, 2.9,2,1, 15.6,0,1.4, 23.6,-0.1,1.6, 28,0.1,1.5, 29.5,0.1,1.3, 28,-0.1,1],
+  thighL: [-26.3,15.3,8, -11.4,12.9,5.7, 9.8,8.1,5.7, 29.2,3.7,8.5, 39.7,-1.5,12.7, 17.9,-6.6,12.1, 22,-9.3,12.2, 22.2,-9.9,11.4, 17.9,-8.6,9.7, 9.9,-5.9,7.6, -1.4,-1.9,6.2, -14.4,2.7,6.6, -28.4,6.7,9.3, -43,9.3,13.5, -53.1,11.3,16.8, -59.7,12.4,19.2, -61.5,13.4,19.9, -58.4,14.7,18.7, -50.9,16,15.8, -38.6,16.8,11.5],
+  shinL: [24.7,0,0, 30.1,0,0, 19.5,0,0, 3.6,0,0, 3.6,0,0, 49,0,0, 60.6,0,0, 74.3,0,0, 89,0,0, 103.2,0,0, 114.3,0,0, 121.4,0,0, 123.6,0,0, 120.1,0,0, 105.5,0,0, 90.1,0,0, 73.9,0,0, 59.3,0,0, 46.2,0,0, 27,0,0],
+  footL: [1,-4.7,-2.4, -12.1,-8.3,-3.1, -14,-9.8,-3.7, -5.9,-9.1,-3, 4.2,-6,-1.9, 5,-7.1,2, 13.2,-4.2,1.6, 19.6,-2.7,1, 23.6,-2,0.5, 25,-1.7,0.3, 24.6,-1.8,0.3, 22.1,-2.4,0.5, 17.8,-3.2,0.6, 13.9,-3.6,0.3, 13.2,-2.8,-0.5, 10.1,-1.9,-1.1, 6.5,-1.1,-1.6, 2.5,-0.6,-1.9, 0.2,-0.9,-2.1, 6.3,-2.3,-2],
+  thighR: [5,7.4,-3.3, -8.7,1.4,-1.7, -23.5,-4.7,-2.6, -38.5,-9.3,-5.8, -50.3,-12,-9.3, -58,-13.2,-11.9, -60.5,-13.9,-12.6, -57.7,-14.7,-11.3, -50.1,-15.3,-8.2, -38.7,-16,-4.2, -24.9,-14.3,-0.7, -6.1,-8.1,1.2, 17.6,-0.7,-1.3, 35.4,5.4,-8.3, 44.7,9.5,-13.9, 25.5,13.5,-11.3, 29.7,15.2,-12.4, 29.8,15.4,-11.8, 25.4,14.4,-9.7, 17.2,11.8,-6.6],
+  shinR: [109.6,0,0, 117.4,0,0, 119,0,0, 115.8,0,0, 103.8,0,0, 89.4,0,0, 74.2,0,0, 60.1,0,0, 47.3,0,0, 32.3,0,0, 28.7,0,0, 27.5,0,0, 13.4,0,0, 3.6,0,0, 3.6,0,0, 45.3,0,0, 56.2,0,0, 69.2,0,0, 83.6,0,0, 97.9,0,0],
+  footR: [24.1,-0.7,0.3, 20.7,-0.7,-0.1, 17.1,-0.5,-0.5, 12.7,-0.4,-0.8, 11.1,-0.7,-0.8, 8.5,-1,-0.8, 5.7,-1,-0.7, 2.8,-0.5,-0.5, 1.4,0.6,-0.1, 4.9,3,-0.2, -0.9,5.5,0.6, -12.2,5.7,2.6, -13.7,5,3.5, -8.1,2,2.6, 4.6,-0.6,2.2, 6.3,1.4,0.1, 14.9,0.3,0.6, 21.2,0.2,0.8, 24.7,0,0.7, 25.3,-0.4,0.5],
   chest: [9,8,-4, 10,3,-2, 11,-2,0, 9,-7,3, 7,-12,4, 6,-15,5, 5,-17,5, 5,-16,5, 5,-14,5, 6,-11,5, 8,-7,4, 9,-2,2, 10,2,-1, 9,7,-3, 8,12,-5, 6,14,-6, 5,15,-6, 5,15,-6, 6,14,-6, 7,11,-5],
   neck: [8,1,5, 8,1,4, 8,1,2, 9,1,0, 9,1,-2, 9,1,-4, 8,1,-6, 8,1,-6, 8,0,-6, 8,0,-5, 8,0,-3, 7,0,-1, 7,-1,2, 8,-1,4, 9,-1,6, 10,0,7, 10,0,8, 9,0,7, 9,1,7, 8,1,6],
   handL: [-5,6,-1, -2,6,-3, 2,5,-6, 6,5,-10, 8,4,-11, 8,3,-10, 7,3,-9, 6,3,-10, 3,3,-11, -1,4,-13, -4,6,-13, -7,7,-12, -10,7,-9, -10,7,-6, -8,6,-4, -6,6,-1, -5,6,0, -5,6,1, -5,6,1, -6,6,1],
@@ -612,7 +633,7 @@ const JUMP_LAND = { n: 10, loop: false, T: 0.95, stride: 0, st: null,
   handL: [-4,27,-7, -4,13,-8, -6,10,-7, -9,11,-5, -11,6,-3, -12,3,-2, -12,3,-2, -12,2,-2, -12,2,-3, -12,1,-3],
   handR: [-14,-8,5, -14,-4,5, -13,-1,5, -12,-4,2, -12,-10,0, -12,-11,-1, -12,-11,-1, -12,-9,0, -12,-7,1, -13,-5,3],
 };
-const CLIPS = [IDLE, WALK, RUN, JUMP_UP, JUMP_AIR, JUMP_LAND];
+const CLIPS = [IDLE, WALK, JOG, RUN, JUMP_UP, JUMP_AIR, JUMP_LAND];
 { // tables -> quaternions (signs kept continuous along each bone's track), metres, radians
   const e = new THREE.Euler(), k = new Q(), D = PI / 180, NB = POSE_BONES.length;
   for (const c of CLIPS) {
@@ -647,18 +668,22 @@ function sampleClip(c, u, P) {
 
 // ---------------------------------------------------------------- gait: which clips, how fast, feet that don't slide
 // The game's speeds are a person's: a brisk walk at 1.6 m/s, a run at 5.5 (Shift), slower when aiming or crouched.
-//   speed      0      1.6     5.5
-//   clip       Idle   Walk    Run        (137 steps/min walking, 180 running)
+//   speed      0      1.6     2.4     7.5
+//   clip       Idle   Walk    Jog     Run        (137 steps/min walking, 160 jogging, 192 running)
+// The default speed (2.4 m/s) is faster than anyone walks without hurrying: a walk at that speed needs 1.1 m steps
+// from 0.82 m legs, or 170 steps a minute, and either reads as stomping. A person moving at 2.4 m/s jogs, so that
+// is what plays: the Jog is the Run clip at an easy jog's stride with a low heel, and since Jog and Run are the
+// same clip at two strides, everything between them is one clean gait getting longer. The Walk plays below 1.6.
 // Between two anchors the two clips are mixed. As in the demo's animator, all loops share one phase (0 = left foot
 // strikes) and the phase advances by distance covered over the mix's stride length, never by time: the body moves
 // exactly one stride per cycle, so a planted foot stays where it was put.
-const ANCHOR = [0, 1.6, 5.5], LOOPS = [IDLE, WALK, RUN];
+const ANCHOR = [0, 1.6, 2.4, 7.5], LOOPS = [IDLE, WALK, JOG, RUN];
 function gaitOf(sp, G) {
-  const w = G.w ?? (G.w = [0, 0, 0]);
-  const i = sp > ANCHOR[1] ? 1 : 0, t = clamp((sp - ANCHOR[i]) / (ANCHOR[i + 1] - ANCHOR[i]), 0, 1);
-  w[0] = w[1] = w[2] = 0; w[i] = 1 - t; w[i + 1] = t;
+  const w = G.w ?? (G.w = [0, 0, 0, 0]);
+  const i = sp > ANCHOR[2] ? 2 : sp > ANCHOR[1] ? 1 : 0, t = clamp((sp - ANCHOR[i]) / (ANCHOR[i + 1] - ANCHOR[i]), 0, 1);
+  w[0] = w[1] = w[2] = w[3] = 0; w[i] = 1 - smooth(0, 1, t); w[i + 1] = smooth(0, 1, t);
   let stride = 0, sw = 0, beta = 0;
-  for (let j = 1; j < 3; j++) if (w[j] > 0) { stride += LOOPS[j].stride * w[j]; beta += LOOPS[j].st[1] * w[j]; sw += w[j]; }
+  for (let j = 1; j < 4; j++) if (w[j] > 0) { stride += LOOPS[j].stride * w[j]; beta += LOOPS[j].st[1] * w[j]; sw += w[j]; }
   stride /= sw || 1; beta /= sw || 1;
   G.sp = sp; G.cyc = sp > 0.02 ? Math.min(sp, 7.8) / stride : 0; G.stride = stride; G.beta = beta; G.mv = smooth(0.15, 1.0, sp);
   return G;
@@ -671,7 +696,7 @@ function poseLoco(P, ph, sp, t, G = null) {
   if (!G) G = gaitOf(sp, _G);
   const w = G.w, u = ph - Math.floor(ph);
   let acc = 0;
-  for (let j = 0; j < 3; j++) {
+  for (let j = 0; j < 4; j++) {
     if (w[j] <= 0) continue;
     const dst = acc > 0 ? _mixP : P;
     sampleClip(LOOPS[j], j ? u : t / IDLE.T, dst);
@@ -815,7 +840,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
   let startYaw = 0, hit = 0;
   const loco = newPose(), stand = newPose(), ride = newPose(), out = newPose(), target = newPose(), from = newPose();
   const tiltQ = new Q(), localQ = new Q(), flipQ = new Q();
-  let modeWas = '', modeT = 0, gl = 0, glV = 0, xf = 1, xfDur = 0.15, jumped = false, landT = 9, landK = 0;
+  let modeWas = '', modeT = 0, gl = 0, glV = 0, xf = 1, xfDur = 0.15, jumped = false, landT = 9, landK = 0, airFun = false, jumpPh = 0;
   const Lg = makeLegs(), legC = { rp: riderPos, rq: riderQ, py: 0, ground }, legO = { pin: 0, keep: 0 };
   const lastPos = v(), lastVel = v(), acc = v(); let fresh = true;
   let leanF = 0, rideBob = 0, rideBobV = 0, lastBikeY = 0, lastBikeVy = 0;
@@ -1040,8 +1065,9 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
       gaitOf(fm === 'wall' ? Math.max(sp, 9) : sp, Lg.G);
       Lg.ph = (Lg.ph + Lg.G.cyc * dt) % 1;
       if (fm !== modeWas) { // a change of state: cross-fade from the pose it was in (quick for the snappy moves)
-        if (fm === 'air') jumped = modeWas === 'ground' && (s.vy ?? 0) > 3;
-        if (fm === 'ground' && (modeWas === 'air' || modeWas === 'glide')) { landT = 0; landK = clamp((F.land ?? 0) * 0.8, 0.15, 1); }
+        if (fm === 'air') { jumped = modeWas === 'ground' && (s.vy ?? 0) > 3; jumpPh = Lg.ph;
+          airFun = modeWas === 'swing' || modeWas === 'zip' || modeWas === 'launch' || modeWas === 'wall' || modeWas === 'glide'; } // flung off a web or a wall: the spread fall
+        if (fm === 'ground' && (modeWas === 'air' || modeWas === 'glide')) { landT = 0; landK = clamp(F.land ?? 0, 0, 1); }
         blendPose(from, out, out, 0); xf = modeWas === '' ? 1 : 0;
         xfDur = fm === 'zip' || fm === 'launch' || fm === 'roll' || F.flip > 0 ? 0.07 : fm === 'air' ? 0.1 : fm === 'ground' ? 0.12 : 0.18;
         modeWas = fm; modeT = 0;
@@ -1099,7 +1125,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
         // the pose for what the body is doing. Cycles are played exactly as the clips have them (no smoothing: it
         // would lag the legs behind the ground); only a change of state is cross-faded.
         const ropeL = F.hook ? tmp.set(F.hook.x - pos.x, F.hook.y - pos.y - 1.4, F.hook.z - pos.z).applyQuaternion(_qh).normalize() : null;
-        poseFoot(target, { fm, F, ph: Lg.ph, sp, t, vy: s.vy ?? 0, rope: ropeL, ledge: (F.ledgeY ?? 0) - pos.y, since: modeT, G: Lg.G, jumped, landT, landK, Lg, o: legO });
+        poseFoot(target, { fm, F, ph: Lg.ph, sp, t, vy: s.vy ?? 0, rope: ropeL, ledge: (F.ledgeY ?? 0) - pos.y, since: modeT, G: Lg.G, jumped, landT, landK, Lg, o: legO, airFun, jumpPh });
         standW = Math.max(0, standW - dt / 0.3);
         if (standW > 0) blendPose(target, target, stand, smooth(0, 1, standW));
         xf = Math.min(1, xf + dt / xfDur);
@@ -1318,22 +1344,42 @@ function poseHang(P, t, ledge, shimmy, climb) {
 }
 const _rest = newPose(), _tuck = newPose(), _super = newPose(), _crouch = newPose(), _up = newPose(), _land = newPose();
 
-// Airborne, from the clips: Jump_Start from its take-off frame (at the demo's 1.25x) while rising, easing into
-// Jump_Loop over the top and for as long as the fall lasts. Stepping off an edge goes straight to the loop.
+// Airborne. An ordinary jump (on the spot, or in stride) is three hand-set poses mixed by the vertical speed, after
+// the phases of a standing vertical jump as sports biomechanics describes it (propulsion: hips, knees and ankles
+// extend together and the arms swing forward and up; flight; landing on the balls of the feet, then the heels, the
+// knees giving) and Richard Williams' jump keys (stretch off the ground, gather over the top, reach for the ground):
+//   rising: the push still in the body: legs long, toes pointed, arms swung forward to chest height, elbows bent;
+//   over the top: the knees tuck a little (about 40 degrees), the arms come down in front;
+//   coming down: the legs reach for the ground, toes first, the arms low and a little forward for balance.
+// Jumping in stride keeps the stride's split: the leg that was swinging forward leads.
+// The spread-armed fall (the Jump_Loop clip) is only for a long way down (more than 0.9 s in the air, or faster than
+// 9 m/s) and for Fun mode's flights (`fun`: flung off a web or a wall, a charged jump, the double-jump flip).
 // The hips keep their height over the feet's spot: the game's own physics carries the body up and down.
-function poseAir(P, vy, t, since = 1, jumped = true) {
-  sampleClip(JUMP_AIR, t / JUMP_AIR.T, P);
-  if (jumped) {
-    const u = since * 1.25 / JUMP_UP.T, w = (1 - smooth(0.7, 1, u)) * smooth(-2.5, 1, vy);
-    if (w > 0.01) blendPose(P, P, sampleClip(JUMP_UP, Math.max(u, 1 / (JUMP_UP.n - 1)), _up), w); // from key 1: key 0 is the crouch before the push
+function poseAir(P, vy, t, since = 1, sp = 0, jumpPh = 0, fun = false) {
+  const up = smooth(0.8, 4.5, vy), down = smooth(-1.2, -5, vy), top = 1 - up - down;
+  const go = smooth(0.8, 3.5, sp), lead = jumpPh < 0.5 ? 1 : 0;     // lead: the leg that swings forward (the left foot was down: the right)
+  P.hp.set(0, HIPS_Y - 0.02, 0); hands(P);
+  const lean = 0.02 * up + 0.07 * top + 0.03 * down + 0.05 * go;
+  qe(P.q[HIPS], lean, 0, 0); qe(P.q[SPN], 0.03 * top - 0.03 * up, 0, 0); qe(P.q[CHS], 0.04 * top, 0, 0);
+  qe(P.q[NECK], -lean * 0.5, 0, 0); qe(P.q[HEAD], -lean * 0.5 + 0.08 * down, 0, 0); // the head level; looking at the ground on the way down
+  for (let k = 0; k < 2; k++) {
+    const sg = k ? -1 : 1, fw = (k === lead ? 1 : -1) * go;            // +1 the leading leg, -1 the trailing one
+    qe(P.q[ua(k)], -0.55 * up - 0.28 * top - 0.1 * down + 0.35 * fw * (up + top), 0, sg * (0.1 + 0.06 * top + 0.2 * down));
+    qe(P.q[fa(k)], -(1.5 * up + 1.15 * top + 0.6 * down), 0, 0);
+    qe(P.q[hand(k)], 0.1, 0, 0);
+    const thigh = 0.1 * up - 0.42 * top - 0.2 * down - 0.4 * fw * (1 - 0.5 * down), knee = 0.12 * up + 0.75 * top + 0.3 * down + (fw < 0 ? 0.45 * go * (up + top) : 0);
+    qe(P.q[th(k)], thigh - lean, 0, sg * 0.03);
+    qe(P.q[sh(k)], knee, 0, 0);
+    qe(P.q[ft(k)], 0.65 * up + 0.2 * top + 0.4 * down, 0, 0);       // toes pointed off the ground, and reaching for it again
   }
-  P.hp.y = HIPS_Y - 0.03;
+  const far = Math.max(fun ? 1 : 0, smooth(0.9, 1.4, since), smooth(9, 13, -vy));
+  if (far > 0.01) { sampleClip(JUMP_AIR, t / JUMP_AIR.T, _up); _up.hp.set(0, HIPS_Y - 0.03, 0); blendPose(P, P, _up, far); }
   return P;
 }
 
 // Everything on foot: picks and mixes the poses above for the mover's state (kit.js fx).
 const LAND_T = JUMP_LAND.T / 1.45; // the landing clip, at the demo's rate
-function poseFoot(P, { fm, F, ph, sp, t, vy, rope, ledge, since, G, jumped, landT, landK, Lg, o }) {
+function poseFoot(P, { fm, F, ph, sp, t, vy, rope, ledge, since, G, jumped, landT, landK, Lg, o, airFun, jumpPh }) {
   if (fm === 'swing' && rope) return poseSwing(P, rope, F.hand > 0 ? 1 : 0, vy, t);
   if (fm === 'zip' && rope) return poseZipShoot(P, rope, t);
   if (fm === 'launch') return poseLaunch(P, F.launch ?? 0, F.hand > 0 ? 1 : 0, t);
@@ -1357,7 +1403,7 @@ function poseFoot(P, { fm, F, ph, sp, t, vy, rope, ledge, since, G, jumped, land
     return P;
   }
   if (fm === 'air') {
-    poseAir(P, vy, t, since, jumped);
+    poseAir(P, vy, t, since, sp, jumpPh, airFun || F.super > 0.25 || F.flip > 0);
     if (F.super > 0.25 && vy > -2) blendPose(P, P, poseSuper(_super), smooth(0.25, 0.6, F.super) * smooth(-2, 3, vy));
     if (F.flip > 0) blendPose(P, P, poseTuck(_tuck), Math.sin(PI * clamp(F.flip * 1.25, 0, 1)));
     return P;
@@ -1373,8 +1419,16 @@ function poseFoot(P, { fm, F, ph, sp, t, vy, rope, ledge, since, G, jumped, land
     blendPose(P, P, poseCrouch(_crouch, F.charge, t, 1), w); o.keep = w;
   }
   if (landT < LAND_T) {
-    const u = landT / LAND_T, w = landK * (1 - smooth(0.5, 1, u)) * (1 - smooth(1.5, 4.5, sp));
-    if (w > 0.01) { blendPose(P, P, sampleClip(JUMP_LAND, u, _land), w); o.pin *= 1 - w; }
+    // an ordinary landing: the knees give in proportion to how fast it came down (F.land at contact: 0.4 for a hop),
+    // deepest a tenth of a second after the feet touch, standing again by 0.4 s; arms low and a little forward.
+    // Only a heavy one (a drop of a few metres) plays the landing clip with its deep squat.
+    const hard = smooth(0.6, 0.9, landK), run = 1 - 0.6 * smooth(1.5, 4.5, sp);
+    const u = landT / 0.42, w = smooth(0, 0.22, u) * (1 - smooth(0.3, 1, u)) * run * (1 - hard);
+    if (w > 0.01) {
+      if (!(F.charge > 0)) for (let k = 0; k < 2; k++) legFK(P, k, _hj, Lg.feet[k].a, Lg.feet[k].q);
+      blendPose(P, P, poseCrouch(_crouch, clamp(landK * 0.9, 0.12, 0.5), t, 0), w); o.keep = Math.max(o.keep, w);
+    }
+    if (hard > 0) { const uh = landT / LAND_T, wh = hard * (1 - smooth(0.5, 1, uh)) * (1 - smooth(1.5, 4.5, sp)); if (wh > 0.01) { blendPose(P, P, sampleClip(JUMP_LAND, uh, _land), wh); o.pin *= 1 - wh; } }
   }
   return P;
 }
