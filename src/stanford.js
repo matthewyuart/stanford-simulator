@@ -2969,6 +2969,7 @@ function streetProps(scene) {
   const flood = (lat, lon, r, reach, amt) => { const [x, z] = proj(lat, lon); nightLights.push([x, groundTop(x, z), z, r, reach, amt]); };
   flood(37.42685, -122.17036, 58, 46, 0.85); flood(37.42760, -122.16680, 34, 96, 1);
   flood(37.42745, -122.17036, 120, 9, 0.14);
+  for (const m of LANDMARKS) if (m.nightLights) nightLights.push(...m.nightLights); // lights the landmark modules hang themselves (Tresidder's string lights)
   bakeNightLights(U, nightLights);
   const RANGE = { flower: 260, lamp: 340, burgher: 300,bench: 220, rack: 170, bike: 150, signal: 300, sculpture: 300, shelter: 240, stop: 200, yield: 200, busstop: 200,
     bluephone: 220, picnic: 200, infoboard: 160, postbox: 140, bin: 130, hoop: 130, hydrant: 120, bollard: 120, drinking: 110 };

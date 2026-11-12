@@ -52,6 +52,10 @@ export const replaces = OFF ? [] : [
   ...ROW_IDS,
 ];
 
+// Night lights the landmarks hang themselves (string lights): [x, ground y, z, radius, reach, intensity], baked into the
+// lamp map with the street lamps (stanford.js streetProps -> sky.js bakeNightLights).
+export const nightLights = [];
+
 export function build(ctx) {
   if (OFF) return { solids: [] };
   const { THREE, B, heightAt, addBuilding, addSeg, chunk, tri, facadeOf, col3, offsetRing, ccw, hipRect } = ctx;
@@ -91,6 +95,17 @@ export function build(ctx) {
   const cyl = (u, v, r0, r1, y0, y1, seg = 10, open = false) => new THREE.CylinderGeometry(r1, r0, y1 - y0, seg, 1, open).translate(u, (y0 + y1) / 2, v);
   const merge = gs => ctx.mergeGeometries(gs.map(g => (g.index ? g.toNonIndexed() : g)).map(g => { for (const k of Object.keys(g.attributes)) if (k !== 'position' && k !== 'normal') g.deleteAttribute(k); return g; }));
   const putAll = (F, gs, col) => { if (gs.length) put(F, merge(gs), col); };
+  // Bulbs and lantern panes that light up at night, in the shared chunks: the facade shader's lit-window path (storefront
+  // glass all over the face). Its window seed is floor(u / sp) + the wall colour + the normal's compass bin; u = 133 (bay 33),
+  // a black wall colour and this fixed near-vertical normal (bin -3) make the seed exactly 0, so every bulb comes on with
+  // the first windows at dusk, in the warm end of the window colours. `hex` is the glass colour by day.
+  const GLOW_N = [-0.12, 0.9927, -0.01];
+  function putGlow(F, gs, hex) {
+    if (!gs.length) return;
+    const g = merge(gs).applyMatrix4(F.M), p = g.attributes.position.array, fx = { trim: [0, 0, 0], glass: col3(hex), F: [0, 1, 1, 4], G: [0, 10, 0, 0], D: [2, 0] };
+    for (let i = 0; i < p.length; i += 3) tri(F.ch, [[[p[i], p[i + 1], p[i + 2]], [133, 2]]], GLOW_N, [0, 0, 0], [0, 0, 10, 1e5], fx);
+    count(p.length / 9);
+  }
 
   // A facade style for the shader: window type/size/spacing, floor height, ground-floor mode.
   const FX = ({ type = 'punched', w = 1.2, h = 2, sp = 3, sill = 1, fh = 4, ground = 'same', glass = '#4d5a72', trim = '#efe3c8', cornice = 0, arcade = null }) =>
@@ -526,17 +541,19 @@ export function build(ctx) {
     for (const f of [0.68, 0.74, 0.8, 0.86, 0.92]) { const p = lerp2(GR[7], GR[8], f), q = lerp2(SL[7], SL[8], f); pot(p[0] + (q[0] - p[0]) * 0.34, p[1] + (q[1] - p[1]) * 0.34, 0.66); }
     pot(-29, 335.2, 0.75, true); pot(-36.5, 328.5, 0.72); pot(-34, 299.5, 0.72);
     // ---- string lights on tall black poles over the west court (Yelp, Arbor)
-    const BULB = '#ffe6ad', POLES = [[-105.5, 339], [-102.5, 353], [-91, 337.5], [-87, 349.5], [-77.5, 338.5], [-70.2, 345.5], [-69.8, 363.7], [-91, 361.5]];
+    const BULB = '#ffe6ad', bulbs = [], POLES = [[-105.5, 339], [-102.5, 353], [-91, 337.5], [-87, 349.5], [-77.5, 338.5], [-70.2, 345.5], [-69.8, 363.7], [-91, 361.5]];
     for (const [x, z] of POLES) { const y = FLOOR(x, z); add(STEEL, cyl(x, z, 0.055, 0.04, y, y + 7.2, 5)); }
     const wire = (i, j) => {
       const [ax, az] = POLES[i], [cx, cz] = POLES[j], ya = FLOOR(ax, az) + 7, yc = FLOOR(cx, cz) + 7, L = Math.hypot(cx - ax, cz - az), n = 7, p = t => [ax + (cx - ax) * t, ya + (yc - ya) * t - L * 0.045 * 4 * t * (1 - t), az + (cz - az) * t];
       for (let k = 0; k < n; k++) { const a = p(k / n), c = p((k + 1) / n), up = [0, 0.025, 0]; Q(STEEL, a, c, [c[0], c[1] + up[1], c[2]], [a[0], a[1] + up[1], a[2]]); Q(STEEL, c, a, [a[0], a[1] + up[1], a[2]], [c[0], c[1] + up[1], c[2]]); }
-      for (let k = 1, nb = Math.round(L / 2.6); k < nb; k++) { const q = p(k / nb); add(BULB, new THREE.OctahedronGeometry(0.075, 0).translate(q[0], q[1] - 0.14, q[2])); }
+      for (let k = 1, nb = Math.round(L / 2.6); k < nb; k++) { const q = p(k / nb); bulbs.push(new THREE.OctahedronGeometry(0.09, 0).translate(q[0], q[1] - 0.14, q[2])); }
+      for (const t of [0.25, 0.75]) { const q = p(t); nightLights.push([q[0], FLOOR(q[0], q[2]), q[2], 11, 12, 0.2]); } // the pool under each run: court floor, tables, the walls round it
     };
     for (const [i, j] of [[0, 2], [2, 4], [4, 5], [1, 3], [3, 5], [0, 3], [2, 3], [3, 4], [1, 7], [3, 7], [7, 6], [5, 6]]) wire(i, j);
+    putGlow(W, bulbs, BULB);
     for (const [x, z] of [[-30, 303], [-40.5, 316], [-31, 325]]) { const y = FLOOR(x, z); add(STEEL, cyl(x, z, 0.05, 0.04, y, y + 6, 5)); } // the terrace's bare poles (tour, fs photos)
     // ---- The Arbor (Stanford Daily 2022, Stanford Report): the outdoor student bar, north of the imagery's tree clump, facing the court
-    { const A = frame(-75.5, 356.5, 92, G), RD = '#a4262c', OX = '#83212a', OX2 = '#a43036', parts = [], corr = [], ribs = [], top = [], dark = [], steel = [], raft = [], bulbs = [], awn = [], tr = [];
+    { const A = frame(-75.5, 356.5, 92, G), RD = '#a4262c', OX = '#83212a', OX2 = '#a43036', parts = [], corr = [], ribs = [], top = [], dark = [], steel = [], raft = [], bulbs = [], awn = [], tr = []; // (this block's own `bulbs`: the bar's)
       for (const u of [-3.7, -1.25, 1.25, 3.7]) for (const v of [-1.8, 1.8]) { parts.push(box(u - 0.09, u + 0.09, 0, 2.8, v - 0.09, v + 0.09)); post(A, u, v, 0.12); }
       corr.push(box(-3.7, 3.7, 0, 1.05, 1.62, 1.74), box(-3.72, -3.6, 0, 1.05, -1.8, 1.7), box(3.6, 3.72, 0, 1.05, -1.8, 1.7));
       for (let u = -3.55; u < 3.65; u += 0.3) ribs.push(plane(u, u + 0.13, 0.02, 1.03, 1.86));
@@ -549,7 +566,8 @@ export function build(ctx) {
       awn.push(triGeo(quadT([0.5, 2.5, 2.95], [3.95, 2.5, 2.95], [3.95, 3.2, 1.95], [0.5, 3.2, 1.95]), 1));
       for (let k = 0; k < 9; k++) { const u0 = 0.5 + k * 0.383, u1 = u0 + 0.383; awn.push(triGeo([[[u0, 2.5, 2.95], [(u0 + u1) / 2, 2.26, 2.95], [u1, 2.5, 2.95]], [[u1, 2.5, 2.95], [(u0 + u1) / 2, 2.26, 2.95], [u0, 2.5, 2.95]]])); tr.push(plane(u0, u1, 2.48, 2.52, 2.96)); }
       for (const v of [-1.72, 0.1, 1.72]) for (let u = -3.5; u <= 3.5; u += 1.15) bulbs.push(new THREE.OctahedronGeometry(0.075, 0).translate(u, 2.62, v));
-      for (const [gs, c] of [[parts, RD], [corr, OX], [ribs, OX2], [top, '#452b20'], [dark, '#3d2a24'], [steel, '#a9acad'], [raft, RD], [awn, '#6f1f2a'], [tr, '#efe8d8'], [bulbs, BULB]]) putAll(A, gs, c);
+      for (const [gs, c] of [[parts, RD], [corr, OX], [ribs, OX2], [top, '#452b20'], [dark, '#3d2a24'], [steel, '#a9acad'], [raft, RD], [awn, '#6f1f2a'], [tr, '#efe8d8']]) putAll(A, gs, c);
+      putGlow(A, bulbs, BULB); nightLights.push([-75.5, G, 356.5, 9, 6, 0.45]); // the bar's bulbs under the trellis, and their pool
       // the raised slab in front of the Treehouse where the announcers stand (Stanford Daily); position inferred
       add('#bdb4a2', box(-72, -68.5, G, G + 0.3, 342.5, 347.5)); }
     for (const [c, gs] of bk) putAll(W, gs, c);
