@@ -1302,3 +1302,10 @@ The first pass listed photos as viewed when the image reads had returned "media 
   loading the machine); default vs female tee in one session: 9.1 / 12.7 / 14.2 ms (default, tee, default again). GL error 0, no console errors.
 - Gaps: from straight behind the ponytail mostly hides behind the head (reads from the side and 3/4); it can dip into the hood roll when the head
   tips far back; the glider stays cardinal/white whatever the look; remote players do not show a raised hood or bikes (as before).
+
+## fountain hop 2026-11-18: fountain-hopping speedrun (src/hop.js, one import line at the end of stanford.js)
+- The five big fountains (White Memorial/Claw, Red Hoop, Tanner, Old Union, Terman) carry a gold band of light on their rims, found from water.js bodies near each fountain-presets.js site: one merged mesh, one ShaderMaterial, 1 draw call, 832 tris, not in the shadow pass. Splashing in flashes it green, with a ring sweeping out, then it fades back to gold over ~3 s.
+- A first hop shows "Start fountain hopping speedrun" (H or click/tap). The run starts with that fountain checked. Under the minimap: a glass checklist with the clock, splits, distances, and hold H (or x) to give up. Arcs round the screen centre point at each remaining fountain (the nearest is brightest and shows its distance), with a marker over it once it is in view.
+- Finishing opens the leaderboard, with separate Regular and Fun mode boards (a run counts as Fun if fun mode was on at any moment of it). Signed in (triton.account), it POSTs to /api/hop (requested from the online agent). Until then it shows the per-device board.
+- Bench (hidden pane, noisy): outline mesh on vs off, 19.4/20.4, 17.3/17.9, 16.7/14.2 ms. No measurable cost. No console errors, GL error 0.
+- Gaps: no server board yet (see AGENTS-REQUESTS). Timing is client-side, so a server board can be spoofed. The HUD follows hud.css (ink only); gold and green appear only in the world, as the user asked.

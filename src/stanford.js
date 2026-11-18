@@ -3573,5 +3573,7 @@ import('./areas.js').then(m => m.areas(window.stanford, window.triton)).catch(e 
 import('./ui.js').then(m => m.ui(window.stanford, window.triton)).catch(e => console.warn('ui failed', e));
 // online players (net.js): stays silent unless the page is served with the Cloudflare worker (see README)
 import('./net.js').then(m => m.multiplayer(window.stanford, window.triton)).catch(e => console.warn('multiplayer failed', e));
+// fountain hopping (hop.js): golden outlines on the five big fountains, the speedrun, its leaderboard. Console: triton.hop
+import('./hop.js').then(m => m.fountainHop(window.stanford, window.triton)).catch(e => console.warn('fountain hop failed', e));
 // local-only tools (labs/dev.js: Google 3D Tiles reference layer, sky tuner): never in the public build (tools/build.mjs stubs labs/)
 if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) import('../labs/dev.js').then(m => m.devTools(window.stanford, window.triton)).catch(e => console.warn('dev tools failed', e));
