@@ -19,7 +19,8 @@ All paths below are in `src/` unless they say otherwise.
 | sky/TOD/minimap agent | `sky.js`, `minimap.js`; in `kit.js` the palettes, `U`, `applyPalette`, `mixPalette`, `skyDome`, `FOG`, `// ---- time of day`; in `stanford.js` `buildingMat()` (night windows), `propMat()`/`PROTOS.lamp` (lamp glow), the `createApp({...})` palette/sun config, and the impostor `bakeImpostors()` hook |
 | quad landmark agent | `landmarks-quad.js` only |
 | campus landmark agent | `landmarks-campus.js` only |
-| UI agent | `settings.js` (the one panel: every player-facing control goes here, never a new panel), `hud.css` |
+| UI agent | `settings.js` (the one in-game panel: every player-facing control goes here), `ui.js` (title screen and flyover, character editor, account panel), `hud.css` (the brand tokens: one font, one text colour `--ink`, `.glass` panels), the title markup in `index.html` |
+| touch agent | `touch.js` (touch controls), the `/* ---- mobile */` block at the end of `hud.css` |
 | online agent | `net.js`, `worker/`, `wrangler.jsonc`, `tools/mp_smoke.mjs` |
 | optimisation agent | `tools/`, `data/` formats, `loader.js`, the data-loading block at the very top of `stanford.js` (from `const load = async` to the `]);` of that `Promise.all`), the `index.html` loading UI |
 | research agent | docs in `data/styles/` only |
@@ -32,6 +33,7 @@ exact replacements, and re-Read right before editing: others edit those files to
 - `labs/` (tree, grass and fountain labs, the sky tuner, Google 3D Tiles) is **local only**. `tools/build.mjs` writes `dist/` from an
   explicit list and fails if lab code gets in. Never import `labs/` from `src/` except the guarded `labs/dev.js` line in `stanford.js`.
 - Tuning controls belong in `labs/`, player controls in Settings (`settings.js`). No other panels on the map.
+- Every piece of UI follows `hud.css`: inherit the font, text in `var(--ink)` only (opacity for hierarchy), panels are `.glass` (blur + darken), no coloured fills or accents.
 
 ## Running and looking
 - `python3 tools/serve.py <port>` serves the repo (no-cache, this machine only). Use a free port and leave other agents' servers alone.
@@ -52,6 +54,7 @@ exact replacements, and re-Read right before editing: others edit those files to
   - `triton.setQuality('high')`.
   - `stanford.layers`: scene layers, for profiling.
 - After the page loads, call `await triton.snap('x', 2)` before the first `stanford.pos` use.
+- The page opens on the title screen (`triton.title` is truthy, the camera is flying, the player is parked under a landmark). To test the game itself: `triton.ui.play()` then `triton.step(40)`.
 - Wait about 15 s after `navigate` for the world to build.
 - Coordinates are local metres: +x east, +z south, origin = Main Quad courtyard. `stanford.proj(lat, lon)` gives [x, z].
 - Check the console after loading (`read_console_messages`, onlyErrors). Run `triton.renderer.getContext().getError()`

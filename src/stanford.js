@@ -3569,6 +3569,8 @@ window.triton.onFrame((dt, t) => { const T = window.triton, w = window.stanford.
 import('./minimap.js').then(m => m.minimap(window.stanford, window.triton)).catch(e => console.warn('minimap failed', e));
 // areas (areas.js): every spot has a name; entering an important place shows a title banner. Console: stanford.area
 import('./areas.js').then(m => m.areas(window.stanford, window.triton)).catch(e => console.warn('areas failed', e));
+// the title screen, character editor and account panel (ui.js); if it cannot load, index.html drops the title after a few seconds and the game plays
+import('./ui.js').then(m => m.ui(window.stanford, window.triton)).catch(e => console.warn('ui failed', e));
 // online players (net.js): stays silent unless the page is served with the Cloudflare worker (see README)
 import('./net.js').then(m => m.multiplayer(window.stanford, window.triton)).catch(e => console.warn('multiplayer failed', e));
 // local-only tools (labs/dev.js: Google 3D Tiles reference layer, sky tuner): never in the public build (tools/build.mjs stubs labs/)

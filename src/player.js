@@ -121,12 +121,17 @@ class Rig {
     g.setAttribute('skinWeight', new THREE.BufferAttribute(W, 4)); g.setAttribute('aTex', new THREE.BufferAttribute(X, 1));
     this.parts.push(g);
   }
+  geometry() { // the parts merged into one (and let go)
+    const g = this.parts.length === 1 ? this.parts[0] : mergeGeometries(this.parts);
+    if (this.parts.length > 1) for (const p of this.parts) p.dispose();
+    this.parts = [g];
+    return g;
+  }
   build() {
-    const mesh = new THREE.SkinnedMesh(mergeGeometries(this.parts), avatarMat());
+    const mesh = new THREE.SkinnedMesh(this.geometry(), avatarMat());
     mesh.add(this.bones[0]); mesh.updateMatrixWorld(true);
     mesh.bind(new THREE.Skeleton(this.bones));
     mesh.frustumCulled = false;
-    for (const g of this.parts) g.dispose();
     return mesh;
   }
 }
@@ -138,8 +143,23 @@ const POSE_BONES = ['hips', 'torso', 'head', 'uArmL', 'fArmL', 'uArmR', 'fArmR',
 const LEG = [0.41, 0.41], ARM = [0.28, 0.25];
 const HIPS_Y = 0.95, SPINE = 0.05, CHEST = 0.2, SHOULDER = [0.19, 0.21]; // bone offsets (IK walks this chain)
 
-function buildStudent(seed) {
-  const r = rng(seed), skin = seed === 11 ? '#dba67c' : SKINS[Math.floor(r() * SKINS.length)], hair = seed === 11 ? '#2a1f19' : HAIRS[Math.floor(r() * HAIRS.length)];
+// ---- looks (the customiser): sex m|f, top h(oodie)|t(ee), hair colour, clothing colour, as one 14-character string
+// shared with net.js and the UI. The default is the student as he has always been.
+export const DEFAULT_LOOK = 'mh2a1f199a1a1f';
+const LOOK_RE = /^[mf][ht][0-9a-f]{12}$/;
+export function parseLook(s) {
+  s = typeof s === 'string' ? s.trim().toLowerCase() : '';
+  if (!LOOK_RE.test(s)) s = DEFAULT_LOOK;
+  return { sex: s[0], top: s[1], hair: '#' + s.slice(2, 8), color: '#' + s.slice(8, 14), str: s };
+}
+const storedLook = () => { try { return localStorage.getItem('triton.look'); } catch { return null; } };
+const skinOf = seed => seed === 11 ? '#dba67c' : SKINS[Math.floor(rng(seed)() * SKINS.length)];
+const _c = new THREE.Color(), _w = new THREE.Color('#ffffff');
+const lum = hex => { _c.set(hex); return 0.2126 * _c.r + 0.7152 * _c.g + 0.0722 * _c.b; }; // linear luminance
+const tint = (hex, k) => '#' + _c.set(hex).lerp(_w, k).getHexString();
+
+// The skeleton: the same bones in the same order for every look, so a look change only swaps the geometry.
+function studentBones() {
   const R = new Rig(true), B = {};
   B.root = R.bone('root', null, 0, 0, 0);
   B.hips = R.bone('hips', B.root, 0, HIPS_Y, 0);
@@ -158,29 +178,51 @@ function buildStudent(seed) {
     B['shin' + k] = R.bone('shin' + k, B['thigh' + k], 0.095 * s, 0.49, 0);
     B['foot' + k] = R.bone('foot' + k, B['shin' + k], 0.095 * s, 0.08, 0);
   }
+  B.pony = R.bone('pony', B.head, 0, 1.68, -0.09); // the ponytail: tucked away (scaled to nothing) under a raised hood
+  return { R, B };
+}
+
+// The merged geometry of one student for a look, skinned to `bones` (studentBones order).
+function studentGeom(bones, B, skin, L) {
+  const R = new Rig(true); R.bones = bones;
+  const fem = L.sex === 'f', tee = L.top === 't', hair = L.hair;
   const C = THREE.CylinderGeometry, S = THREE.SphereGeometry, X = THREE.BoxGeometry;
-  const HOODIE = '#9a1a1f', HOODIE_DK = '#7a1418', HOODIE_LT = '#a82227', DENIM = '#33568a', DENIM_DK = '#284673', LIP = shade(skin, 0.82);
-  const ZK = 0.64; // hoodie depth / width
-  const rH = y => y < 1.2 ? 0.176 + 0.006 * (y - 0.92) / 0.28 : 0.182 + 0.012 * Math.min(1, (y - 1.2) / 0.16); // hoodie radius by height
+  // the cloth's two-tone: a darker shade for hems, cuffs and the pocket, a lighter one for the pocket's lip
+  const dflt = L.color === '#9a1a1f', dark = lum(L.color) < 0.012;
+  const HOODIE = L.color, HOODIE_DK = dflt ? '#7a1418' : dark ? tint(L.color, 0.05) : shade(L.color, 0.6), HOODIE_LT = dflt ? '#a82227' : tint(L.color, dark ? 0.12 : 0.1);
+  const PRINT = lum(L.color) > 0.55 ? HOOD : WHITE; // the block S: white, or cardinal on a pale top
+  const DENIM = '#33568a', DENIM_DK = '#284673', LIP = shade(skin, 0.82);
+  const ZK = tee ? 0.6 : 0.64; // top depth / width
+  // the top's radius by height: the boxy hoodie; a tee sits closer; hers tapers a little to the waist and is narrower at the shoulder
+  const w = tee ? 0.93 : 1, k0 = w * (fem ? 0.96 : 1), k1 = w * (fem ? 0.9 : 1), k2 = w * (fem ? 0.92 : 1);
+  const rH = y => (y < 1.2 ? 0.176 + 0.006 * (y - 0.92) / 0.28 : 0.182 + 0.012 * Math.min(1, (y - 1.2) / 0.16))
+    * (y < 1.2 ? lerp(k0, k1, clamp((y - 0.95) / 0.25, 0, 1)) : lerp(k1, k2, Math.min(1, (y - 1.2) / 0.16)));
+  const lw = fem ? 0.94 : 1, aw = fem ? 0.9 : 1; // leg and arm girth
 
   // jeans seat + waist (hips)
   R.add(T(new C(0.158, 0.148, 0.16, 8), 0, 0.905, 0, 1, 1, 0.7), B.hips, DENIM);
   R.add(T(new C(0.12, 0.09, 0.06, 8), 0, 0.82, 0.0, 1, 1, 0.75), B.hips, DENIM_DK); // crotch
-  // hoodie: lower body (spine), upper body + shoulder slope (chest), ribbed hem, kangaroo pocket
+  // top: lower body (spine), upper body + shoulder slope (chest), hem; the hoodie's kangaroo pocket
   R.add(T(new C(rH(1.2), rH(0.95), 0.27, 8), 0, 1.075, 0, 1, 1, ZK), B.torso, HOODIE);
   R.add(T(new C(rH(0.95) - 0.004, rH(0.95) - 0.006, 0.055, 8), 0, 0.925, 0, 1, 1, ZK + 0.01), B.torso, HOODIE_DK);
-  R.add(T(new X(0.24, 0.11, 0.012), 0, 1.03, rH(1.03) * ZK + 0.001, 1, 1, 1, -0.04), B.torso, HOODIE_DK);
-  R.add(T(new X(0.2, 0.012, 0.014), 0, 1.088, rH(1.09) * ZK + 0.003, 1, 1, 1, -0.04), B.torso, HOODIE_LT);
+  if (!tee) {
+    R.add(T(new X(0.24 * k0, 0.11, 0.012), 0, 1.03, rH(1.03) * ZK + 0.001, 1, 1, 1, -0.04), B.torso, HOODIE_DK);
+    R.add(T(new X(0.2 * k0, 0.012, 0.014), 0, 1.088, rH(1.09) * ZK + 0.003, 1, 1, 1, -0.04), B.torso, HOODIE_LT);
+  }
   R.add(T(new C(rH(1.36), rH(1.2), 0.18, 8), 0, 1.28, 0, 1, 1, ZK), B.chest, HOODIE);
-  R.add(T(new C(0.09, rH(1.36), 0.09, 8), 0, 1.405, 0, 1, 1, ZK + 0.04), B.chest, HOODIE);
+  R.add(T(new C(tee ? 0.074 : 0.09, rH(1.36), 0.09, 8), 0, 1.405, 0, 1, 1, ZK + 0.04), B.chest, HOODIE);
   // the block S with the tree: a curved decal on the chest, alpha-tested
-  { const y = 1.265, rr = rH(y) + 0.006; R.add(T(new C(rr, rr, 0.2, 8, 1, true, -0.55, 1.1), 0, y, 0, 1, 1, ZK), B.chest, WHITE, 1); }
-  // hood, down: a thick collar roll and the flap lying on the upper back
-  R.add(T(new THREE.TorusGeometry(0.1, 0.05, 5, 8, PI * 1.2).rotateX(-PI / 2).rotateY(-0.1 * PI), 0, 1.44, 0.0, 1, 1.1, 0.95), B.hoodDown, HOODIE);
-  R.add(T(new S(0.13, 7, 5), 0, 1.36, -0.13, 1.05, 0.75, 0.42), B.hoodDown, HOODIE_DK);
-  R.add(T(new S(0.115, 7, 5), 0, 1.365, -0.125, 0.98, 0.7, 0.4), B.hoodDown, HOODIE);
-  // hood, up (only when toggled)
-  R.add(T(new S(0.13, 10, 8, PI / 2 + 0.95, 2 * PI - 1.9, 0, 0.72 * PI), 0, 1.63, -0.01, 1, 1.08, 1.05), B.hoodUp, HOODIE);
+  { const y = 1.265, rr = rH(y) + 0.006; R.add(T(new C(rr, rr, 0.2, 8, 1, true, -0.55, 1.1), 0, y, 0, 1, 1, ZK), B.chest, PRINT, 1); }
+  if (tee) { // crew neck: a ribbed ring round the base of the neck
+    R.add(T(new THREE.TorusGeometry(0.064, 0.015, 4, 8).rotateX(PI / 2), 0, 1.452, 0.004, 1, 1, 0.92, 0.12), B.chest, HOODIE_DK);
+  } else {
+    // hood, down: a thick collar roll and the flap lying on the upper back
+    R.add(T(new THREE.TorusGeometry(0.1, 0.05, 5, 8, PI * 1.2).rotateX(-PI / 2).rotateY(-0.1 * PI), 0, 1.44, 0.0, 1, 1.1, 0.95), B.hoodDown, HOODIE);
+    R.add(T(new S(0.13, 7, 5), 0, 1.36, -0.13, 1.05, 0.75, 0.42), B.hoodDown, HOODIE_DK);
+    R.add(T(new S(0.115, 7, 5), 0, 1.365, -0.125, 0.98, 0.7, 0.4), B.hoodDown, HOODIE);
+    // hood, up (only when toggled)
+    R.add(T(new S(0.13, 10, 8, PI / 2 + 0.95, 2 * PI - 1.9, 0, 0.72 * PI), 0, 1.63, -0.01, 1, 1.08, 1.05), B.hoodUp, HOODIE);
+  }
   // neck, head (skull + jaw + nose + ears), face, hair
   R.add(T(new C(0.046, 0.052, 0.11, 6), 0, 1.485, 0.0), B.neck, skin);
   R.add(T(new S(0.098, 8, 6), 0, 1.625, 0.0, 0.9, 1.06, 1.0), B.head, skin);
@@ -189,31 +231,55 @@ function buildStudent(seed) {
   for (const s of [1, -1]) {
     R.add(T(new S(0.022, 5, 4), 0.088 * s, 1.61, -0.005, 0.5, 1, 0.8), B.head, shade(skin, 0.93));
     R.add(T(new X(0.022, 0.012, 0.01), 0.034 * s, 1.622, 0.088), B.head, EYE);          // eyes
-    R.add(T(new X(0.032, 0.008, 0.012), 0.035 * s, 1.648, 0.09, 1, 1, 1, 0, 0, -0.1 * s), B.head, hair); // brows, a touch raised inside: friendly
-    R.add(T(new X(0.01, 0.035, 0.022), 0.085 * s, 1.625, 0.018), B.head, hair);        // sideburns
+    if (fem) {
+      R.add(T(new X(0.03, 0.006, 0.012), 0.035 * s, 1.647, 0.09, 1, 1, 1, 0, 0, -0.1 * s), B.head, hair); // finer brows
+      R.add(T(new X(0.018, 0.1, 0.056), 0.094 * s, 1.607, 0.014, 1, 1, 1, 0, 0, 0.06 * s), B.head, hair);   // side locks to the jaw, over the ears
+    } else {
+      R.add(T(new X(0.032, 0.008, 0.012), 0.035 * s, 1.648, 0.09, 1, 1, 1, 0, 0, -0.1 * s), B.head, hair); // brows, a touch raised inside: friendly
+      R.add(T(new X(0.01, 0.035, 0.022), 0.085 * s, 1.625, 0.018), B.head, hair);        // sideburns
+    }
   }
   R.add(T(new X(0.03, 0.006, 0.01), 0, 1.565, 0.086), B.head, LIP);
   R.add(T(new S(0.106, 8, 5, 0, 2 * PI, 0, 0.5 * PI).rotateX(-0.55), 0, 1.632, -0.012, 0.95, 1.05, 1.06), B.head, hair); // cap, hairline up off the brow
-  R.add(T(new S(0.1, 7, 5, PI * 0.9, PI * 1.2, PI * 0.3, PI * 0.42), 0, 1.62, -0.012, 0.95, 1.0, 1.06), B.head, hair); // back and sides
-  for (const [x, y, z, sx, sy, sz, ry] of [[-0.04, 1.712, 0.05, 0.07, 0.035, 0.07, 0.3], [0.03, 1.718, 0.045, 0.08, 0.04, 0.08, -0.2], [0.0, 1.725, 0.0, 0.1, 0.04, 0.1, 0.5], [0.06, 1.69, 0.07, 0.05, 0.03, 0.05, 0.2], [-0.065, 1.69, 0.068, 0.045, 0.03, 0.05, -0.3]])
-    R.add(T(new X(1, 1, 1), x, y, z, sx, sy, sz, 0.25, ry, 0), B.head, hair); // chunky tufts on top, swept forward
-  // arms: sleeves, elbows, cuffs, hands (palm, curled fingers, thumb)
+  if (fem) {
+    R.add(T(new S(0.103, 7, 5, PI * 0.9, PI * 1.2, PI * 0.28, PI * 0.5), 0, 1.622, -0.012, 0.97, 1.0, 1.08), B.head, hair); // back and sides, down to the nape
+    for (const [x, y, z, sx, sy, sz, ry, rz] of [[-0.03, 1.714, 0.045, 0.1, 0.034, 0.085, 0.25, 0.22], [0.045, 1.708, 0.05, 0.075, 0.034, 0.08, -0.25, -0.3], [0.0, 1.724, -0.005, 0.11, 0.04, 0.11, 0.4, 0]])
+      R.add(T(new X(1, 1, 1), x, y, z, sx, sy, sz, 0.25, ry, rz), B.head, hair); // a side-parted fringe swept across the brow
+    // ponytail: gathered high at the back with a tie in the top's colour, the tail clear of the hood roll
+    R.add(seg(v(0, 1.7, -0.075), v(0, 1.682, -0.135), 0.04, 0.033, 6), B.pony, hair);
+    R.add(seg(v(0, 1.688, -0.118), v(0, 1.68, -0.142), 0.037, 0.037, 6), B.pony, HOODIE);
+    R.add(seg(v(0, 1.69, -0.135), v(0, 1.64, -0.185), 0.034, 0.04, 6), B.pony, hair);
+    R.add(seg(v(0, 1.64, -0.185), v(0, 1.505, -0.2), 0.04, 0.015, 6), B.pony, hair);
+  } else {
+    R.add(T(new S(0.1, 7, 5, PI * 0.9, PI * 1.2, PI * 0.3, PI * 0.42), 0, 1.62, -0.012, 0.95, 1.0, 1.06), B.head, hair); // back and sides
+    for (const [x, y, z, sx, sy, sz, ry] of [[-0.04, 1.712, 0.05, 0.07, 0.035, 0.07, 0.3], [0.03, 1.718, 0.045, 0.08, 0.04, 0.08, -0.2], [0.0, 1.725, 0.0, 0.1, 0.04, 0.1, 0.5], [0.06, 1.69, 0.07, 0.05, 0.03, 0.05, 0.2], [-0.065, 1.69, 0.068, 0.045, 0.03, 0.05, -0.3]])
+      R.add(T(new X(1, 1, 1), x, y, z, sx, sy, sz, 0.25, ry, 0), B.head, hair); // chunky tufts on top, swept forward
+  }
+  // arms: sleeves, elbows, cuffs (a tee: short sleeves over bare arms), hands (palm, curled fingers, thumb)
   for (const [s, k] of [[1, 'L'], [-1, 'R']]) {
-    const x = SHOULDER[0] * s, uA = B['uArm' + k], fA = B['fArm' + k], hd = B['hand' + k];
-    R.add(T(new S(0.066, 6, 4), x * 0.97, 1.385, 0), uA, HOODIE);
-    R.add(seg(v(x, 1.4, 0), v(x, 1.135, 0), 0.07, 0.06, 6), uA, HOODIE);
-    R.add(T(new S(0.06, 6, 4), x, 1.13, 0), fA, HOODIE);
-    R.add(seg(v(x, 1.13, 0), v(x, 0.925, 0), 0.06, 0.055, 6), fA, HOODIE);
-    R.add(seg(v(x, 0.93, 0), v(x, 0.885, 0), 0.054, 0.052, 6), fA, HOODIE_DK);
+    const x = SHOULDER[0] * s * (fem ? 0.945 : 1), uA = B['uArm' + k], fA = B['fArm' + k], hd = B['hand' + k];
+    R.add(T(new S((tee ? 0.06 : 0.066) * aw, 6, 4), x * (tee ? 0.95 : 0.97), tee ? 1.368 : 1.385, 0), uA, HOODIE);
+    if (tee) {
+      R.add(seg(v(x, 1.375, 0), v(x, 1.262, 0), 0.063 * aw, 0.064 * aw, 6), uA, HOODIE);
+      R.add(seg(v(x, 1.27, 0), v(x, 1.245, 0), 0.065 * aw, 0.065 * aw, 6), uA, HOODIE_DK); // sleeve hem, above the elbow
+      R.add(seg(v(x, 1.262, 0), v(x, 1.135, 0), 0.051 * aw, 0.046 * aw, 6), uA, skin);
+      R.add(T(new S(0.044 * aw, 6, 4), x, 1.13, 0), fA, skin);
+      R.add(seg(v(x, 1.13, 0), v(x, 0.875, 0), 0.046 * aw, 0.035 * aw, 6), fA, skin);
+    } else {
+      R.add(seg(v(x, 1.4, 0), v(x, 1.135, 0), 0.07 * aw, 0.06 * aw, 6), uA, HOODIE);
+      R.add(T(new S(0.06 * aw, 6, 4), x, 1.13, 0), fA, HOODIE);
+      R.add(seg(v(x, 1.13, 0), v(x, 0.925, 0), 0.06 * aw, 0.055 * aw, 6), fA, HOODIE);
+      R.add(seg(v(x, 0.93, 0), v(x, 0.885, 0), 0.054 * aw, 0.052 * aw, 6), fA, HOODIE_DK);
+    }
     R.add(T(new X(0.03, 0.075, 0.072), x, 0.84, 0.004), hd, skin);
     R.add(T(new X(0.028, 0.055, 0.066), x - 0.002 * s, 0.79, 0.012, 1, 1, 1, 0.35, 0, 0), hd, skin);
     R.add(T(new X(0.022, 0.045, 0.022), x + 0.004 * s, 0.835, 0.045, 1, 1, 1, -0.4, 0, 0), hd, skin);
     // legs: straight jeans, knee, hem over the sneaker; sneakers: chunky upper, toe cap, collar, light sole
     const lx = 0.095 * s, th = B['thigh' + k], sh = B['shin' + k], ft = B['foot' + k];
-    R.add(seg(v(lx, 0.95, 0), v(lx, 0.49, 0), 0.088, 0.07, 7), th, DENIM);
-    R.add(T(new S(0.068, 6, 4), lx, 0.49, 0), sh, DENIM);
-    R.add(seg(v(lx, 0.49, 0), v(lx, 0.12, 0), 0.068, 0.068, 7), sh, DENIM);
-    R.add(seg(v(lx, 0.14, 0), v(lx, 0.1, 0), 0.071, 0.072, 7), sh, DENIM_DK);
+    R.add(seg(v(lx, 0.95, 0), v(lx, 0.49, 0), 0.088 * lw, 0.07 * lw, 7), th, DENIM);
+    R.add(T(new S(0.068 * lw, 6, 4), lx, 0.49, 0), sh, DENIM);
+    R.add(seg(v(lx, 0.49, 0), v(lx, 0.12, 0), 0.068 * lw, 0.068 * lw, 7), sh, DENIM);
+    R.add(seg(v(lx, 0.14, 0), v(lx, 0.1, 0), 0.071 * lw, 0.072 * lw, 7), sh, DENIM_DK);
     R.add(T(new X(0.108, 0.085, 0.2), lx, 0.065, 0.012), ft, SHOE);
     R.add(T(new C(0.054, 0.054, 0.108, 6, 1).rotateZ(PI / 2), lx, 0.06, 0.12, 1, 0.75, 1), ft, SHOE);
     R.add(T(new X(0.07, 0.03, 0.09), lx, 0.105, 0.045, 1, 1, 1, -0.25), ft, '#e4e2dc'); // tongue / laces
@@ -229,9 +295,35 @@ function buildStudent(seed) {
     for (const s of [1, -1]) for (const z of [0.25, -0.3]) R.add(seg(v(ex * s * 0.97, ey, z), v(0.24 * s, gy + 0.04, 0.06), 0.006, 0.006, 3), B.glider, '#e8e2d6');
     R.add(seg(v(-0.3, gy + 0.03, 0.06), v(0.3, gy + 0.03, 0.06), 0.014, 0.014, 5), B.glider, '#3a3d44');
   }
+  return R.geometry();
+}
+
+// One student: the skinned mesh, its bones, and the look controls (look swap = geometry swap; mesh and bones stay).
+function buildStudent(seed, look) {
+  const { R, B } = studentBones(), skin = skinOf(seed);
+  let L = parseLook(look), hoodUp = false;
+  R.parts.push(studentGeom(R.bones, B, skin, L));
   const mesh = R.build();
-  B.hoodUp.scale.setScalar(1e-4); B.glider.scale.setScalar(1e-4);
-  return { mesh, B, skin, hair };
+  B.glider.scale.setScalar(1e-4);
+  const st = {
+    mesh, B, skin,
+    get look() { return L.str; },
+    get hair() { return L.hair; },
+    applyHood() { // the hood only exists on the hoodie; the ponytail tucks inside it when it is up
+      const up = hoodUp && L.top === 'h';
+      B.hoodUp.scale.setScalar(up ? 1 : 1e-4); B.hoodDown.scale.setScalar(up ? 1e-4 : 1); B.pony.scale.setScalar(up ? 1e-4 : 1);
+    },
+    hood(up = true) { if (L.top !== 'h') return; hoodUp = !!up; st.applyHood(); },
+    setLook(s, resetHood = false) {
+      const N = parseLook(s);
+      if (resetHood) hoodUp = false;
+      if (N.str !== L.str) { L = N; const old = mesh.geometry; mesh.geometry = studentGeom(R.bones, B, skin, L); old.dispose(); }
+      st.applyHood();
+      return L.str;
+    },
+  };
+  st.applyHood();
+  return st;
 }
 
 // ---------------------------------------------------------------- the bike (commuter / road hybrid)
@@ -373,12 +465,14 @@ const MOUNT_T = 0.45, DISMOUNT_T = 0.4;
 
 // Another player (net.js): just the student, walked by speed. Reuses the rig and poseLoco, so one more costs 1 draw call
 // (+1 in the shadow pass). No bike yet: a remote rider shows as a fast runner.
-export function remoteStudent(scene, seed) {
-  const st = buildStudent(seed), bones = POSE_BONES.map(n => st.B[n]), P = newPose();
+export function remoteStudent(scene, seed, look) {
+  const st = buildStudent(seed, look), bones = POSE_BONES.map(n => st.B[n]), P = newPose();
   let phase = 0; const Lg = { ph: 0, G: gaitOf(0, {}) };
   scene.add(st.mesh);
   return {
     mesh: st.mesh,
+    get look() { return st.look; },
+    setLook(look) { return st.setLook(look, true); }, // pooled rigs are handed from player to player: a full reset (no look = the default)
     update(dt, t, x, y, z, yaw, speed) {
       phase = strideClock(Lg, speed, dt);
       poseLoco(P, phase, speed, t);
@@ -389,8 +483,8 @@ export function remoteStudent(scene, seed) {
   };
 }
 
-export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, bikeColor = null, hood = false }) {
-  const st = buildStudent(seed), bk = buildBike(bikeColor ?? FRAMES[0]);
+export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, bikeColor = null, hood = false, look = null }) {
+  const st = buildStudent(seed, look ?? storedLook()), bk = buildBike(bikeColor ?? FRAMES[0]);
   const { B } = st, K = bk.B, G = bk.G;
   scene.add(st.mesh, bk.mesh);
   const bones = POSE_BONES.map(n => B[n]);
@@ -406,8 +500,8 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
   let modeWas = '', modeT = 0, gl = 0, glV = 0;
 
   // HUD hint ("E  ride" / "B  call bike")
-  const hint = document.createElement('div');
-  hint.style.cssText = 'position:fixed;left:50%;bottom:64px;transform:translateX(-50%);z-index:2;pointer-events:none;font:13px/1 "Inter",system-ui,sans-serif;letter-spacing:.28em;text-transform:uppercase;color:rgba(255,255,255,.9);text-shadow:0 1px 3px rgba(20,20,60,.55);transition:opacity .2s;opacity:0';
+  const hint = document.createElement('div'); hint.className = 'bike-hint'; // (hud.css hides it outside the game)
+  hint.style.cssText = 'position:fixed;left:50%;bottom:calc(64px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);z-index:2;pointer-events:none;font-size:13px;line-height:1;letter-spacing:.28em;text-transform:uppercase;color:var(--ink);text-shadow:0 1px 3px rgb(6 8 20 / .55);transition:opacity .2s;opacity:0';
   document.body.append(hint);
   let hintText = '';
   const setHint = s => { if (s !== hintText) { hintText = s; if (s) hint.innerHTML = s; hint.style.opacity = s ? '1' : '0'; } };
@@ -461,7 +555,10 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
     get rideAmount() { return mode === 'foot' ? 0 : smooth(0.45, 1, m); },
     get bike() { return bike; },
     attach(p, facing) { pos = p; footFacing = facing; },
-    hood(up = true) { B.hoodUp.scale.setScalar(up ? 1 : 1e-4); B.hoodDown.scale.setScalar(up ? 1e-4 : 1); },
+    hood(up = true) { st.hood(up); }, // nothing to raise on a tee
+    get look() { return st.look; },
+    // the customiser: swaps the student's geometry in place (same mesh, bones, pose and bike), so it is fine on every click
+    setLook(s) { return st.setLook(s); },
     mount() {
       if (mode !== 'foot' || !pos || dist() > 2.0) return false;
       mode = 'mount'; m = 0; wantOff = false;

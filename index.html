@@ -1,8 +1,9 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <title>Stanford Simulator</title>
 <meta name="description" content="A walkable, 1:1 stylised Stanford campus in your browser. Bike the Oval, climb Hoover Tower, wander the Main Quad.">
-<meta name="theme-color" content="#16279a">
+<meta name="theme-color" content="#0b0d1c"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="referrer" content="strict-origin-when-cross-origin"><meta name="color-scheme" content="dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%238c1515'/%3E%3Cpath d='M16 5l6 9h-3l5 7h-6v6h-4v-6H8l5-7h-3z' fill='%23fff'/%3E%3C/svg%3E">
 <meta property="og:title" content="Stanford Simulator"><meta property="og:type" content="website">
 <meta property="og:description" content="A walkable, 1:1 stylised Stanford campus in your browser.">
@@ -18,22 +19,61 @@
 <link rel="preload" as="fetch" crossorigin="anonymous" href="data/pack/roofs.tpk.gz"><link rel="preload" as="fetch" crossorigin="anonymous" href="data/pack/dtm_outer.tpk.gz">
 <link rel="preload" as="fetch" crossorigin="anonymous" href="data/pack/trees.tpk.gz"><link rel="preload" as="fetch" crossorigin="anonymous" href="data/pack/boot.tpk.gz">
 <style>
-  .boot { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; pointer-events: none;
-    background: linear-gradient(#16279a 0%, #4753c2 55%, #dcb3c8 100%); transition: opacity .6s ease; }
+  /* The title screen. While the world loads it sits on the sky gradient with the loading bar; when the first frame is
+     up the gradient fades to the live flyover (src/ui.js) and the bar gives way to the menu. */
+  .boot { position: fixed; inset: 0; z-index: 9; pointer-events: none; background: linear-gradient(#16279a 0%, #4753c2 55%, #dcb3c8 100%); transition: opacity 1.4s ease; }
   .boot.done { opacity: 0; }
-  .boot div { display: grid; gap: 14px; justify-items: center; }
-  .boot span { font-size: 12px; letter-spacing: .42em; text-transform: uppercase; color: var(--dim); padding-left: .42em; }
-  .boot i { display: block; width: 168px; height: 1px; background: rgba(246, 238, 242, .22); overflow: hidden; }
+  .title { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: calc(24px + var(--st)) calc(24px + var(--sr)) calc(24px + var(--sb)) calc(24px + var(--sl));
+    transition: opacity .7s ease, visibility 0s .7s; }
+  .title.off { opacity: 0; visibility: hidden; pointer-events: none; }
+  .title-shade { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1.4s ease;
+    background: radial-gradient(ellipse at 50% 46%, rgb(4 5 14 / .5), rgb(4 5 14 / .12) 62%, rgb(4 5 14 / .42)); }
+  .title.ready .title-shade { opacity: 1; }
+  .title-cut { position: fixed; inset: 0; z-index: 10; pointer-events: none; background: #05060f; opacity: 0; transition: opacity .5s ease; } /* ui.js moves it out of .title: cuts also happen in the game */
+  .title.ready.look .title-shade { opacity: 0; }
+  .title-cut.on { opacity: 1; }
+  .title-mid { position: relative; display: grid; justify-items: center; gap: clamp(22px, 4.5vh, 40px); width: 100%; transition: opacity .45s ease, transform .6s var(--ease); }
+  .title.sub .title-mid { opacity: 0; transform: translateY(-10px); pointer-events: none; }
+  .title h1 { margin: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: .1em 1em; font-weight: 300; font-size: clamp(17px, 3.9vw, 46px); line-height: 1.25;
+    letter-spacing: .52em; text-indent: .52em; text-transform: uppercase; text-align: center; text-shadow: 0 2px 28px rgb(4 5 14 / .5); }
+  .title-bar { width: min(220px, 56vw); height: 1px; background: rgb(246 238 242 / .22); overflow: hidden; transition: opacity .5s ease; }
   /* transform-only, so the bar keeps creeping on the compositor while the main thread builds the world */
-  .boot b { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; transform: scaleX(0); transition: transform .25s linear; }
-  .boot b.build { transition: transform 6s cubic-bezier(.15, .7, .3, 1); }
+  .title-bar b { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; transform: scaleX(0); transition: transform .25s linear; }
+  .title-bar b.build { transition: transform 6s cubic-bezier(.15, .7, .3, 1); }
+  .title-slot { display: grid; justify-items: center; min-height: 172px; align-content: start; }
+  .title-slot > * { grid-area: 1 / 1; }
+  .title-menu { display: grid; gap: 10px; width: min(300px, 78vw); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .7s ease .15s, transform .8s var(--ease) .15s; }
+  .title-menu .btn { width: 100%; min-height: 50px; }
+  .title.live .title-menu { opacity: 1; transform: none; pointer-events: auto; }
+  .title.live .title-bar { opacity: 0; }
+  .title-foot { position: absolute; left: calc(22px + var(--sl)); right: calc(22px + var(--sr)); bottom: calc(26px + var(--sb)); display: flex; justify-content: space-between; align-items: end; gap: 16px;
+    font-size: 11px; letter-spacing: .26em; text-transform: uppercase; pointer-events: none; opacity: 0; transition: opacity .8s ease; }
+  .title.live:not(.sub) .title-foot { opacity: .78; }
+  .title-foot span { transition: opacity .5s ease; text-shadow: 0 1px 10px rgb(4 5 14 / .6); } .title-foot span.out { opacity: 0; }
+  .title-foot i { font-style: normal; opacity: .6; }
+  @media (max-height: 460px) { .title-mid { gap: 14px; } .title-slot { min-height: 0; } .title-menu { grid-template-columns: repeat(3, 1fr); width: min(620px, 92vw); } .title-menu .btn { padding: 0 8px; letter-spacing: .18em; text-indent: .18em; } .title-foot { bottom: calc(10px + var(--sb)); } }
 </style>
 </head><body>
-<div class="boot" id="boot"><div><span>Stanford</span><i><b id="bar"></b></i></div></div>
+<div class="boot" id="boot"></div>
+<div class="title loading" id="title">
+  <div class="title-shade"></div><div class="title-cut" id="title-cut"></div>
+  <div class="title-mid">
+    <h1><span>Stanford</span><span>Simulator</span></h1>
+    <div class="title-slot">
+      <div class="title-bar" role="progressbar" aria-label="Loading"><b id="bar"></b></div>
+      <nav class="title-menu" id="title-menu">
+        <button class="btn solid" data-act="play">Play</button>
+        <button class="btn" data-act="look">Customize character</button>
+        <button class="btn" data-act="account">Sign in</button>
+      </nav>
+    </div>
+  </div>
+  <div class="title-foot"><span id="title-place"></span><span id="title-count"></span></div>
+</div>
 <script>
-  // Loading bar: data bytes fill 70 %, the world build creeps on to 96 %, the first rendered frame fades it out.
+  // Loading bar: data bytes fill 70 %, the world build creeps on to 96 %, the first rendered frame fades the sky away.
   (() => {
-    const boot = document.getElementById('boot'), bar = document.getElementById('bar');
+    const boot = document.getElementById('boot'), title = document.getElementById('title'), bar = document.getElementById('bar');
     const set = f => { bar.style.transform = `scaleX(${f})`; };
     let building = false;
     window.__tritonLoad = {
@@ -42,18 +82,18 @@
         if (f >= 1) { building = true; requestAnimationFrame(() => { bar.className = 'build'; set(0.96); }); }
       },
     };
+    const skip = () => { boot.remove(); if (!title.classList.contains('live')) { title.remove(); document.body.classList.add('in-game'); if (window.triton) window.triton.title = false; } }; // never hide the game (or a crash) behind the curtain
     let seen = 0; // createApp defines triton.bench last; two frames later the world is on screen
     const wait = () => {
       if (window.triton?.bench && ++seen > 2) {
         bar.className = ''; set(1); performance.mark('load:first-frame');
-        setTimeout(() => { boot.classList.add('done'); setTimeout(() => boot.remove(), 700); }, 120);
+        setTimeout(() => { boot.classList.add('done'); title.classList.replace('loading', 'ready'); setTimeout(() => boot.remove(), 1500); setTimeout(skip, 6000); }, 120);
       } else requestAnimationFrame(wait);
     };
     requestAnimationFrame(wait);
-    addEventListener('error', () => boot.remove(), { once: true }); // never hide a crash behind the curtain
+    addEventListener('error', skip, { once: true });
   })();
 </script>
-<div id="play" class="play"><div><div class="k">Click to explore</div><div class="s">WASD to move · Shift to sprint · Esc for settings</div></div></div>
 <div id="reticle" class="reticle"></div>
-<div style="position:fixed;right:10px;bottom:8px;font:11px/1 'Inter',sans-serif;color:rgba(255,255,255,.55);pointer-events:none">© OpenStreetMap contributors</div>
+<div class="credit">© OpenStreetMap contributors</div>
 </body></html>

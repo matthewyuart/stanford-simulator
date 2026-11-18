@@ -413,6 +413,37 @@ export function bakeNightLights(U, lights) {
   U.uLampTex.value = t; U.uLampRect.value.set(x0, z0, 1 / ext, 1 / ext); U.uLampY.value.set(y0, yr);
 }
 
+// ---------------------------------------------------------------- weather
+// Real weather (live.js) laid over the keyframes, so it holds at every hour. w: cloud 0..1 (sky fraction covered),
+// fog 0..1 (ground fog / marine layer), rain 0..1 (drizzle .. downpour). w.on = 0 leaves the art-directed sky untouched.
+const GREY = new THREE.Color(), GREY2 = new THREE.Color(), TMP = new THREE.Color();
+function weatherPalette(P, w) {
+  const on = w.on; if (!on) return;
+  const lum = c => 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
+  const grey = (c, k) => c.lerp(GREY.setScalar(lum(c)), k);
+  // cover: 0 % -> a few wisps, 100 % -> a closed deck. The keyframes' own (~0.42) is a fair-weather day.
+  P.cover += (0.06 + 0.9 * Math.pow(w.cloud, 0.85) - P.cover) * on;
+  const o = on * Math.max(THREE.MathUtils.smoothstep(w.cloud, 0.55, 0.98), w.rain, w.fog * 0.8); // how overcast the light is
+  const wet = on * Math.max(w.rain, w.fog);
+  for (const k of ['skyTop', 'skyMid', 'horizon']) grey(P[k], 0.75 * o);
+  P.skyTop.lerp(P.skyMid, 0.5 * o); P.horizon.multiplyScalar(1 - 0.12 * wet);
+  // the cloud panorama stops at 43 deg, the sky above it: under a deck its colours sink into the grey sky, one ceiling
+  const sky = GREY2.copy(P.skyMid);
+  P.cloudLit.lerp(TMP.copy(sky).multiplyScalar(1.12), 0.8 * o); P.cloudShade.lerp(TMP.copy(sky).multiplyScalar(0.78), 0.7 * o); P.rim.lerp(P.cloudLit, 0.85 * o);
+  grey(P.sun, 0.55 * o).multiplyScalar(1 - 0.38 * o); // the sun through cloud: dimmer and whiter
+  grey(P.band, 0.6 * o); P.bandAmt *= 1 - 0.75 * o; P.glow.multiplyScalar(1 - 0.85 * o);
+  P.halo *= 1 - 0.9 * o; P.gold *= 1 - 0.85 * o; P.burn *= 1 - 0.9 * o;
+  P.shadow *= 1 - 0.8 * o; // flat light under a deck
+  P.cshadow = Math.max(P.cshadow, 0.35 * on * THREE.MathUtils.smoothstep(w.cloud, 0.2, 0.5) * (1 - o)); // broken cloud: shadows sweep the lawns
+  P.deep.lerp(P.fill, 0.45 * o); // shade close to the light: soft, low contrast
+  P.fog[0] += on * (0.0045 * w.fog + 0.0012 * w.rain + 0.00015 * o);
+  P.fog[1] += on * (0.006 * w.fog + 0.001 * w.rain);
+  P.fog[3] = Math.min(0.99, P.fog[3] + 0.06 * wet); P.fog[4] = Math.min(0.7, P.fog[4] + 0.2 * o);
+  P.leaf *= 1 - 0.15 * o; P.desat = Math.min(1, P.desat + 0.12 * o);
+  P.lamps = Math.max(P.lamps, 0.5 * wet * (1 - THREE.MathUtils.smoothstep(P.shadow, 0.2, 0.6))); // grey dusk comes early
+  P.stars *= 1 - Math.max(o, THREE.MathUtils.smoothstep(w.cloud, 0.3, 0.8));
+}
+
 // ---------------------------------------------------------------- time of day controller
 // base: the scene's fog range ({ near, far }) at multiplier 1. hooks: relight() re-bakes lighting-dependent
 // caches (tree impostors), bloom() returns the bloom pass (night adds a little).
@@ -424,6 +455,7 @@ export function timeOfDay({ U, sky, base, hour = 17.5, azimuth = 0, relight = nu
   let bloomAdd = 0, bakedDir = null, bakedSun = null, lastBake = -1e9, bakeTimer = 0, listeners = [];
   const st = { hour, clock: false, rate: 1 / 60 }; // clock: game hours per real second (1/60 = one game minute per second)
   const tw = { ...TWEAK, ...loadTweak() }; // art-direction offsets on top of the keyframes (skyPanel)
+  const wx = { on: 0, cloud: 0.4, fog: 0, rain: 0 }; // the real weather (live.js), weatherPalette
 
   const relightNow = () => {
     clearTimeout(bakeTimer); bakeTimer = 0; lastBake = performance.now();
@@ -443,7 +475,7 @@ export function timeOfDay({ U, sky, base, hour = 17.5, azimuth = 0, relight = nu
 
   const apply = () => {
     const h = ((st.hour % 24) + 24) % 24;
-    paletteAt(h, P); tweakPalette(P, tw);
+    paletteAt(h, P); tweakPalette(P, tw); weatherPalette(P, wx);
     sunDir(h, sun).applyMatrix4(turn); moonDir(h, moon).applyMatrix4(turn);
     const sunAlt = Math.asin(sun.y) / D2R;
     // uNight: 0 in daylight, 1 once the sun is 8 deg under
@@ -507,6 +539,7 @@ export function timeOfDay({ U, sky, base, hour = 17.5, azimuth = 0, relight = nu
     set rate(r) { st.rate = r; },
     onChange(f) { listeners.push(f); },
     tweak: tw, retweak: () => { saveTweak(tw); apply(); },
+    weather: wx, reweather: () => apply(), // live.js: set weather.{on, cloud, fog, rain}, then reweather()
     relight: relightNow, cloudsReady, clouds: sky?.clouds,
     palette: P, sunDir: sun, moonDir: moon,
     label: h => { const m = Math.round((((h % 24) + 24) % 24) * 60) % 1440; return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`; },

@@ -3,9 +3,13 @@
 // only a cropped, rotated blit of that image plus the player arrow (well under 0.1 ms).
 // Rotates with the camera heading; M toggles north-up. Shows a bike badge where the bike is parked when
 // window.triton.player?.bike exists (pinned to the rim when it is out of range).
-const W = 160;                        // CSS px
+// Its size follows the screen: 160 CSS px on a desktop, 132 on a tablet or small window, 108 on a phone (--mm and
+// --mm-pad on <html>; hud.css places the place label and the area banner from them, safe-area insets included).
+const W0 = 160;                       // CSS px at full size; the overlays (arrow, cone, N, bike) are drawn in these units
+const sizeFor = () => { const m = Math.min(innerWidth, innerHeight); return m < 520 ? 108 : m < 800 ? 132 : W0; };
 const RANGE = 180;                    // metres from the centre to the rim
-const R = { x0: -1300, z0: -1500, s: 2800 }, N = 2048, K = N / R.s; // painted world rect -> 2048^2 image (1.37 m/px)
+const SMALL = Math.min(screen.width, screen.height) < 520 || (matchMedia?.('(pointer: coarse)').matches && navigator.maxTouchPoints > 0);
+const R = { x0: -1300, z0: -1500, s: 2800 }, N = SMALL ? 1024 : 2048, K = N / R.s; // painted world rect -> 2048^2 image (1.37 m/px); half that on a phone (4 MB, not 16, and its map is drawn smaller)
 
 const PAL = {
   field: '#d8c48e', wood: '#a99a6a', lawn: '#8fb466', pitch: '#82ad5c', garden: '#8fb466', stadium: '#d6cab2',
@@ -48,17 +52,23 @@ function paint(data) {
 }
 
 export function minimap(stanford, triton) {
-  const dpr = Math.min(devicePixelRatio || 1, 2), S = Math.round(W * dpr);
-  const el = document.createElement('canvas'); el.width = el.height = S;
+  const el = document.createElement('canvas');
   el.className = 'minimap';
   Object.assign(el.style, {
-    position: 'fixed', left: '18px', top: '18px', width: W + 'px', height: W + 'px', borderRadius: '50%', zIndex: 2,
+    position: 'fixed', left: 'calc(var(--mm-pad) + var(--sl, 0px))', top: 'calc(var(--mm-pad) + var(--st, 0px))', width: 'var(--mm)', height: 'var(--mm)', borderRadius: '50%', zIndex: 2,
     pointerEvents: 'none', opacity: '0.9', border: '1.5px solid rgba(255,255,255,.55)',
     boxShadow: '0 2px 14px rgba(14,18,70,.28), inset 0 0 0 1px rgba(14,18,70,.12)', background: 'rgba(14,18,70,.25)',
   });
   document.body.append(el);
   const ctx = el.getContext('2d');
   let map = null, northUp = false, last = '', cost = 0, n = 0;
+  let W = 0, dpr = 1, S = 0, scale = 1, u = 1; // CSS size, pixel ratio, device size, device px per metre, overlay units
+  const size = () => {
+    const w = sizeFor(), d = Math.min(devicePixelRatio || 1, 2); if (w === W && d === dpr) return;
+    W = w; dpr = d; S = Math.round(W * dpr); el.width = el.height = S; scale = S / 2 / RANGE; u = W / W0; last = '';
+    const rs = document.documentElement.style; rs.setProperty('--mm', W + 'px'); rs.setProperty('--mm-pad', (W < W0 ? 10 : 18) + 'px');
+  };
+  size(); addEventListener('resize', size); window.visualViewport?.addEventListener('resize', size);
   try { northUp = localStorage.getItem('triton.minimap.north') === '1'; } catch {}
   addEventListener('keydown', e => {
     if (!triton.settings.is('minimap', e.code) || e.repeat || e.target?.tagName === 'INPUT') return;
@@ -69,15 +79,22 @@ export function minimap(stanford, triton) {
   const t0 = performance.now(); map = paint(stanford.data); const paintMs = performance.now() - t0;
 
   const dir = { x: 0, y: 0, z: 0 };
-  const scale = S / 2 / RANGE; // device px per metre
+  // the two gradients are the same every draw (they live in overlay units, about the map's middle): made once
+  const vignette = ctx.createRadialGradient(0, 0, W0 * 0.3, 0, 0, W0 * 0.5); // soft toward the rim
+  vignette.addColorStop(0, 'rgba(246,238,242,0)'); vignette.addColorStop(1, 'rgba(246,238,242,0.35)');
+  const cone = ctx.createRadialGradient(0, 0, 4, 0, 0, 54);
+  cone.addColorStop(0, 'rgba(255,250,236,.75)'); cone.addColorStop(1, 'rgba(255,250,236,0)');
+  let px = NaN, pz = NaN, ph = NaN, pb = NaN; // what the last draw showed
   const draw = () => {
     const pos = stanford.pos, cam = triton.camera; if (!pos || !cam) return;
     const e = cam.matrixWorld.elements; dir.x = -e[8]; dir.z = -e[10];  // camera forward (no allocation)
     const heading = Math.atan2(dir.x, -dir.z);                          // compass: 0 = north, clockwise
     const bike = triton.player?.bike, bp = bike?.position ?? bike?.pos ?? bike;
     const showBike = bp && Number.isFinite(bp.x) && Number.isFinite(bp.z) && !(triton.player?.riding || triton.player?.onBike || triton.player?.mounted);
-    const key = `${pos.x.toFixed(1)},${pos.z.toFixed(1)},${heading.toFixed(3)},${northUp},${showBike ? bp.x.toFixed(1) + bp.z.toFixed(1) : ''}`;
-    if (key === last) return; last = key;
+    // redrawn only when something on it has moved (a tenth of a metre, a twentieth of a degree); no strings built per frame
+    const bk = showBike ? Math.round(bp.x * 10) * 1e5 + Math.round(bp.z * 10) : -1;
+    if (last && Math.abs(pos.x - px) < 0.05 && Math.abs(pos.z - pz) < 0.05 && Math.abs(heading - ph) < 0.0009 && bk === pb) return;
+    last = '1'; px = pos.x; pz = pos.z; ph = heading; pb = bk;
     const t = performance.now();
     const rot = northUp ? 0 : -heading;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, S, S);
@@ -87,10 +104,9 @@ export function minimap(stanford, triton) {
     ctx.imageSmoothingEnabled = true;
     ctx.drawImage(map, sx, sz, 2 * rr * K, 2 * rr * K, pos.x - rr, pos.z - rr, 2 * rr, 2 * rr);
     // overlays in screen space
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.translate(W / 2, W / 2);
-    const g = ctx.createRadialGradient(0, 0, W * 0.3, 0, 0, W * 0.5); // soft vignette toward the rim
-    g.addColorStop(0, 'rgba(246,238,242,0)'); g.addColorStop(1, 'rgba(246,238,242,0.35)');
-    ctx.fillStyle = g; ctx.fillRect(-W / 2, -W / 2, W, W);
+    ctx.setTransform(dpr * u, 0, 0, dpr * u, 0, 0); ctx.translate(W0 / 2, W0 / 2); // overlays: in the full-size map's units
+    const W = W0;
+    ctx.fillStyle = vignette; ctx.fillRect(-W / 2, -W / 2, W, W);
     if (showBike) {
       const dx = bp.x - pos.x, dz = bp.z - pos.z, cr = Math.cos(rot), sr = Math.sin(rot);
       let px = (dx * cr - dz * sr) * (W / 2 / RANGE), py = (dx * sr + dz * cr) * (W / 2 / RANGE);
@@ -104,14 +120,12 @@ export function minimap(stanford, triton) {
     }
     // north marker riding the rim
     const nr = W / 2 - 9, na = rot - Math.PI / 2;
-    ctx.font = '11px "Inter", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.font = `${u < 0.8 ? 13 : 11}px "Inter", system-ui, sans-serif`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.fillStyle = 'rgba(14,18,70,.5)'; ctx.beginPath(); ctx.arc(Math.cos(na) * nr, Math.sin(na) * nr, 7, 0, 7); ctx.fill();
     ctx.fillStyle = '#f6eef2'; ctx.fillText('N', Math.cos(na) * nr, Math.sin(na) * nr + 0.5);
     // view cone + arrow
     const ah = northUp ? heading : 0;
     ctx.rotate(ah);
-    const cone = ctx.createRadialGradient(0, 0, 4, 0, 0, 54);
-    cone.addColorStop(0, 'rgba(255,250,236,.75)'); cone.addColorStop(1, 'rgba(255,250,236,0)');
     ctx.fillStyle = cone; ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, 54, -Math.PI / 2 - 0.55, -Math.PI / 2 + 0.55); ctx.closePath(); ctx.fill();
     ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(6, 6); ctx.lineTo(0, 3); ctx.lineTo(-6, 6); ctx.closePath();
     ctx.fillStyle = '#fffaf2'; ctx.strokeStyle = 'rgba(140,21,21,.9)'; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.stroke(); ctx.fill();

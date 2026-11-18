@@ -1,124 +1,394 @@
-// Online players. Connects to the Cloudflare room (worker/index.js has the wire format), sends this player's position
-// and draws the others: each a student from player.js, walked by their speed, with a name tag. Off unless the page was
-// built for the web (tools/build.mjs adds <meta name="mp">) and the worker answers, so the plain dev server stays
-// single-player without a single failed request. To try it locally: npm run mp, then http://localhost:8787.
+// Online: the other players, chat bubbles and notes pinned to places. Connects to the Cloudflare room (worker/index.js
+// has the wire format and the HTTP API), sends this player's position and draws the others: each a student from
+// player.js in their own look, walked by their speed, with a name tag. Off unless the page was built for the web
+// (tools/build.mjs adds <meta name="mp">) and the worker answers, so the plain dev server stays single-player without a
+// single failed request. To try it locally: npm run mp, then http://localhost:8787.
+//
+// Console / other modules: triton.net  { status, count, verified, room, others, notes, setLook(look), setName(name),
+//   chat(), note(), reconnect() }. Chat and notes need a Stanford sign-in (triton.account, ui.js).
+// Everything drawn here is DOM built with textContent: no remote string is ever parsed as markup.
 import { remoteStudent } from './player.js';
 
 const SEND_MS = 100, DELAY_MS = 160, MAX_SHOWN = 12, SHOW_RANGE = 260, RECONNECT_MAX = 30000;
+const SHARDS = ['campus', 'campus-2', 'campus-3', 'campus-4', 'campus-5', 'campus-6', 'campus-7', 'campus-8'];
+const DEFAULT_LOOK = 'mh2a1f199a1a1f', LOOK = /^[mf][ht][0-9a-f]{12}$/;
+const SAY_MAX = 120, NOTE_MAX = 140, BUBBLE_MS = 6000, HINT_MS = 3000, FADE_MS = 400;
+const NOTE_RANGE = 60, NOTE_NEAR = 14, NOTES_SHOWN = 10, NOTES_POLL_MS = 60000, NOTES_POLL_PUSHED_MS = 300000;
+const FALLBACK_PLACE = 'The Farm'; // areas.js: the name of anywhere without a name
 const YAW = 65535 / (2 * Math.PI);
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
-const CSS = `.mp-tag { position: fixed; left: 0; top: 0; z-index: 2; pointer-events: none; font-size: 11px; letter-spacing: .08em; color: #fff; white-space: nowrap; text-shadow: 0 1px 3px rgba(14,18,70,.8); will-change: transform; }`;
+const idSet = k => { try { return new Set(JSON.parse(store.get(k) ?? '[]').filter(s => typeof s === 'string')); } catch { return new Set(); } };
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+
+// One font (inherited), one colour (--ink; opacity for quieter text), panels are blur + darken.
+const GLASS = 'background: rgba(6,8,20,.42); backdrop-filter: blur(20px) saturate(1.15); -webkit-backdrop-filter: blur(20px) saturate(1.15); border: 1px solid rgba(246,238,242,.16);';
+const CSS = `
+.mp-hud { position: fixed; inset: 0; z-index: 5; pointer-events: none; overflow: hidden; color: var(--ink); font-size: 13px; line-height: 1.35; }
+.mp-hud > * { position: absolute; left: 0; top: 0; will-change: transform; }
+.mp-tag { font-size: 11px; letter-spacing: .08em; white-space: nowrap; text-shadow: 0 1px 3px rgba(14,18,70,.8); opacity: .72; }
+.mp-tag.v { opacity: 1; }
+.mp-bubble { box-sizing: border-box; max-width: min(260px, calc(100vw - 32px - var(--sl, 0px) - var(--sr, 0px))); padding: 7px 12px 8px; ${GLASS}
+  border-radius: 16px 16px 16px 4px; overflow-wrap: anywhere; opacity: 1; transition: opacity ${FADE_MS}ms; }
+.mp-bubble.out { opacity: 0; }
+.mp-bubble.typing { pointer-events: auto; }
+.mp-bubble input { display: block; width: min(234px, calc(100vw - 60px - var(--sl, 0px) - var(--sr, 0px))); margin: 0; padding: 0; border: 0; outline: 0; border-radius: 0;
+  background: none; font: inherit; color: inherit; caret-color: currentColor; -webkit-appearance: none; appearance: none; }
+.mp-bubble input::placeholder { color: inherit; opacity: .55; }
+@media (pointer: coarse) { .mp-bubble input { font-size: 16px; } }
+.mp-pin { display: block; box-sizing: border-box; width: 16px; height: 16px; ${GLASS} border-radius: 8px 8px 8px 2px; position: relative; }
+.mp-pin::after { content: ''; position: absolute; left: 4px; right: 4px; top: 6px; height: 2px; border-radius: 1px; background: var(--ink); opacity: .85; }
+.mp-note .mp-bubble, .mp-note.near .mp-pin { display: none; }
+.mp-note.near .mp-bubble { display: block; }
+.mp-by { font-size: 11px; opacity: .62; margin-top: 2px; }
+.mp-act { pointer-events: auto; display: block; min-width: 44px; min-height: 44px; margin: 0 -12px -8px; padding: 0 12px; border: 0; background: none; font: inherit; font-size: 11px;
+  letter-spacing: .08em; color: inherit; opacity: .62; cursor: pointer; text-align: left; text-decoration: underline; text-underline-offset: 3px; touch-action: manipulation; }
+.mp-act:hover, .mp-act:focus-visible { opacity: 1; outline: 0; }
+body.playing .mp-act { display: none; }
+`;
 
 export async function multiplayer(stanford, triton) {
   if (!document.querySelector('meta[name=mp]')) return;
   const up = await fetch('/api/mp/status').then(r => r.ok && r.json()).catch(() => null);
   if (!up?.ok) return;
-  document.head.append(Object.assign(document.createElement('style'), { textContent: CSS }));
+  document.head.append(el('style', '', CSS));
+  const layer = el('div', 'mp-hud'); document.body.append(layer);
+  const inset = { l: 0, t: 0, r: 0, b: 0 }, probe = el('div');
+  probe.style.cssText = 'position:fixed;visibility:hidden;pointer-events:none;padding:var(--st,0px) var(--sr,0px) var(--sb,0px) var(--sl,0px)';
+  document.body.append(probe);
+  const readInsets = () => { const c = getComputedStyle(probe); inset.l = parseFloat(c.paddingLeft) || 0; inset.t = parseFloat(c.paddingTop) || 0; inset.r = parseFloat(c.paddingRight) || 0; inset.b = parseFloat(c.paddingBottom) || 0; };
+  readInsets(); addEventListener('resize', readInsets);
 
-  const others = new Map(); // id -> { id, name, samples: [{ at, x, y, z, yaw, flags }], rig, tag, x, y, z, yaw, speed }
+  const others = new Map(); // id -> { id, name, look, v, samples: [{ at, x, y, z, yaw, flags }], rig, tag, x, y, z, yaw, speed, say, sayAt, bubble }
   const pool = []; // student meshes are built once and reused
   let enabled = store.get('triton.mp') !== '0', name = store.get('triton.name') ?? '';
-  let ws = null, myId = 0, retry = 1000, retryTimer = 0, pingTimer = 0, status = 'Connecting…', roomFull = false;
+  let look = LOOK.test(store.get('triton.look') ?? '') ? store.get('triton.look') : DEFAULT_LOOK;
+  let ws = null, myId = 0, myV = false, shard = 0, room = '', retry = 1000, retryTimer = 0, pingTimer = 0, status = 'Connecting…', again = false;
   const set = triton.settings;
 
-  const say = s => { status = s; set.refresh(); };
+  const tell = s => { status = s; set.refresh(); };
   const countLine = () => others.size ? `${others.size + 1} people on campus` : 'Just you on campus right now';
-  const forget = o => { if (o.rig) { o.rig.mesh.visible = false; pool.push(o.rig); o.rig = null; } o.tag?.remove(); others.delete(o.id); };
+  const hide = o => { if (o.rig) { o.rig.mesh.visible = false; pool.push(o.rig); o.rig = null; } if (o.tag) o.tag.style.display = 'none'; };
+  const forget = o => { hide(o); o.tag?.remove(); o.bubble?.remove(); others.delete(o.id); };
   const clear = () => { for (const o of [...others.values()]) forget(o); };
-  const add = (id, n) => { if (id !== myId && !others.has(id)) others.set(id, { id, name: n, samples: [], rig: null, tag: null, x: 0, y: 0, z: 0, yaw: 0, speed: 0 }); };
+  const add = p => {
+    if (p.id === myId || others.has(p.id)) return;
+    others.set(p.id, { id: p.id, name: String(p.name ?? ''), look: LOOK.test(p.look) ? p.look : DEFAULT_LOOK, v: !!p.v, samples: [], rig: null, tag: null, x: 0, y: 0, z: 0, yaw: 0, speed: 0, dist: 1e9, say: '', sayAt: 0, bubble: null });
+  };
 
+  // ---- connection: start in "campus"; a full room sends us to the next shard
   function connect() {
     clearTimeout(retryTimer);
     if (!enabled || ws) return;
-    const url = `${location.origin.replace(/^http/, 'ws')}/api/mp/ws?room=campus&name=${encodeURIComponent(name)}`;
-    ws = new WebSocket(url); ws.binaryType = 'arraybuffer';
-    ws.onopen = () => { retry = 1000; roomFull = false; clearInterval(pingTimer); pingTimer = setInterval(() => ws?.readyState === 1 && ws.send('ping'), 30000); };
-    ws.onmessage = e => typeof e.data === 'string' ? onText(e.data) : onSnapshot(e.data);
-    ws.onclose = e => {
-      ws = null; clearInterval(pingTimer); clear();
-      if (!enabled) return say('Offline');
-      roomFull ||= e.code === 4001;
-      say(roomFull ? 'Campus is full, trying again soon' : 'Reconnecting…');
-      retryTimer = setTimeout(connect, roomFull ? RECONNECT_MAX : retry); retry = Math.min(RECONNECT_MAX, retry * 2);
-    };
+    const url = `${location.origin.replace(/^http/, 'ws')}/api/mp/ws?room=${SHARDS[shard]}&name=${encodeURIComponent(name)}&look=${look}`;
+    const sock = ws = new WebSocket(url); sock.binaryType = 'arraybuffer';
+    sock.onopen = () => { retry = 1000; clearInterval(pingTimer); pingTimer = setInterval(() => ws?.readyState === 1 && ws.send('ping'), 30000); };
+    sock.onmessage = e => { if (sock === ws) typeof e.data === 'string' ? onText(e.data) : onSnapshot(e.data); };
+    sock.onclose = () => closed(sock, false);
+  }
+  function closed(sock, hop) { // hop: this room would not take us
+    if (sock !== ws) return;
+    sock.onclose = sock.onmessage = null; try { sock.close(); } catch {}
+    ws = null; myId = 0; myV = false; clearInterval(pingTimer); clear();
+    if (!enabled) return tell('Offline');
+    if (again) { again = false; return connect(); }
+    if (hop && ++shard < SHARDS.length) { retryTimer = setTimeout(connect, 200); return; }
+    if (hop) shard = 0;
+    tell(hop ? 'Campus is full, trying again soon' : 'Reconnecting…');
+    retryTimer = setTimeout(connect, hop ? RECONNECT_MAX : retry); retry = Math.min(RECONNECT_MAX, retry * 2);
+  }
+  function reconnect() { // a new sign-in (or sign-out) only reaches the room on a fresh connection
+    retry = 1000;
+    if (ws) { again = true; const sock = ws; try { sock.close(); } catch {} setTimeout(() => closed(sock, false), 1500); } else connect();
   }
   function onText(raw) {
     if (raw === 'pong') return;
     let m; try { m = JSON.parse(raw); } catch { return; }
-    if (m.t === 'full') { roomFull = true; return; }
-    if (m.t === 'welcome') { myId = m.id; for (const p of m.players) add(p.id, p.name); lastSent = 0; force = true; }
-    else if (m.t === 'join') { add(m.id, m.name); force = true; } // they need to see us, even if we're standing still
+    if (!m || typeof m !== 'object') return;
+    if (m.t === 'full') return closed(ws, true);
+    if (m.t === 'err') {
+      if (m.code === 'ip') return closed(ws, true); // too many from this network in that room: try the next
+      if (m.code === 'stanford') hint('Sign in with a Stanford email to chat');
+      else if (m.code === 'blocked') hint('That was not sent');
+      return;
+    }
+    if (m.t === 'welcome') {
+      myId = m.id; myV = !!m.v; room = m.room || SHARDS[shard];
+      for (const p of m.players ?? []) add(p);
+      lastSent = 0; force = true; sentHere = false;
+      if (performance.now() - notesAt > 20000) notesAt = 0; // pushes were missed while away
+    }
+    else if (m.t === 'join') { add(m); if (!sentHere) force = true; } // the room already knows where we are otherwise
     else if (m.t === 'leave') { const o = others.get(m.id); if (o) forget(o); }
-    else if (m.t === 'name') { const o = others.get(m.id); if (o) { o.name = m.name; if (o.tag) o.tag.textContent = m.name; } }
-    say(countLine());
+    else if (m.t === 'name') { const o = others.get(m.id); if (o) { o.name = String(m.name ?? ''); if (o.tag) o.tag.textContent = o.name; } return; }
+    else if (m.t === 'look') { const o = others.get(m.id); if (o && LOOK.test(m.look)) { o.look = m.look; o.rig?.setLook?.(o.look); } return; }
+    else if (m.t === 'say') { const o = others.get(m.id); if (o) heard(o, String(m.text ?? '').slice(0, SAY_MAX)); return; }
+    else if (m.t === 'note') { if (validNote(m.note)) { notes = notes.filter(n => n.id !== m.note.id); notes.push(m.note); rankAt = 0; } return; }
+    else if (m.t === 'unnote') { dropNote(m.id); return; }
+    else return;
+    tell(countLine());
   }
   function onSnapshot(buf) {
     const d = new DataView(buf), n = d.getUint16(2, true), at = performance.now();
+    if (buf.byteLength < 4 + n * 17) return;
     for (let i = 0; i < n; i++) {
       const b = 4 + i * 17, o = others.get(d.getUint16(b, true)); if (!o) continue;
-      o.samples.push({ at, yaw: d.getUint16(b + 2, true) / YAW, flags: d.getUint8(b + 4), x: d.getFloat32(b + 5, true), y: d.getFloat32(b + 9, true), z: d.getFloat32(b + 13, true) });
+      const flags = d.getUint8(b + 4);
+      if (flags & 0x80) { o.samples.length = 0; hide(o); continue; } // walked out of our range
+      o.samples.push({ at, yaw: d.getUint16(b + 2, true) / YAW, flags, x: d.getFloat32(b + 5, true), y: d.getFloat32(b + 9, true), z: d.getFloat32(b + 13, true) });
       if (o.samples.length > 8) o.samples.shift();
     }
   }
 
-  // ---- sending: only with someone to see it, and only when something changed
+  // ---- sending: only in the world (not on the title screen), only with someone to see it, only when something changed
   const out = new DataView(new ArrayBuffer(16)); out.setUint8(0, 1);
-  let lastSent = 0, force = false, lx = 1e9, ly = 0, lz = 0, lyaw = 0;
+  let lastSent = 0, force = false, sentHere = false, lx = 1e9, ly = 0, lz = 0, lyaw = 0;
   function send(now) {
-    if (ws?.readyState !== 1 || (!others.size && !force) || now - lastSent < SEND_MS) return;
+    if (ws?.readyState !== 1 || !myId || triton.title || (!others.size && !force) || now - lastSent < SEND_MS) return;
     const p = stanford.pos, pl = triton.player; if (!p || !pl) return;
     const yaw = pl.facing ?? 0;
     if (!force && Math.abs(p.x - lx) + Math.abs(p.y - ly) + Math.abs(p.z - lz) < 0.02 && Math.abs(yaw - lyaw) < 0.02) return;
-    out.setUint8(1, pl.riding ? 1 : 0); out.setUint16(2, Math.round(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) * YAW), true);
+    out.setUint8(1, pl.riding ? 1 : 0); out.setUint16(2, Math.round(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) * YAW) & 65535, true);
     out.setFloat32(4, p.x, true); out.setFloat32(8, p.y, true); out.setFloat32(12, p.z, true);
-    ws.send(out.buffer); lastSent = now; force = false; lx = p.x; ly = p.y; lz = p.z; lyaw = yaw;
+    ws.send(out.buffer); lastSent = now; force = false; sentHere = true; lx = p.x; ly = p.y; lz = p.z; lyaw = yaw;
   }
 
-  // ---- drawing: a little behind real time, between the two samples around it
-  const v = { x: 0, y: 0, z: 0 };
+  // ---- screen placement
+  const proj = new (triton.camera.position.constructor)(), scr = { x: 0, y: 0 };
+  function project(x, y, z) { // -> on screen? (scr holds the pixel)
+    proj.set(x, y, z).project(triton.camera);
+    if (!(proj.z < 1 && Math.abs(proj.x) < 1.1 && Math.abs(proj.y) < 1.1)) return false;
+    scr.x = (proj.x + 1) / 2 * innerWidth; scr.y = (1 - proj.y) / 2 * innerHeight; return true;
+  }
+  function pin(e, dx, dy) { // the bubble's squared bottom-left corner next to scr, the whole bubble kept on screen (and above a phone's keyboard)
+    if (e._dirty) { e._w = e.offsetWidth; e._h = e.offsetHeight; e._dirty = false; }
+    const vv = window.visualViewport, bottom = vv ? vv.offsetTop + vv.height : innerHeight;
+    const x = Math.max(inset.l + 8, Math.min(innerWidth - inset.r - 8 - e._w, scr.x + dx)), y = Math.max(inset.t + 8, Math.min(bottom - inset.b - 8 - e._h, scr.y - dy - e._h));
+    e.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+  }
+  const api = (method, path, body) => fetch(path, { method, credentials: 'same-origin', headers: method === 'GET' ? {} : { 'content-type': 'application/json' }, body: method === 'POST' ? JSON.stringify(body ?? {}) : undefined })
+    .then(r => r.json()).catch(() => ({ error: 'network' }));
+
+  // ---- your own bubble: the chat / note input, what you just said, or a short hint
+  const mine = el('div', 'mp-bubble out'), input = el('input'), said = el('span');
+  input.type = 'text'; input.autocomplete = 'off'; input.spellcheck = false; input.enterKeyHint = 'send'; input.setAttribute('autocapitalize', 'sentences');
+  mine.append(input, said); mine.style.display = 'none'; layer.append(mine);
+  let mode = null, mineUntil = 0; // mode: 'chat' | 'note' while the input is open
+  function showMine(text, ms) {
+    input.style.display = 'none'; said.style.display = ''; said.textContent = text;
+    mine.classList.remove('typing', 'out'); mine.style.display = ''; mine._dirty = true; mineUntil = performance.now() + ms;
+  }
+  const hideMine = () => { mineUntil = Math.min(mineUntil, performance.now()); };
+  function hint(text, ms = HINT_MS) { if (!mode) showMine(text, ms); }
+  function openInput(kind, placeholder, max) {
+    mode = kind; input.value = ''; input.maxLength = max; input.placeholder = placeholder; input.setAttribute('aria-label', placeholder);
+    input.style.display = ''; said.style.display = 'none';
+    mine.classList.add('typing'); mine.classList.remove('out'); mine.style.display = ''; mine._dirty = true; mineUntil = Infinity;
+    input.focus({ preventScroll: true });
+  }
+  function closeInput() { mode = null; mine.classList.remove('typing'); if (document.activeElement === input) input.blur(); }
+  function commit() {
+    const kind = mode, text = input.value.replace(/\s+/g, ' ').trim(); if (!kind) return;
+    if (!text) return cancel();
+    closeInput();
+    if (kind === 'chat') { sayFinal(text); showMine(text, BUBBLE_MS); } else postNote(text);
+  }
+  function cancel() { const kind = mode; if (!kind) return; closeInput(); hideMine(); if (kind === 'chat' && lastSaid) sayFinal(''); }
+  input.addEventListener('keydown', e => {
+    e.stopPropagation(); // typing is not playing
+    if (e.isComposing) return;
+    if (e.code === 'Enter' || e.code === 'NumpadEnter') { e.preventDefault(); commit(); }
+    else if (e.code === 'Escape') { e.preventDefault(); cancel(); }
+  });
+  input.addEventListener('input', () => { if (mode === 'chat') sayLive(input.value.replace(/\s+/g, ' ').trim().slice(0, SAY_MAX)); });
+  input.addEventListener('blur', () => { if (mode) input.value.trim() ? commit() : cancel(); });
+  for (const ev of ['mousedown', 'pointerdown', 'touchstart', 'click']) mine.addEventListener(ev, e => e.stopPropagation());
+  document.addEventListener('pointerlockchange', () => { if (mode && !document.pointerLockElement) cancel(); }); // Esc while the pointer was captured
+
+  // ---- chat. The room allows 4 says a second and 30 a minute: live typing spends at most 24 of those, slowing down
+  // after the first 10, so the Enter that commits always gets through.
+  const sayTimes = []; let sayTimer = 0, sayNext = null, sayMust = false, lastSay = 0, lastSaid = '';
+  function sayFlush() {
+    sayTimer = 0;
+    const now = performance.now(), text = sayNext, must = sayMust; sayNext = null; sayMust = false;
+    while (sayTimes.length && now - sayTimes[0] > 61000) sayTimes.shift();
+    if (text === null || text === lastSaid || ws?.readyState !== 1 || (!must && sayTimes.length >= 24)) return;
+    ws.send(JSON.stringify({ t: 'say', text })); sayTimes.push(now); lastSay = now; lastSaid = text;
+  }
+  function sayQueue(text, must) {
+    sayNext = text; sayMust ||= must;
+    const gap = must || sayTimes.length < 10 ? 270 : 1100;
+    clearTimeout(sayTimer); sayTimer = setTimeout(sayFlush, Math.max(0, lastSay + gap - performance.now()));
+  }
+  const sayLive = text => sayQueue(text, false), sayFinal = text => sayQueue(text, true);
+  function heard(o, text) {
+    o.say = text; o.sayAt = performance.now();
+    if (!text) { if (o.bubble) o.bubble.classList.add('out'); return; }
+    if (!o.bubble) { o.bubble = el('div', 'mp-bubble'); layer.append(o.bubble); }
+    o.bubble.textContent = text; o.bubble.classList.remove('out'); o.bubble.style.display = ''; o.bubble._dirty = true;
+  }
+  const isStanford = () => triton.account ? !!triton.account.user?.stanford : myV;
+  function chat() {
+    if (triton.title) return;
+    if (mode === 'chat') return input.focus({ preventScroll: true });
+    if (mode) cancel();
+    if (!isStanford()) { hint('Sign in with a Stanford email to chat'); triton.account?.open?.(); return; }
+    if (!enabled) return hint('Turn on "Show other players" in Settings to chat');
+    if (ws?.readyState !== 1) return hint('Connecting…');
+    if (!myV) reconnect(); // signed in after connecting
+    lastSaid = '';
+    openInput('chat', 'Say something', SAY_MAX);
+  }
+
+  // ---- notes pinned to places. The list comes over HTTP (cached at the edge); the room pushes additions and removals,
+  // so the poll is only a slow safety net (faster when the socket is down).
+  let notes = [], notesAt = 0, notesBusy = false, rankAt = 0;
+  const myNotes = idSet('triton.notes.mine'), reported = idSet('triton.notes.reported');
+  const markers = new Map(); // note id -> { n, e, card, near, dist }
+  const validNote = n => n && typeof n.id === 'string' && typeof n.text === 'string' && Number.isFinite(n.x) && Number.isFinite(n.y) && Number.isFinite(n.z);
+  const remember = (key, s, id) => { s.add(id); store.set(key, JSON.stringify([...s].slice(-60))); };
+  function dropNote(id) { notes = notes.filter(n => n.id !== id); const m = markers.get(id); if (m) { m.e.remove(); markers.delete(id); } }
+  async function loadNotes() {
+    if (notesBusy) return; notesBusy = true; notesAt = performance.now();
+    const r = await api('GET', '/api/notes'); notesBusy = false;
+    if (Array.isArray(r.notes)) { notes = r.notes.filter(validNote); rankAt = 0; }
+  }
+  const NOTE_ERRORS = { stanford: 'Sign in with a Stanford email to leave notes', 'sign in': 'Sign in with a Stanford email to leave notes', near: 'There is already a note right here', rate: 'One note every 30 seconds',
+    quota: 'You have 20 notes out. Remove one first', blocked: 'That was not pinned', 'slow down': 'Slow down a little', network: 'Could not reach the server' };
+  const placeHere = () => { const p = stanford.area?.here?.()?.name; return p && p !== FALLBACK_PLACE ? String(p).slice(0, 48) : null; };
+  function note() {
+    if (triton.title) return;
+    if (mode === 'note') return input.focus({ preventScroll: true });
+    if (mode) cancel();
+    if (!isStanford()) { hint(NOTE_ERRORS.stanford); triton.account?.open?.(); return; }
+    const place = placeHere();
+    if (!place) return hint('Notes go on named places. Walk to one first');
+    openInput('note', `Leave a note at ${place}`, NOTE_MAX);
+  }
+  async function postNote(text) {
+    const place = placeHere(), p = stanford.pos;
+    if (!place || !p) return showMine('Notes go on named places. Walk to one first', HINT_MS);
+    showMine(text, 10000);
+    const r = await api('POST', '/api/notes', { text: text.slice(0, NOTE_MAX), x: p.x, y: p.y, z: p.z, place, name: name || 'Student' });
+    if (!validNote(r.note)) return showMine(NOTE_ERRORS[r.error] ?? 'Could not leave the note', HINT_MS);
+    remember('triton.notes.mine', myNotes, r.note.id);
+    notes = notes.filter(n => n.id !== r.note.id); notes.push(r.note); rankAt = 0;
+    showMine(`Pinned to ${place}`, 2200);
+  }
+  function marker(n) {
+    const e = el('div', 'mp-note'), card = el('div', 'mp-bubble'), own = myNotes.has(n.id), act = el('button', 'mp-act', own ? 'remove' : 'report');
+    card.append(el('div', '', n.text), el('div', 'mp-by', [n.name, n.place].filter(Boolean).join(' · ')), act);
+    act.type = 'button'; act.setAttribute('aria-label', own ? 'Remove your note' : 'Report this note');
+    for (const ev of ['mousedown', 'pointerdown', 'touchstart']) act.addEventListener(ev, ev2 => ev2.stopPropagation());
+    act.addEventListener('click', ev => {
+      ev.stopPropagation(); act.blur();
+      if (own) api('DELETE', `/api/notes/${n.id}`);
+      else {
+        if (!triton.account?.user && !myV) { hint('Sign in to report a note'); triton.account?.open?.(); return; }
+        remember('triton.notes.reported', reported, n.id); api('POST', `/api/notes/${n.id}/report`);
+      }
+      dropNote(n.id);
+    });
+    e.append(el('i', 'mp-pin'), card); layer.append(e);
+    return { n, e, card, near: false, dist: 0 };
+  }
+  function rankNotes(me) { // which notes get a marker: the nearest few
+    const close = [];
+    for (const n of notes) { if (reported.has(n.id)) continue; const d = Math.hypot(n.x - me.x, n.z - me.z); if (d < NOTE_RANGE) close.push([d, n]); }
+    close.sort((p, q) => p[0] - q[0]); close.length = Math.min(close.length, NOTES_SHOWN);
+    const keep = new Set(close.map(c => c[1].id));
+    for (const [id, m] of markers) if (!keep.has(id) || m.n !== close.find(c => c[1].id === id)[1]) { m.e.remove(); markers.delete(id); }
+    for (const [, n] of close) if (!markers.has(n.id)) markers.set(n.id, marker(n));
+  }
+
+  // ---- each frame: the others a little behind real time, between the two samples around it; then bubbles and notes
   const angle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
   triton.onFrame((dt, t) => {
     const now = performance.now(); send(now);
-    if (!others.size) return;
-    const when = now - DELAY_MS, me = stanford.pos, ranked = [];
-    for (const o of others.values()) {
-      const S = o.samples; if (!S.length) continue;
-      while (S.length > 2 && S[1].at <= when) S.shift();
-      const a = S[0], b = S[1] ?? a, k = b === a ? 1 : Math.min(1, Math.max(0, (when - a.at) / (b.at - a.at)));
-      const nx = a.x + (b.x - a.x) * k, ny = a.y + (b.y - a.y) * k, nz = a.z + (b.z - a.z) * k;
-      const sp = dt > 0 ? Math.hypot(nx - o.x, nz - o.z) / dt : 0;
-      o.speed += (Math.min(sp, 20) - o.speed) * Math.min(1, dt * 6);
-      o.x = nx; o.y = ny; o.z = nz; o.yaw = angle(a.yaw, b.yaw, k);
-      o.dist = Math.hypot(nx - me.x, nz - me.z);
-      if (o.dist < SHOW_RANGE) ranked.push(o); else hide(o);
+    const me = stanford.pos; if (!me) return;
+    if (others.size) {
+      const when = now - DELAY_MS, ranked = [];
+      for (const o of others.values()) {
+        const S = o.samples;
+        if (!S.length) { if (o.bubble) o.bubble.style.display = 'none'; continue; }
+        while (S.length > 2 && S[1].at <= when) S.shift();
+        const a = S[0], b = S[1] ?? a, k = b === a ? 1 : Math.min(1, Math.max(0, (when - a.at) / (b.at - a.at)));
+        const nx = a.x + (b.x - a.x) * k, ny = a.y + (b.y - a.y) * k, nz = a.z + (b.z - a.z) * k;
+        const sp = dt > 0 ? Math.hypot(nx - o.x, nz - o.z) / dt : 0;
+        o.speed += (Math.min(sp, 20) - o.speed) * Math.min(1, dt * 6);
+        o.x = nx; o.y = ny; o.z = nz; o.yaw = angle(a.yaw, b.yaw, k);
+        o.dist = Math.hypot(nx - me.x, nz - me.z);
+        if (o.dist < SHOW_RANGE) ranked.push(o); else hide(o);
+        if (o.bubble) { // what they are saying, above their name
+          const age = now - o.sayAt;
+          if (age > BUBBLE_MS + FADE_MS || !o.say && age > FADE_MS) { o.bubble.remove(); o.bubble = null; o.say = ''; }
+          else {
+            if (age > BUBBLE_MS) o.bubble.classList.add('out');
+            const on = project(nx, ny + 2.05, nz); o.bubble.style.display = on ? '' : 'none';
+            if (on) pin(o.bubble, 6, 20);
+          }
+        }
+      }
+      ranked.sort((p, q) => p.dist - q.dist);
+      for (let i = 0; i < ranked.length; i++) if (i >= MAX_SHOWN) hide(ranked[i]); else show(ranked[i], dt, t);
     }
-    ranked.sort((p, q) => p.dist - q.dist);
-    ranked.forEach((o, i) => { if (i >= MAX_SHOWN) hide(o); else show(o, dt, t); });
+    if (triton.title) return;
+    if (mine.style.display !== 'none') {
+      if (now > mineUntil + FADE_MS) mine.style.display = 'none';
+      else {
+        mine.classList.toggle('out', now > mineUntil);
+        if (!project(me.x, me.y + 2.05, me.z)) { scr.x = innerWidth / 2 - 60; scr.y = innerHeight * 0.55; }
+        pin(mine, 10, 10);
+      }
+    }
+    if (!document.hidden && !notesBusy && (!notesAt || now - notesAt > (ws?.readyState === 1 ? NOTES_POLL_PUSHED_MS : NOTES_POLL_MS))) loadNotes();
+    if (now - rankAt > 300) { rankAt = now; rankNotes(me); }
+    for (const m of markers.values()) {
+      const n = m.n, d = Math.hypot(n.x - me.x, n.z - me.z), on = project(n.x, n.y + 1.5, n.z);
+      m.e.style.display = on ? '' : 'none'; if (!on) continue;
+      const near = m.near ? d < NOTE_NEAR + 2 : d < NOTE_NEAR;
+      if (near !== m.near) { m.near = near; m.e.classList.toggle('near', near); m.card._dirty = true; }
+      if (!near) m.e.style.transform = `translate(${Math.round(scr.x - 8)}px, ${Math.round(scr.y - 16)}px)`;
+      else { if (m.card._dirty) { m.e._dirty = true; m.card._dirty = false; } pin(m.e, 0, 0); }
+    }
   });
-  const hide = o => { if (o.rig) { o.rig.mesh.visible = false; pool.push(o.rig); o.rig = null; } if (o.tag) o.tag.style.display = 'none'; };
-  const proj = new (triton.camera.position.constructor)();
   function show(o, dt, t) {
-    if (!o.rig) { o.rig = pool.pop() ?? remoteStudent(triton.scene, o.id); o.rig.mesh.visible = true; }
+    if (!o.rig) {
+      o.rig = pool.pop() ?? remoteStudent(triton.scene, o.id, o.look);
+      o.rig.setLook?.(o.look); o.rig.mesh.visible = true; // a pooled rig still wears the last player's look
+    }
     o.rig.update(dt, t, o.x, o.y, o.z, o.yaw, o.speed);
-    if (!o.tag) { o.tag = document.createElement('div'); o.tag.className = 'mp-tag'; o.tag.textContent = o.name; document.body.append(o.tag); }
-    proj.set(o.x, o.y + 2.05, o.z).project(triton.camera);
-    const on = proj.z < 1 && Math.abs(proj.x) < 1.1 && Math.abs(proj.y) < 1.1 && o.dist < 90;
+    if (!o.tag) { o.tag = el('div', 'mp-tag', o.name); layer.append(o.tag); }
+    o.tag.classList.toggle('v', o.v);
+    const on = o.dist < 90 && project(o.x, o.y + 2.05, o.z);
     o.tag.style.display = on ? '' : 'none';
-    if (on) o.tag.style.transform = `translate(${(proj.x + 1) / 2 * innerWidth}px, ${(1 - proj.y) / 2 * innerHeight}px) translate(-50%, -100%)`;
+    if (on) o.tag.style.transform = `translate(${scr.x}px, ${scr.y}px) translate(-50%, -100%)`;
   }
+
+  // ---- keys: chat and note (rebindable in Settings > Controls). Capture phase, so the game never sees the key.
+  addEventListener('keydown', e => {
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey || triton.title || set.capturing || set.isOpen) return;
+    if (e.target?.matches?.('input, textarea, select, [contenteditable]')) return;
+    const act = e.code === (set.code?.('chat') ?? 'Slash') ? chat : e.code === (set.code?.('note') ?? 'KeyN') ? note : null;
+    if (!act) return;
+    e.preventDefault(); e.stopPropagation(); // and "/" doesn't open Firefox's quick find
+    act();
+  }, true);
 
   // ---- settings
   set.section('online', 'Online', [
     { type: 'toggle', label: 'Show other players', get: () => enabled, set: on => {
       enabled = on; store.set('triton.mp', on ? '1' : '0');
-      if (on) { say('Connecting…'); connect(); } else { ws?.close(); say('Offline'); }
-    } },
-    { type: 'text', label: 'Your name', max: 24, placeholder: 'Student', get: () => name, set: n => {
-      name = n.trim().slice(0, 24); store.set('triton.name', name);
-      if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'name', name }));
+      if (on) { shard = 0; tell('Connecting…'); connect(); } else { clearTimeout(retryTimer); if (mode === 'chat') cancel(); if (ws) closed(ws, false); else tell('Offline'); }
     } },
     { type: 'note', get: () => status },
   ]);
-  triton.net = { get others() { return others; }, get id() { return myId; }, get status() { return status; } }; // console handle
+  triton.net = {
+    get others() { return others; }, get id() { return myId; }, get status() { return status; }, get room() { return room; }, get notes() { return notes; },
+    get count() { return ws?.readyState === 1 && myId ? others.size + 1 : 0; }, // people in your room, you included; 0 offline
+    get verified() { return myV; },
+    setName(n) { name = String(n ?? '').trim().slice(0, 24); if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'name', name })); },
+    setLook(l) { if (!LOOK.test(l) || l === look) return; look = l; if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'look', look })); },
+    chat, note, reconnect,
+  };
   connect();
 }

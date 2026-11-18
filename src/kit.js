@@ -12,9 +12,11 @@ import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { Pass, FullScreenQuad } from 'three/addons/postprocessing/Pass.js';
 import { createSky, timeOfDay } from './sky.js';
+import { createLive } from './live.js';
 import { WEATHER } from './clouds.js';
 import { createAvatar } from './player.js';
 import { createSettings } from './settings.js';
+import { createTouch, guardContext, isMobile } from './touch.js';
 
 const V3 = THREE.Vector3;
 
@@ -1093,13 +1095,20 @@ const RIGS = [
 ];
 // vertical fov for a rig: fixed, or derived from its horizontal fov and the window shape (clamped, so a portrait
 // window doesn't balloon and a 32:9 monitor doesn't letterbox the world into a slit)
-const rigFov = R => R.hfov ? Math.min(75, Math.max(44, 2 * Math.atan(Math.tan(R.hfov * Math.PI / 360) * innerHeight / innerWidth) * 180 / Math.PI)) : R.fov;
+// A fixed-fov rig on an upright screen (a phone held in portrait) opens up by the square root of the shape, so the view
+// across stays wide enough to see where you are going (55 -> 75 on a phone, 62 on an upright tablet); landscape: as it was.
+const rigFov = R => R.hfov ? Math.min(75, Math.max(44, 2 * Math.atan(Math.tan(R.hfov * Math.PI / 360) * innerHeight / innerWidth) * 180 / Math.PI))
+  : innerWidth < innerHeight ? Math.min(78, 2 * Math.atan(Math.tan(R.fov * Math.PI / 360) * Math.sqrt(innerHeight / innerWidth)) * 180 / Math.PI) : R.fov;
 const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const damp = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
 const dampAngle = (a, b, rate, dt) => { const d = Math.atan2(Math.sin(b - a), Math.cos(b - a)); return a + d * (1 - Math.exp(-rate * dt)); };
 
 export function createApp(cfg) {
-  const dpr = Math.min(devicePixelRatio, 2);
+  let dpr = Math.min(devicePixelRatio, 2);
+  // Phones and tablets: the same three presets with phone-sized budgets (a 4096 shadow map and 3.7 M HDR pixels are what
+  // gets a tab killed for memory on iOS). Low keeps the screen's sharpness (dpr 2) and saves on scene pixels instead.
+  const MOBILE = isMobile();
+  if (MOBILE) { Object.assign(QUALITY.low, { dpr: 2, px: 0.75e6 }); QUALITY.medium.px = 1.3e6; Object.assign(QUALITY.high, { px: 2.1e6, shadow: 2048 }); }
   // no canvas MSAA: every scene draws into a post target first, so the canvas only ever gets one full-screen quad
   const renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'high-performance' });
   renderer.setPixelRatio(dpr); renderer.setSize(innerWidth, innerHeight);
@@ -1126,7 +1135,7 @@ export function createApp(cfg) {
   const world = { colliders: [], platforms: [], billboards: [], pools: [], shadows: [], solids: [], noCast: [],
     ...(cfg.build ? cfg.build({ scene, camera, renderer }) : buildWorld(scene, cfg)) };
   const heightAt = (x, z, y) => world.height ? world.height(x, z, y) : 0; // y: the asker's height, for stepping onto raised surfaces
-  window.triton = { U, scene, camera, world }; // console handle for live tuning
+  window.triton = { U, scene, camera, world, title: !!document.getElementById('title') }; // console handle for live tuning; title: the title screen is up (ui.js), nothing plays
 
   let mirror = null;
   if (cfg.floor === 'mirror') {
@@ -1176,9 +1185,11 @@ export function createApp(cfg) {
     catch { try { quiet(canvas.requestPointerLock()); } catch {} }
   };
   prompt?.addEventListener('click', () => { requestLock(); prompt.remove(); }); // first click only; after that Esc opens Settings
+  window.triton.requestLock = requestLock; // ui.js: Play on the title screen
 
   let drag = null; // fallback when pointer lock is unavailable
   canvas.addEventListener('mousedown', e => {
+    if (window.triton.title) return;
     if (e.button === 2) { aiming = true; return; }
     if (locked()) { keys['Mouse' + e.button] = true; taps.add('Mouse' + e.button); }
     if (e.button === 0 && locked()) { hookHeld = true; return; }
@@ -1187,12 +1198,15 @@ export function createApp(cfg) {
   addEventListener('mouseup', e => { keys['Mouse' + e.button] = false; if (e.button === 2) aiming = false; if (e.button === 0) hookHeld = false; drag = null; });
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   addEventListener('mousemove', e => {
+    if (window.triton.title) return;
     if (locked()) look(e.movementX, e.movementY);
     else if (drag) { look(e.clientX - drag[0], e.clientY - drag[1]); drag = [e.clientX, e.clientY]; }
   });
-  canvas.addEventListener('wheel', e => { zoom = Math.min(4, Math.max(0.55, zoom * (1 + e.deltaY * 0.001))); }, { passive: true });
+  const zoomBy = k => { if (!window.triton.title) zoom = Math.min(4, Math.max(0.55, zoom * k)); };
+  canvas.addEventListener('wheel', e => zoomBy(1 + e.deltaY * 0.001), { passive: true });
+  const jump = () => { if (avatar?.riding) avatar.hop(); else jumpQueued = true; }; // on the bike: a bunny hop
   addEventListener('keydown', e => {
-    if (e.target?.matches?.('input[type=text],textarea,select')) return; // typing in Settings is not playing
+    if (window.triton.title || e.target?.matches?.('input,textarea,select')) return; // typing in a panel, or the title screen (ui.js), is not playing
     keys[e.code] = true; if (!e.repeat) taps.add(e.code);
     if (e.code === 'Space') e.preventDefault();
     if (e.repeat) return;
@@ -1200,7 +1214,7 @@ export function createApp(cfg) {
     if (fun.is('shoulder', e.code)) side = -side;
     if (avatar && fun.is('ride', e.code)) avatar.toggle(); // mount / dismount (within 2 m)
     if (avatar && fun.is('bike', e.code)) avatar.whistle(); // call the bike to your side
-    if (fun.is('jump', e.code)) jumpQueued = true;
+    if (fun.is('jump', e.code)) jump();
     if (fun.is('firstperson', e.code)) firstPerson = !firstPerson;
     if (IS_LOCAL && e.code === 'KeyP') { // bug reports (local only): copy where you stand (x, feet y, z, ground there) to the clipboard
       const s = `pos ${pos.x.toFixed(1)}, ${pos.y.toFixed(2)}, ${pos.z.toFixed(1)}  ground ${heightAt(pos.x, pos.z).toFixed(2)}  yaw ${yaw.toFixed(2)}`;
@@ -1212,6 +1226,16 @@ export function createApp(cfg) {
   });
   addEventListener('keyup', e => keys[e.code] = false);
   addEventListener('blur', () => { for (const k in keys) keys[k] = false; aiming = false; });
+  // touch.js: the stick, drag-to-look, pinch and the on-screen buttons, through the same state the keys and mouse write
+  const stick = { x: 0, y: 0, on: false }; // the analog stick: x right, y forward, length 0..1
+  const touch = createTouch({
+    canvas, fun, blocked: () => !!window.triton.title, poke: () => { lastInput = performance.now(); },
+    look, zoomBy, jump, setMove: (x, y) => { stick.x = x; stick.y = y; stick.on = x !== 0 || y !== 0; },
+    setHeld: (action, on) => { keys[fun.code(action)] = on; }, tap: action => taps.add(fun.code(action)),
+    bike: () => { if (avatar && !avatar.toggle()) avatar.whistle(); }, // beside it or on it: get on / off; else call it over
+    chat: () => window.triton.net?.chat?.(),
+  });
+  window.triton.touch = touch;
 
   // ---- time of day
   // cfg.tod: a 0-24 h clock (sky.js) driving sun/moon, palette, fog, shadows and uNight. ?t=19.5 in the URL
@@ -1222,9 +1246,12 @@ export function createApp(cfg) {
     relight: () => world.relight?.(), bloom: () => { try { return bloom; } catch { return null; } }, // (declared below)
   }) : null;
   window.triton.tod = day;
+  // live.js: the real time and weather on campus (Settings > Display). ?t= in the URL starts with the live clock off.
+  const live = day ? createLive({ day, scene, U, timeOn: !new URLSearchParams(location.search).has('t') }) : null;
+  window.triton.live = live;
   if (day) addEventListener('keydown', e => {
     if (e.target?.matches?.('input[type=text]')) return;
-    if (fun.is('earlier', e.code) || fun.is('later', e.code)) day.step((fun.is('earlier', e.code) ? -1 : 1) * (e.shiftKey ? 1 : 0.25));
+    if (fun.is('earlier', e.code) || fun.is('later', e.code)) { if (live.time) live.time = false; day.step((fun.is('earlier', e.code) ? -1 : 1) * (e.shiftKey ? 1 : 0.25)); }
   });
 
   // ---- post
@@ -1255,8 +1282,9 @@ export function createApp(cfg) {
   let fpsCap = +(store.get('triton.fpsCap') ?? 60) || 0, lastInput = performance.now();
   for (const ev of ['keydown', 'mousemove', 'mousedown', 'wheel', 'pointerlockchange', 'focus']) addEventListener(ev, () => { lastInput = performance.now(); }, { passive: true });
   const capMs = now => { // the current frame interval target (0: every display frame)
+    if (touch.busy) lastInput = now; // a thumb resting on the stick is input, though it sends no events
     if (!document.hasFocus()) return 1000 / 15;
-    if (now - lastInput > 8000 && !locked()) return 1000 / 30;
+    if (now - lastInput > 8000 && !locked() && !window.triton.title) return 1000 / 30; // (the title flyover keeps its frame rate)
     if (now - lastInput > 8000) return Math.max(fpsCap ? 1000 / fpsCap : 0, 1000 / 30);
     return fpsCap ? 1000 / fpsCap : 0;
   };
@@ -1266,10 +1294,27 @@ export function createApp(cfg) {
   addEventListener('keydown', e => { if (fun.is('fps', e.code) && !e.repeat && !e.target?.matches?.('input[type=text]')) showFps(fpsEl.classList.contains('hidden')); });
   showFps(!!store.get('triton.fps'));
 
-  addEventListener('resize', () => {
-    camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
-    renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
-  });
+  // The window's size and density: a resize, a turned phone, iOS's URL bar sliding away (visualViewport), a move to
+  // another screen or a browser zoom (devicePixelRatio). They arrive together; only a real change resizes anything.
+  let fitW = innerWidth, fitH = innerHeight;
+  const fit = () => {
+    const d = Math.min(devicePixelRatio, 2);
+    if (d === dpr && innerWidth === fitW && innerHeight === fitH) return;
+    fitW = innerWidth; fitH = innerHeight;
+    camera.aspect = fitW / fitH; camera.updateProjectionMatrix();
+    if (d !== dpr) { dpr = d; canvasD = 0; applyRes(); } // (applyRes sizes both)
+    else { renderer.setSize(fitW, fitH); composer.setSize(fitW, fitH); }
+  };
+  addEventListener('resize', fit); window.visualViewport?.addEventListener('resize', fit);
+  addEventListener('orientationchange', () => setTimeout(fit, 300)); // (iOS reports the old size until the turn is done)
+  { const watch = () => matchMedia(`(resolution: ${devicePixelRatio}dppx)`).addEventListener('change', () => { fit(); watch(); }, { once: true }); try { watch(); } catch {} }
+
+  // Where Auto starts: High on a computer. A phone or tablet starts on Medium with pixels to spare (Low on a modest
+  // one, or after this tab lost its drawing context: touch.js guardContext) and Auto raises it only while frames keep up.
+  const lostBefore = (() => { try { return !!sessionStorage.getItem('triton.lost'); } catch { return false; } })();
+  const modest = (navigator.deviceMemory ?? 8) <= 4 || (navigator.hardwareConcurrency ?? 8) <= 4;
+  const autoTier = !MOBILE ? 'high' : modest || lostBefore ? 'low' : 'medium';
+  const startTier = () => { const q = store.get('triton.q'); return TIERS.includes(q) && !lostBefore ? q : autoTier; };
 
   // ---- sun shadow map (orthographic light that follows the player)
   let sun = null;
@@ -1292,7 +1337,7 @@ export function createApp(cfg) {
     }), rt, size };
     U.uCanopyMap.value = sun.canopy.texture;
   };
-  if (cfg.sun) { shadowMap(cfg.sun.size ?? 2048); sun.cam.layers.enable(1);
+  if (cfg.sun) { shadowMap(Math.min(cfg.sun.size ?? 2048, QUALITY[startTier()].shadow)); sun.cam.layers.enable(1);
     const crt = new THREE.WebGLRenderTarget(512, 512); crt.depthTexture = new THREE.DepthTexture(512, 512);
     Object.assign(crt.depthTexture, { compareFunction: THREE.LessEqualCompare, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     sun.char = { rt: crt, cam: new THREE.OrthographicCamera(-3.2, 3.2, 3.2, -3.2, 1, 60) }; U.uCharMap.value = crt.depthTexture;
@@ -1317,8 +1362,8 @@ export function createApp(cfg) {
   // save: only the Settings panel remembers the choice. (triton.setQuality('high') from a console or a test used to be
   // remembered too, which left the page pinned to High with the governor off: hence the new key.)
   const setQuality = (name, save = false) => {
-    mode = name; auto = name === 'auto'; scale = 1; calm = 0; holdUntil = 0; backoff = 12000; if (save) store.set('triton.q', name);
-    setTier(auto ? 'high' : name); fun.refresh?.();
+    mode = name; auto = name === 'auto'; scale = auto && MOBILE ? 0.7 : 1; calm = 0; holdUntil = 0; backoff = 12000; if (save) store.set('triton.q', name);
+    setTier(auto ? autoTier : name); fun.refresh?.();
   };
   window.triton.setQuality = setQuality;
   fun.section('display', 'Display', [
@@ -1327,11 +1372,15 @@ export function createApp(cfg) {
     { type: 'select', label: 'Frame cap', options: Object.entries(CAPS), get: () => fpsCap, set: v => { fpsCap = +v; store.set('triton.fpsCap', String(fpsCap)); } },
     { type: 'toggle', label: 'Show FPS', get: () => !fpsEl.classList.contains('hidden'), set: showFps },
     ...(day ? [
-      { type: 'range', label: 'Time of day', min: 0, max: 24, step: 0.25, get: () => day.hour, set: v => day.set(v), fmt: v => day.label(v) },
-      { type: 'toggle', label: 'Running clock', get: () => !!day.clock, set: v => { day.clock = v; } },
+      { type: 'toggle', label: 'Live Stanford time', get: () => live.time, set: v => { live.time = v; if (v) day.clock = false; fun.refresh(); } },
+      { type: 'range', label: 'Time of day', min: 0, max: 24, step: 0.25, get: () => live.time ? live.realHour() : day.hour, set: v => { if (live.time) live.time = false; day.set(v); }, fmt: v => live.time ? live.clockLabel() : day.label(v) },
+      { type: 'toggle', label: 'Running clock', get: () => !!day.clock, set: v => { day.clock = v; if (v && live.time) live.time = false; fun.refresh(); } },
+      { type: 'toggle', label: 'Live weather', get: () => live.weather, set: v => { live.weather = v; fun.refresh(); } },
+      { type: 'note', get: () => live.status() },
     ] : []),
   ]);
-  day?.onChange(() => fun.refresh());
+  let shownTime = ''; // redraw the panel when the shown time changes (once a minute when live), not on every tick
+  day?.onChange(() => { const t = live?.time ? live.clockLabel() : day.label(day.hour); if (t !== shownTime) { shownTime = t; fun.refresh(); } }); live?.onChange(() => fun.refresh());
   const MIN_SCALE = 0.42; // of the tier's pixels: below this, the next tier down is the better trade
   const govern = (rawDt, cap) => { // called every frame with the real (unclamped) frame time and the cap's interval
     if (rawDt > 0.25 || document.hidden) return; // tab switches / hitches aren't load
@@ -1821,8 +1870,12 @@ export function createApp(cfg) {
 
     // movement relative to camera heading
     const held = { forward: fun.down('forward', keys), back: fun.down('back', keys), left: fun.down('left', keys), right: fun.down('right', keys), sprint: fun.down('sprint', keys) };
-    const f = (held.forward ? 1 : 0) - (held.back ? 1 : 0);
-    const s = (held.right ? 1 : 0) - (held.left ? 1 : 0);
+    let f = (held.forward ? 1 : 0) - (held.back ? 1 : 0), s = (held.right ? 1 : 0) - (held.left ? 1 : 0), gait = 1;
+    if (stick.on && !window.triton.title) { // the touch stick: its angle is the heading, its deflection the pace (a stroll to the full walk speed; the rim sprints)
+      f += stick.y; s += stick.x; gait = Math.min(1, 0.3 + 0.7 * Math.hypot(stick.x, stick.y));
+      if (stick.y > 0.3) held.forward = true; else if (stick.y < -0.45) held.back = true; // the bike takes switches
+      if (stick.x > 0.3) held.right = true; else if (stick.x < -0.3) held.left = true;
+    }
     fwd.set(-Math.sin(yaw), 0, -Math.cos(yaw)); right.set(Math.cos(yaw), 0, -Math.sin(yaw));
     wish.copy(fwd).multiplyScalar(f).addScaledVector(right, s);
     const riding = !!avatar?.busy; // on the bike (or getting on/off): W/S/A/D drive the bike instead
@@ -1830,6 +1883,7 @@ export function createApp(cfg) {
     if (moving) wishDir.copy(wish).normalize(); else wishDir.set(0, 0, 0);
     let sprint = moving && !aiming && held.sprint && mv.charge === 0 && mv.mode !== 'wall';
     if (moving) wish.normalize().multiplyScalar(aiming ? 2.6 : mv.charge > 0 ? 1.4 : sprint ? (fun?.on ? cfg.funSprint ?? cfg.sprintSpeed ?? 7.5 : cfg.sprintSpeed ?? 7.5) : fun?.on ? cfg.funWalk ?? cfg.walkSpeed ?? 2.4 : cfg.walkSpeed ?? 2.4); // a quick walk; Shift runs; with Fun mode on, Shift is a superhuman dash
+    if (moving && gait < 1 && !sprint) wish.multiplyScalar(gait);
     mv.t += dt; mv.contactT += dt; mv.webCD -= dt; mv.wallCD -= dt; mv.ledgeCD -= dt;
     mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
     if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either
@@ -1920,7 +1974,7 @@ export function createApp(cfg) {
     ghost.visible = ghostFade > 0; ghost.material.opacity = ghostFade * ghostFade;
     // first person: the eye sits just in front of the head (the body is hidden so it never fills the lens); on the
     // bike the view drifts back to the handlebars' heading while you ride, so steering stays natural
-    if (avatar) avatar.body.visible = !firstPerson || !!window.triton.freeCam;
+    if (avatar) avatar.body.visible = (!firstPerson || !!window.triton.freeCam) && !window.triton.hideAvatar; // hideAvatar: the title flyover (ui.js)
     if (firstPerson) {
       if (riding && avatar.speed > 1) yaw = dampAngle(yaw, facing - Math.PI, 3, dt);
       if (avatar) avatar.chest(eye).add(back.set(0, 0.47, 0)); else eye.set(pos.x, pos.y + 1.62, pos.z);
@@ -1968,7 +2022,7 @@ export function createApp(cfg) {
     lastDraw = iv && el < iv * 2 ? lastDraw + iv : now; // on schedule: stay on the grid; fell behind: restart from now
     frame();
   };
-  setQuality(store.get('triton.q') || 'auto');
+  setQuality(lostBefore ? 'auto' : store.get('triton.q') || 'auto');
   { const t0 = performance.now();
     // Compile for where things are really drawn. The scene goes to a render target (linear output), not the canvas: compiled for the
     // canvas, every program was the wrong variant, so the first frame built the visible ones again, synchronously, and each kind first
@@ -1995,6 +2049,8 @@ export function createApp(cfg) {
     return `.snaps/${name}.png`;
   };
   window.triton.step = (frames = 1) => { for (let i = 0; i < frames; i++) frame(0, true); }; // debug: advance 1/30 s frames, no PNG
+  // a lost drawing context (a phone short of memory, a GPU reset): stop and say so; the reload starts on a lighter quality
+  guardContext(canvas, { lost: () => renderer.setAnimationLoop(null) });
   // Debug: GPU-synced frame cost (readPixels blocks until the frame is done), plus draw calls/triangles
   // summed over every pass (shadow, scene, post). Works whether or not the tab is painting.
   window.triton.renderer = renderer; window.triton.composer = composer; window.triton.passes = { bloom, diffusion, post };

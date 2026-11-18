@@ -1274,3 +1274,31 @@ The first pass listed photos as viewed when the image reads had returned "media 
   with reuse on and off.
 - player.js poseFoot 'launch': 45% of web-zip launches blend in the frog tuck (poseFlight v0) between the yank and the landing.
 - (fun tuning) stanford.js funSprint 16 -> 12; kit.js fun momentum boost (mv.carry) holds 4 s (mv.carryT, restarted only when a boost adds speed), then eases off exponentially.
+
+## main 2026-11-18 12:10: live Stanford time + weather
+- New `src/live.js`: the game clock follows the real time on campus (America/Los_Angeles). sky.js's model day (21 June)
+  is mapped piecewise so real sunrise / solar noon / sunset land on the model's (NOAA sun times; today 06:51 / 11:54 / 16:57).
+- Real weather from Open-Meteo (no key, CORS), refreshed every 30 min and eased in over ~30 s: cloud cover, fog (from
+  visibility, Koschmieder), rain (WMO code + precipitation), wind for the rain slant.
+- `sky.js` `weatherPalette()` after tweakPalette: cover, grey flat light under a deck (sky/sun/shadow/gold/halo), the cloud
+  panorama blended into the grey sky, fog, early lamps, no stars. `day.weather` / `day.reweather()` drive it.
+- Rain: one LineSegments (7000 streaks, 1 draw call) wrapped round the camera, hidden when dry.
+- Settings > Display: Live Stanford time, Live weather, a status note. Dragging the time slider, the Time keys or
+  Running clock turn live time off. `?t=` starts with live time off. Console: `triton.live.force({cloud:1, rain:.7, fog:.2})`, `triton.live.refresh()`.
+- Bench (hidden pane, noisy): dry ~32 ms vs rain 28-36 ms; no measurable cost. GL error 0, no console errors.
+- Gaps: the sun's noon height is still June's (Nov sun is ~33 deg up, not 76); no wet ground / puddles / splashes; rain
+  falls under arcades and roofs.
+
+## player 2026-11-18: customisable student (looks)
+- `src/player.js` only. `DEFAULT_LOOK = 'mh2a1f199a1a1f'`, `parseLook(s)`, `buildStudent(seed, look)`; `createAvatar` reads
+  `localStorage['triton.look']` itself and its api gains `setLook(str)` + `look`; `remoteStudent(scene, seed, look)` gains `setLook(look)` + `look`
+  (a full reset for pooled rigs: no look = default, hood down; skin stays seed-based).
+- A look change swaps only the merged geometry: the SkinnedMesh, skeleton and bones stay, so `avatar.body`, `bones`, `hand()`, `chest()`,
+  swim.js and the shadow pass keep their references. ~2.4 ms per `setLook`; old geometry disposed. One new bone, `pony` (child of head).
+- Tee: short sleeves over bare arms, crew-neck ring, no hood/pocket, slimmer torso; `hood()` does nothing on a tee. Female: ponytail with a tie in
+  the top's colour (tucks away under a raised hood), jaw-length side locks, side-swept fringe, narrower shoulders, slight waist taper, slimmer limbs.
+  Shades derive from the clothing colour (`shade(c, 0.6)`; the default keeps its exact constants); the S print turns cardinal on pale tops.
+- Numbers: still 1 draw call per student, ~1.8k triangles. `triton.bench(40)` was too noisy to compare (9-49 ms for the same look, other agents
+  loading the machine); default vs female tee in one session: 9.1 / 12.7 / 14.2 ms (default, tee, default again). GL error 0, no console errors.
+- Gaps: from straight behind the ponytail mostly hides behind the head (reads from the side and 3/4); it can dip into the hood roll when the head
+  tips far back; the glider stays cardinal/white whatever the look; remote players do not show a raised hood or bikes (as before).

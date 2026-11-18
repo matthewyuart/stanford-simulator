@@ -1,66 +1,297 @@
 // Cloudflare Worker for the public site. Static files (dist/) are served by Cloudflare directly and never reach this
-// code; only /api/* does (wrangler.jsonc run_worker_first). Each room is one Durable Object holding the live players.
+// code; only /api/* does (wrangler.jsonc run_worker_first). Two Durable Object classes:
+//   Room    one per world shard (campus, campus-2 … campus-8): the live players. Stores nothing.
+//   Campus  a singleton ("main") with SQLite: one-time sign-in codes and the notes pinned to places.
 //
-// Wire format (little-endian). Text frames are JSON, binary frames are positions. src/net.js has the other half.
+// ---- WebSocket: /api/mp/ws?room=&name=&look=   (little-endian; text frames are JSON; src/net.js has the other half)
 //   client -> room  binary, 16 bytes: u8 1 | u8 flags | u16 yaw | f32 x | f32 y | f32 z
-//                   text: {"t":"name","name":"..."}     "ping" (answered without waking the room)
+//                   {"t":"name","name"}  {"t":"look","look"}  {"t":"say","text"}  "ping" (answered without waking the room)
 //   room -> client  binary: u8 2 | u8 0 | u16 count | count * (u16 id | u16 yaw | u8 flags | f32 x | f32 y | f32 z)
-//                   text: {"t":"welcome","id","players":[{id,name}]} {"t":"join","id","name"} {"t":"leave","id"} {"t":"name","id","name"}
-//                   {"t":"full"} then close code 4001
+//                     flags bit 0 = riding, bit 7 = this player left your range (forget their position)
+//                   {"t":"welcome","id","v","room","players":[{id,name,look,v}]}  {"t":"join","id","name","look","v"}
+//                   {"t":"leave","id"}  {"t":"name","id","name"}  {"t":"look","id","look"}  {"t":"say","id","text"}
+//                   {"t":"note","note":{…}}  {"t":"unnote","id"}  {"t":"err","code":"stanford"|"slow"|"blocked"|"ip"}
+//                   {"t":"full"} then close 4001; too many sockets from one address: err "ip" then close 4003
+//   v = signed in with a Stanford address (read from the session cookie on the upgrade). Only they can "say".
 //
-// Cost shape: a lone player's connection hibernates (no duration billed), the tick runs only with 2+ players, and a
-// tick sends only the players who moved. Incoming messages bill at 20:1 and outgoing ones are free, so the room
-// batches: N players cost N incoming messages per tick, whatever N is.
+// ---- HTTP: all JSON, no-store. POST/DELETE need a same-host Origin; POST needs content-type application/json, body <= 1 KB.
+//   GET    /api/mp/status           {ok}
+//   GET    /api/me                  {user: null | {email, stanford}, auth: configured?}
+//   POST   /api/auth/start          {email} -> {ok}            (mails a 6-digit code; DEV_AUTH adds dev_code)
+//   POST   /api/auth/verify         {email, code} -> {user}    (sets the ss cookie)
+//   POST   /api/auth/logout         -> {ok}
+//   GET    /api/notes               {notes:[{id,x,y,z,text,name,place,at}]}   (cached ~20 s)
+//   POST   /api/notes               {text,x,y,z,place,name} -> {note}         (Stanford only)
+//   DELETE /api/notes/<id>          -> {ok}                                   (author only)
+//   POST   /api/notes/<id>/report   -> {ok}                                   (signed in; 3 reporters hide it)
+//
+// Cost shape: a quiet room hibernates (no duration billed): the tick runs only with 2+ players and stops after 3 s
+// with nobody moving. Incoming socket messages bill at 20:1 and outgoing ones are free, so the room batches positions
+// and note changes are pushed down the sockets instead of polled. No email address is stored: the session is a signed
+// cookie, codes are kept as HMACs, and a note's author is an HMAC id.
 import { DurableObject } from 'cloudflare:workers';
 
-const MAX_PLAYERS = 32, TICK_MS = 100, MAX_MSGS_PER_SEC = 40, STRIKES_TO_KICK = 200;
+const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 4;
+const TICK_MS = 100, IDLE_TICKS = 30, MAX_MSGS_PER_SEC = 40, STRIKES_TO_KICK = 200, MAX_TEXT_FRAME = 400;
 const STATE_BYTES = 16, ENTRY_BYTES = 17, BOUND = 3000; // the map is +-2400 m
-const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
-const cleanName = (s, id) => String(s ?? '').replace(/[\p{C}<>&"]/gu, '').trim().slice(0, 24) || `Student ${id}`;
+const SHARDS = ['campus', 'campus-2', 'campus-3', 'campus-4', 'campus-5', 'campus-6', 'campus-7', 'campus-8'];
+const DEFAULT_LOOK = 'mh2a1f199a1a1f', LOOK = /^[mf][ht][0-9a-f]{12}$/;
+const OTP_MS = 10 * 60e3, OTP_SENDS = 3, OTP_TRIES = 5, SESSION_S = 30 * 86400;
+const NOTE_TTL = 14 * 86400e3, NOTE_GAP = 30e3, NOTES_PER_USER = 20, NOTES_MAX = 400, NOTE_SPACING = 4, NOTE_BOUND = 2500, REPORTS_TO_HIDE = 3;
+const NOTES_CACHE_S = 20;
+
+// ---- small helpers
+const HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
+const json = (body, status = 200, extra) => new Response(JSON.stringify(body), { status, headers: { ...HEADERS, ...extra } });
+const enc = new TextEncoder();
+const hex = bytes => [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, '0')).join('');
+const b64u = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+// user text: no control or markup characters, single spaces, cut by code point so no half emoji
+const clean = (s, max) => [...String(s ?? '').replace(/[\p{C}<>&"]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
+// a short list of severe slurs and "kill yourself"; matched after folding accents and common letter swaps
+const SLURS = /\bn+[i1]+gg+(?:er|a|uh)s?\b|\bfagg?(?:ot|it)s?\b|\bk[i1]kes?\b|\bch[i1]nks?\b|\bsp[i1]cs?\b|\bwetbacks?\b|\btrann(?:y|ies)\b|\bretards?\b|\bcoons?\b|\bkys\b|\bkill (?:yo)?ur ?sel(?:f|ves)\b/;
+const SWAPS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i' };
+const foul = s => SLURS.test(String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[013457@$!]/g, c => SWAPS[c]));
+const cleanName = (s, id) => { const n = clean(s, 24); return n && !foul(n) ? n : `Student ${id}`; };
+const isLocal = url => url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+const devMode = (env, url) => env.DEV_AUTH === '1' && isLocal(url); // never on a public host, whatever the variables say
+
+// ---- signing: one HMAC-SHA256 key from the SESSION_SECRET secret. No secret, no sessions (never a built-in key in production).
+let keyCache = { secret: '', key: null };
+async function keyOf(env, url) {
+  const secret = env.SESSION_SECRET || (devMode(env, url) ? 'dev-only-not-a-secret' : '');
+  if (!secret) return null;
+  if (keyCache.secret !== secret) keyCache = { secret, key: await crypto.subtle.importKey('raw', enc.encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']) };
+  return keyCache.key;
+}
+const mac = async (key, s) => new Uint8Array(await crypto.subtle.sign('HMAC', key, enc.encode(s)));
+async function readUser(request, key) { // the verified cookie payload { e, s, u, x }, or null
+  const m = /(?:^|;\s*)ss=([\w-]{1,600})\.([\w-]{20,60})(?:;|$)/.exec(request.headers.get('cookie') ?? '');
+  if (!m || !key) return null;
+  try {
+    if (!await crypto.subtle.verify('HMAC', key, unb64u(m[2]), enc.encode(m[1]))) return null; // constant-time
+    const p = JSON.parse(new TextDecoder().decode(unb64u(m[1])));
+    return typeof p?.e === 'string' && typeof p.u === 'string' && p.x > Date.now() / 1000 ? p : null;
+  } catch { return null; }
+}
+const cookie = (url, value, maxAge) => `ss=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${url.protocol === 'http:' && isLocal(url) ? '' : '; Secure'}`;
+
+// ---- request guards
+async function limited(env, binding, key) { // Workers Rate Limiting; no binding (plain local runs) means no limit
+  const rl = env[binding]; if (!rl) return false;
+  try { return !(await rl.limit({ key })).success; } catch { return false; }
+}
+function sameOrigin(request, url, env) {
+  const origin = request.headers.get('origin'); if (!origin) return false;
+  try { return new URL(origin).host === url.host || (env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).includes(origin); } catch { return false; }
+}
+async function readJson(request) { // a small JSON object, or null
+  if (!/^application\/json\b/i.test(request.headers.get('content-type') ?? '')) return null;
+  const reader = request.body?.getReader(), parts = []; let n = 0;
+  while (reader) {
+    const { done, value } = await reader.read(); if (done) break;
+    if ((n += value.length) > 1024) { reader.cancel().catch(() => {}); return null; }
+    parts.push(value);
+  }
+  if (!n) return {};
+  const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; }
+  try { const v = JSON.parse(new TextDecoder().decode(all)); return v && typeof v === 'object' && !Array.isArray(v) ? v : null; } catch { return null; }
+}
+
+// ---- mail: Cloudflare Email Service binding first, then Resend. Plain text, nothing else in it.
+const canMail = env => !!(env.MAIL_FROM && (env.EMAIL?.send || env.RESEND_API_KEY));
+async function sendCode(env, to, code) {
+  const from = env.MAIL_FROM, subject = `Your Stanford Simulator code is ${code}`, text = `Your Stanford Simulator code is ${code}. It expires in 10 minutes.`;
+  if (env.EMAIL?.send) {
+    const named = /^\s*(.*?)\s*<([^<>]+)>\s*$/.exec(from);
+    try { await env.EMAIL.send({ to, from: named?.[1] ? { email: named[2], name: named[1] } : named?.[2] ?? from, subject, text }); return true; }
+    catch (e) { console.error('mail: email service failed', e?.code ?? e?.name); }
+  }
+  if (env.RESEND_API_KEY) {
+    const r = await fetch('https://api.resend.com/emails', { method: 'POST', headers: { authorization: `Bearer ${env.RESEND_API_KEY}`, 'content-type': 'application/json' }, body: JSON.stringify({ from, to: [to], subject, text }) }).catch(() => null);
+    if (r?.ok) return true;
+    console.error('mail: resend failed', r?.status ?? 'network');
+  }
+  return false;
+}
+function newCode() { // 6 digits, every value equally likely
+  const a = new Uint32Array(1);
+  do crypto.getRandomValues(a); while (a[0] >= 4294000000);
+  return String(a[0] % 1e6).padStart(6, '0');
+}
+const EMAIL = /^[a-z0-9._%+-]{1,64}@((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})$/;
+const parseEmail = v => { const e = typeof v === 'string' ? v.trim().toLowerCase() : ''; return e.length <= 254 && EMAIL.test(e) ? e : null; };
+const isStanford = email => ['stanford.edu', 'alumni.stanford.edu'].includes(email.slice(email.indexOf('@') + 1));
+
+// ---- notes list: this isolate remembers it, then the colo's cache, then the Campus object
+let notesMemo = { at: 0, body: '' };
+const notesKey = url => new Request(`${url.origin}/api/notes`);
+async function notesBody(env, url, ctx) {
+  const now = Date.now();
+  if (now - notesMemo.at < NOTES_CACHE_S * 1000) return notesMemo.body;
+  const hit = await caches.default.match(notesKey(url)).catch(() => null);
+  let body = hit && await hit.text();
+  if (!body) {
+    body = JSON.stringify({ notes: await campus(env).noteList() });
+    ctx.waitUntil(caches.default.put(notesKey(url), new Response(body, { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${NOTES_CACHE_S}` } })).catch(() => {}));
+  }
+  notesMemo = { at: now, body };
+  return body;
+}
+function notesChanged(env, url, ctx, push) { // drop the caches here and tell every room, so clients need no fast polling
+  notesMemo.at = 0;
+  ctx.waitUntil(caches.default.delete(notesKey(url)).catch(() => {}));
+  const text = JSON.stringify(push);
+  ctx.waitUntil(Promise.allSettled(SHARDS.map(name => env.ROOMS.get(env.ROOMS.idFromName(name)).poke(text))));
+}
+const campus = env => env.CAMPUS.get(env.CAMPUS.idFromName('main'));
 
 export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === '/api/mp/status') return json({ ok: true }); // costs no Durable Object request
-    if (url.pathname !== '/api/mp/ws') return json({ error: 'not found' }, 404);
-    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return json({ error: 'websocket only' }, 426);
-    // browsers always send Origin: only this site's own pages (and any listed in ALLOWED_ORIGINS) may connect
-    const origin = request.headers.get('origin'), allowed = (env.ALLOWED_ORIGINS ?? '').split(',').map(s => s.trim()).filter(Boolean);
-    if (origin && new URL(origin).host !== url.host && !allowed.includes(origin)) return json({ error: 'forbidden origin' }, 403);
-    const room = /^[a-z0-9-]{1,32}$/.test(url.searchParams.get('room') ?? '') ? url.searchParams.get('room') : 'campus';
-    return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(request);
+  async fetch(request, env, ctx) {
+    try { return await route(request, env, ctx); }
+    catch (e) { console.error('api error', e?.message); return json({ error: 'server error' }, 500); }
   },
 };
 
+async function route(request, env, ctx) {
+  const url = new URL(request.url), path = url.pathname, method = request.method, dev = devMode(env, url);
+  const ip = (dev && url.searchParams.get('devip')) || request.headers.get('cf-connecting-ip') || 'local';
+  const busy = () => json({ error: 'slow down' }, 429, { 'retry-after': '30' });
+
+  if (path === '/api/mp/ws') {
+    if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return json({ error: 'websocket only' }, 426);
+    // browsers always send Origin: only this site's own pages (and any listed in ALLOWED_ORIGINS) may connect
+    if (request.headers.get('origin') && !sameOrigin(request, url, env)) return json({ error: 'forbidden origin' }, 403);
+    if (await limited(env, 'RL_WS', ip)) return busy();
+    const key = await keyOf(env, url), user = await readUser(request, key);
+    const asked = url.searchParams.get('room') ?? '';
+    const room = SHARDS.includes(asked) || (dev && /^smoke-[a-z0-9-]{1,24}$/.test(asked)) ? asked : 'campus';
+    // what the room may trust is set here; anything the client sent under these names is dropped first
+    const headers = new Headers(request.headers);
+    for (const h of ['cookie', 'x-ss-v', 'x-ss-ip', 'x-ss-room']) headers.delete(h);
+    if (user?.s) headers.set('x-ss-v', '1');
+    headers.set('x-ss-ip', hex(key ? await mac(key, 'ip:' + ip) : await crypto.subtle.digest('SHA-256', enc.encode(ip))).slice(0, 16));
+    headers.set('x-ss-room', room);
+    return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(new Request(request, { headers }));
+  }
+
+  const auth = path.startsWith('/api/auth/'), notes = path === '/api/notes' || path.startsWith('/api/notes/');
+  const write = method !== 'GET' && method !== 'HEAD';
+  if (write && !sameOrigin(request, url, env)) return json({ error: 'forbidden origin' }, 403);
+  if (await limited(env, auth ? 'RL_AUTH' : notes && write ? 'RL_WRITE' : 'RL_API', ip)) return busy();
+
+  if (path === '/api/mp/status') return json({ ok: true }); // costs no Durable Object request
+  const key = await keyOf(env, url);
+
+  if (path === '/api/me') {
+    if (method !== 'GET') return json({ error: 'method' }, 405);
+    const u = await readUser(request, key);
+    return json({ user: u ? { email: u.e, stanford: !!u.s } : null, auth: !!key && (dev || canMail(env)) });
+  }
+
+  if (auth) {
+    if (method !== 'POST') return json({ error: 'method' }, 405);
+    if (!key) return json({ error: 'auth not configured' }, 503);
+    const body = await readJson(request); if (!body) return json({ error: 'bad request' }, 400);
+    if (path === '/api/auth/logout') return json({ ok: true }, 200, { 'set-cookie': cookie(url, '', 0) });
+    const email = parseEmail(body.email); if (!email) return json({ error: 'email' }, 400);
+    const eh = hex(await mac(key, 'email:' + email));
+    if (path === '/api/auth/start') {
+      if (!dev && !canMail(env)) return json({ error: 'auth not configured' }, 503);
+      const code = newCode(), ch = hex(await mac(key, `code:${eh}:${code}`));
+      const fresh = await campus(env).otpStart(eh, ch); // false: this address had its 3 codes for now (the answer stays the same)
+      if (dev) return json({ ok: true, dev_code: fresh ? code : null });
+      if (fresh && !await sendCode(env, email, code)) return json({ error: 'mail failed' }, 503);
+      return json({ ok: true });
+    }
+    if (path === '/api/auth/verify') {
+      const code = typeof body.code === 'string' ? body.code.trim() : '';
+      if (!/^\d{6}$/.test(code) || !await campus(env).otpVerify(eh, hex(await mac(key, `code:${eh}:${code}`)))) return json({ error: 'code' }, 401);
+      const stanford = isStanford(email);
+      const payload = b64u(enc.encode(JSON.stringify({ e: email, s: stanford, u: eh.slice(0, 16), x: Math.floor(Date.now() / 1000) + SESSION_S })));
+      return json({ user: { email, stanford } }, 200, { 'set-cookie': cookie(url, `${payload}.${b64u(await mac(key, payload))}`, SESSION_S) });
+    }
+    return json({ error: 'not found' }, 404);
+  }
+
+  if (notes) {
+    const m = /^\/api\/notes(?:\/([a-z0-9]{8,16})(\/report)?)?$/.exec(path);
+    if (!m) return json({ error: 'not found' }, 404);
+    const [, id, report] = m;
+    if (!id && method === 'GET') return new Response(await notesBody(env, url, ctx), { headers: HEADERS });
+    const user = await readUser(request, key);
+    if (!user) return json({ error: 'sign in' }, 401);
+    if (!id && method === 'POST') {
+      if (!user.s) return json({ error: 'stanford' }, 403);
+      const b = await readJson(request); if (!b) return json({ error: 'bad request' }, 400);
+      const text = clean(b.text, 140), place = clean(b.place, 48), name = clean(b.name, 24) || 'Student';
+      const x = +b.x, y = +b.y, z = +b.z;
+      if (typeof b.text !== 'string' || !text || !place) return json({ error: 'text' }, 400);
+      if (!(Math.abs(x) <= NOTE_BOUND && Math.abs(z) <= NOTE_BOUND && y > -200 && y < 2000)) return json({ error: 'position' }, 400);
+      if (foul(text) || foul(place) || foul(name)) return json({ error: 'blocked' }, 400);
+      const r = await campus(env).noteAdd({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, z: Math.round(z * 10) / 10, text, name, place, u: user.u });
+      if (r.error) return json({ error: r.error }, r.error === 'near' ? 409 : 429);
+      notesChanged(env, url, ctx, { t: 'note', note: r.note });
+      return json({ note: r.note });
+    }
+    if (id && !report && method === 'DELETE') {
+      if (!await campus(env).noteDelete(id, user.u)) return json({ error: 'not found' }, 404);
+      notesChanged(env, url, ctx, { t: 'unnote', id });
+      return json({ ok: true });
+    }
+    if (id && report && method === 'POST') {
+      if (!await readJson(request)) return json({ error: 'bad request' }, 400);
+      const r = await campus(env).noteReport(id, user.u);
+      if (!r) return json({ error: 'not found' }, 404);
+      if (r.hidden) notesChanged(env, url, ctx, { t: 'unnote', id });
+      return json({ ok: true });
+    }
+    return json({ error: 'method' }, 405);
+  }
+  return json({ error: 'not found' }, 404);
+}
+
+// One world shard. Everything is in memory; a socket's attachment carries what must survive hibernation.
 export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
-    this.players = new Map(); // ws -> { id, name, state (a DataView of the last position) | null, dirty, window, count, strikes }
-    this.timer = null;
+    this.players = new Map(); // ws -> record()
+    this.timer = null; this.idle = 0; this.filtered = false;
+    this.scratch = new DataView(new ArrayBuffer(4 + MAX_PLAYERS * ENTRY_BYTES));
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); // keepalive that doesn't wake the room
-    for (const ws of ctx.getWebSockets()) { // back from hibernation: sockets survive, memory doesn't. Positions get resent on the next move.
+    for (const ws of ctx.getWebSockets()) { // back from hibernation: sockets survive, memory doesn't
       const a = ws.deserializeAttachment();
-      if (a) this.players.set(ws, this.record(a.id, a.name));
+      if (a) this.players.set(ws, this.record(a));
     }
   }
 
-  record(id, name) { return { id, name, state: null, dirty: false, window: 0, count: 0, strikes: 0 }; }
+  record(a) {
+    const s = a.p;
+    return { id: a.id, name: a.name, look: a.look, v: !!a.v, ip: a.ip, has: !!s, x: s?.[0] ?? 0, y: s?.[1] ?? 0, z: s?.[2] ?? 0, yaw: s?.[3] ?? 0, flags: s?.[4] ?? 0,
+      dirty: false, saved: !!s, view: new Set(), window: 0, count: 0, strikes: 0, sayAt: 0, sayN: 0, minAt: 0, minN: 0 };
+  }
+  attach(ws, p) { p.saved = true; try { ws.serializeAttachment({ id: p.id, name: p.name, look: p.look, v: p.v, ip: p.ip, p: p.has ? [p.x, p.y, p.z, p.yaw, p.flags] : null }); } catch {} }
 
   async fetch(request) {
-    const { 0: client, 1: server } = new WebSocketPair();
+    const { 0: client, 1: server } = new WebSocketPair(), accept = () => new Response(null, { status: 101, webSocket: client });
     this.ctx.acceptWebSocket(server);
-    if (this.players.size >= MAX_PLAYERS) { server.send(JSON.stringify({ t: 'full' })); server.close(4001, 'room full'); return new Response(null, { status: 101, webSocket: client }); }
-    const used = new Set([...this.players.values()].map(p => p.id));
+    if (this.players.size >= MAX_PLAYERS) { server.send(JSON.stringify({ t: 'full' })); server.close(4001, 'room full'); return accept(); }
+    const ip = request.headers.get('x-ss-ip') ?? ''; let same = 0;
+    for (const p of this.players.values()) if (p.ip === ip) same++;
+    if (ip && same >= MAX_PER_IP) { server.send(JSON.stringify({ t: 'err', code: 'ip' })); server.close(4003, 'too many connections'); return accept(); }
+    const used = new Set(); for (const p of this.players.values()) used.add(p.id);
     let id = 1; while (used.has(id)) id++;
-    const name = cleanName(new URL(request.url).searchParams.get('name'), id);
-    server.serializeAttachment({ id, name });
-    const roster = [...this.players.values()].map(p => ({ id: p.id, name: p.name }));
-    this.players.set(server, this.record(id, name));
-    server.send(JSON.stringify({ t: 'welcome', id, players: roster }));
-    this.broadcast(JSON.stringify({ t: 'join', id, name }), server);
-    for (const p of this.players.values()) if (p.state) p.dirty = true; // the newcomer needs everyone's position
+    const q = new URL(request.url).searchParams, look = LOOK.test(q.get('look') ?? '') ? q.get('look') : DEFAULT_LOOK;
+    const p = this.record({ id, name: cleanName(q.get('name'), id), look, v: request.headers.get('x-ss-v') === '1', ip, p: null });
+    const roster = []; for (const o of this.players.values()) roster.push({ id: o.id, name: o.name, look: o.look, v: o.v });
+    this.attach(server, p);
+    this.players.set(server, p);
+    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, room: request.headers.get('x-ss-room') ?? '', players: roster }));
+    this.broadcast(JSON.stringify({ t: 'join', id, name: p.name, look, v: p.v }), server);
+    if (!this.filtered) for (const o of this.players.values()) if (o.has) o.dirty = true; // the newcomer needs everyone's position
     this.schedule();
-    return new Response(null, { status: 101, webSocket: client });
+    return accept();
   }
 
   async webSocketMessage(ws, msg) {
@@ -69,23 +300,46 @@ export class Room extends DurableObject {
     if (now - p.window >= 1000) { p.window = now; p.count = 0; }
     if (++p.count > MAX_MSGS_PER_SEC) { if (++p.strikes > STRIKES_TO_KICK) ws.close(1008, 'too many messages'); return; }
     if (typeof msg === 'string') {
-      if (msg.length > 200) return;
+      if (msg.length > MAX_TEXT_FRAME) return;
       let m; try { m = JSON.parse(msg); } catch { return; }
       if (m?.t === 'name') {
-        p.name = cleanName(m.name, p.id);
-        ws.serializeAttachment({ id: p.id, name: p.name });
+        p.name = cleanName(m.name, p.id); this.attach(ws, p);
         this.broadcast(JSON.stringify({ t: 'name', id: p.id, name: p.name }));
-      }
-      return;
+      } else if (m?.t === 'look') {
+        if (typeof m.look !== 'string' || !LOOK.test(m.look) || m.look === p.look) return;
+        p.look = m.look; this.attach(ws, p);
+        this.broadcast(JSON.stringify({ t: 'look', id: p.id, look: p.look }));
+      } else if (m?.t === 'say') this.say(ws, p, m.text, now);
+      return; // other types: ignored
     }
     if (msg.byteLength !== STATE_BYTES) return;
     const d = new DataView(msg);
     if (d.getUint8(0) !== 1) return;
     const x = d.getFloat32(4, true), y = d.getFloat32(8, true), z = d.getFloat32(12, true);
     if (!(Math.abs(x) <= BOUND && Math.abs(z) <= BOUND && y > -200 && y < 2000)) return; // also rejects NaN
-    p.state = d; p.dirty = true;
+    p.x = x; p.y = y; p.z = z; p.yaw = d.getUint16(2, true); p.flags = d.getUint8(1) & 0x7f; p.has = true; p.dirty = true; p.saved = false;
+    if (!this.timer && this.players.size < 2) this.attach(ws, p); // alone: no tick will save it
     this.schedule(); // the timer doesn't survive hibernation
   }
+
+  say(ws, p, raw, now) { // relayed to people nearby, kept nowhere
+    const tell = code => { try { ws.send(JSON.stringify({ t: 'err', code })); } catch {} };
+    if (!p.v) return tell('stanford');
+    if (typeof raw !== 'string') return;
+    if (now - p.sayAt >= 1000) { p.sayAt = now; p.sayN = 0; }
+    if (now - p.minAt >= 60000) { p.minAt = now; p.minN = 0; }
+    if (p.sayN >= 4 || p.minN >= 30) return tell('slow');
+    p.sayN++; p.minN++;
+    const text = clean(raw, 120);
+    if (text && foul(text)) return tell('blocked');
+    const out = JSON.stringify({ t: 'say', id: p.id, text }), r2 = SAY_RANGE * SAY_RANGE;
+    for (const [to, q] of this.players) {
+      if (q === p || (p.has && q.has && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 > r2)) continue;
+      try { to.send(out); } catch {}
+    }
+  }
+
+  poke(text) { this.broadcast(text); } // from the Worker: a note was added or removed
 
   async webSocketClose(ws, code, reason) { this.drop(ws); try { ws.close(code === 1005 || code === 1006 ? 1000 : code, reason); } catch {} }
   async webSocketError(ws) { this.drop(ws); }
@@ -93,6 +347,7 @@ export class Room extends DurableObject {
   drop(ws) {
     const p = this.players.get(ws); if (!p) return;
     this.players.delete(ws);
+    for (const o of this.players.values()) o.view.delete(p.id); // ids are reused
     this.broadcast(JSON.stringify({ t: 'leave', id: p.id }));
     this.schedule();
   }
@@ -101,22 +356,119 @@ export class Room extends DurableObject {
     for (const ws of this.players.keys()) if (ws !== except) { try { ws.send(data); } catch {} }
   }
 
-  schedule() { // the tick keeps the room awake, so it only runs while there is somebody to tell
-    if (this.players.size >= 2 && !this.timer) this.timer = setInterval(() => this.tick(), TICK_MS);
-    else if (this.players.size < 2 && this.timer) { clearInterval(this.timer); this.timer = null; }
+  schedule() { // the tick keeps the room awake, so it only runs while there is somebody to tell and something to say
+    if (this.players.size >= 2 && !this.timer) { this.idle = 0; this.timer = setInterval(() => this.tick(), TICK_MS); }
+    else if (this.players.size < 2 && this.timer) this.rest();
+  }
+  rest() { // stop ticking so the room can hibernate; positions go into the attachments first
+    clearInterval(this.timer); this.timer = null;
+    for (const [ws, p] of this.players) if (p.has && !p.saved) this.attach(ws, p);
+  }
+
+  entry(d, o, p, gone) {
+    d.setUint16(o, p.id, true); d.setUint16(o + 2, p.yaw, true); d.setUint8(o + 4, gone ? p.flags | 0x80 : p.flags);
+    d.setFloat32(o + 5, p.x, true); d.setFloat32(o + 9, p.y, true); d.setFloat32(o + 13, p.z, true);
   }
 
   tick() {
-    const moved = [...this.players.values()].filter(p => p.dirty && p.state);
-    if (!moved.length) return;
-    const buf = new ArrayBuffer(4 + moved.length * ENTRY_BYTES), d = new DataView(buf);
-    d.setUint8(0, 2); d.setUint16(2, moved.length, true);
-    moved.forEach((p, i) => {
-      const o = 4 + i * ENTRY_BYTES, s = p.state;
-      d.setUint16(o, p.id, true); d.setUint16(o + 2, s.getUint16(2, true), true); d.setUint8(o + 4, s.getUint8(1));
-      d.setFloat32(o + 5, s.getFloat32(4, true), true); d.setFloat32(o + 9, s.getFloat32(8, true), true); d.setFloat32(o + 13, s.getFloat32(12, true), true);
-      p.dirty = false;
-    });
-    this.broadcast(buf);
+    const filtered = this.players.size > FILTER_ABOVE;
+    if (filtered !== this.filtered) { // crowd grew or shrank past the line: everyone gets a full picture once
+      this.filtered = filtered;
+      for (const p of this.players.values()) { p.view.clear(); if (!filtered && p.has) p.dirty = true; }
+    }
+    let moved = 0; for (const p of this.players.values()) if (p.dirty && p.has) moved++;
+    if (!moved) { if (++this.idle >= IDLE_TICKS) this.rest(); return; }
+    this.idle = 0;
+    const d = this.scratch; d.setUint8(0, 2); d.setUint8(1, 0);
+    if (!filtered) { // a small room: one buffer for all
+      let n = 0;
+      for (const p of this.players.values()) if (p.dirty && p.has) this.entry(d, 4 + n++ * ENTRY_BYTES, p, false);
+      d.setUint16(2, n, true);
+      this.broadcast(d.buffer.slice(0, 4 + n * ENTRY_BYTES));
+    } else { // a crowd: each player hears only about those within range, plus one "gone" when somebody leaves it
+      const all = [...this.players], inR = VIEW_IN * VIEW_IN, outR = VIEW_OUT * VIEW_OUT;
+      for (const [ws, r] of all) {
+        if (!r.has) continue; // hasn't entered the world yet (title screen)
+        let n = 0;
+        for (const [, q] of all) {
+          if (q === r || !q.has) continue;
+          const d2 = (q.x - r.x) ** 2 + (q.z - r.z) ** 2, seen = r.view.has(q.id);
+          if (d2 <= (seen ? outR : inR)) { if (q.dirty || !seen) { this.entry(d, 4 + n++ * ENTRY_BYTES, q, false); if (!seen) r.view.add(q.id); } }
+          else if (seen) { r.view.delete(q.id); this.entry(d, 4 + n++ * ENTRY_BYTES, q, true); }
+        }
+        if (!n) continue;
+        d.setUint16(2, n, true);
+        try { ws.send(d.buffer.slice(0, 4 + n * ENTRY_BYTES)); } catch {}
+      }
+    }
+    for (const p of this.players.values()) p.dirty = false;
+  }
+}
+
+// Sign-in codes and notes. One object for the whole site; it wakes for a sign-in or a note write and for one notes read
+// per cache period per location, and has no alarm.
+export class Campus extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.lastPost = new Map(); // author id -> time of their last note
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS otp (eh TEXT PRIMARY KEY, ch TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL, sends INTEGER NOT NULL, win INTEGER NOT NULL)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, text TEXT NOT NULL, name TEXT NOT NULL, place TEXT NOT NULL, created INTEGER NOT NULL, u TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0)`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS reports (id TEXT NOT NULL, u TEXT NOT NULL, PRIMARY KEY (id, u))`);
+  }
+  row(query, ...args) { return this.sql.exec(query, ...args).toArray()[0]; }
+
+  // eh = HMAC(email), ch = HMAC(code): neither the address nor the code is ever here
+  otpStart(eh, ch) {
+    const now = Date.now();
+    this.sql.exec('DELETE FROM otp WHERE expires < ?', now);
+    const r = this.row('SELECT sends, win FROM otp WHERE eh = ?', eh);
+    let sends = 1, win = now;
+    if (r && now - r.win < OTP_MS) { if (r.sends >= OTP_SENDS) return false; sends = r.sends + 1; win = r.win; }
+    this.sql.exec('INSERT OR REPLACE INTO otp (eh, ch, expires, tries, sends, win) VALUES (?, ?, ?, 0, ?, ?)', eh, ch, now + OTP_MS, sends, win);
+    return true;
+  }
+  otpVerify(eh, ch) {
+    const r = this.row('SELECT ch, expires, tries FROM otp WHERE eh = ?', eh);
+    if (!r || !r.ch || r.expires < Date.now() || ch.length !== r.ch.length) return false;
+    let diff = 0; for (let i = 0; i < ch.length; i++) diff |= ch.charCodeAt(i) ^ r.ch.charCodeAt(i); // constant-time
+    if (diff === 0) { this.sql.exec(`UPDATE otp SET ch = '' WHERE eh = ?`, eh); return true; } // used once
+    if (r.tries + 1 >= OTP_TRIES) this.sql.exec(`UPDATE otp SET ch = '' WHERE eh = ?`, eh); // burned
+    else this.sql.exec('UPDATE otp SET tries = tries + 1 WHERE eh = ?', eh);
+    return false;
+  }
+
+  noteList() {
+    return this.sql.exec('SELECT id, x, y, z, text, name, place, created AS at FROM notes WHERE hidden = 0 AND created > ? ORDER BY created DESC LIMIT ?', Date.now() - NOTE_TTL, NOTES_MAX).toArray();
+  }
+  noteAdd(n) {
+    const now = Date.now();
+    if (now - (this.lastPost.get(n.u) ?? 0) < NOTE_GAP) return { error: 'rate' };
+    this.sql.exec('DELETE FROM notes WHERE created < ?', now - NOTE_TTL);
+    const mine = this.row('SELECT COUNT(*) AS c, MAX(created) AS last FROM notes WHERE u = ?', n.u);
+    if (mine.last && now - mine.last < NOTE_GAP) return { error: 'rate' };
+    if (mine.c >= NOTES_PER_USER) return { error: 'quota' };
+    if (this.row('SELECT 1 AS hit FROM notes WHERE hidden = 0 AND (x - ?) * (x - ?) + (z - ?) * (z - ?) < ? AND abs(y - ?) < 4 LIMIT 1', n.x, n.x, n.z, n.z, NOTE_SPACING * NOTE_SPACING, n.y)) return { error: 'near' };
+    const id = hex(crypto.getRandomValues(new Uint8Array(6)));
+    this.sql.exec('INSERT INTO notes (id, x, y, z, text, name, place, created, u) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, n.x, n.y, n.z, n.text, n.name, n.place, now, n.u);
+    this.sql.exec('DELETE FROM notes WHERE id IN (SELECT id FROM notes ORDER BY created DESC LIMIT -1 OFFSET ?)', NOTES_MAX); // the oldest make room
+    this.sql.exec('DELETE FROM reports WHERE id NOT IN (SELECT id FROM notes)');
+    if (this.lastPost.size > 2000) this.lastPost.clear();
+    this.lastPost.set(n.u, now);
+    return { note: { id, x: n.x, y: n.y, z: n.z, text: n.text, name: n.name, place: n.place, at: now } };
+  }
+  noteDelete(id, u) {
+    if (!this.sql.exec('DELETE FROM notes WHERE id = ? AND u = ?', id, u).rowsWritten) return false;
+    this.sql.exec('DELETE FROM reports WHERE id = ?', id);
+    return true;
+  }
+  noteReport(id, u) {
+    const n = this.row('SELECT u, hidden FROM notes WHERE id = ?', id);
+    if (!n) return null;
+    if (n.u === u || n.hidden) return { hidden: false }; // your own: nothing happens
+    this.sql.exec('INSERT OR IGNORE INTO reports (id, u) VALUES (?, ?)', id, u);
+    if (this.row('SELECT COUNT(*) AS c FROM reports WHERE id = ?', id).c < REPORTS_TO_HIDE) return { hidden: false };
+    this.sql.exec('UPDATE notes SET hidden = 1 WHERE id = ?', id);
+    return { hidden: true };
   }
 }

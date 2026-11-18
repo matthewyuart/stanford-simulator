@@ -20,6 +20,15 @@
         "8787"
       ],
       "port": 8787
+    },
+    {
+      "name": "hop",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "tools/serve.py",
+        "5281"
+      ],
+      "port": 5281
     }
   ]
 }

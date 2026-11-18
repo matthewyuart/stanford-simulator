@@ -9,8 +9,22 @@
     "binding": "ASSETS",
     "run_worker_first": ["/api/*"]
   },
-  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
-  // SQLite-backed class: the only kind on the Workers Free plan. The room stores nothing, so storage stays at zero.
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
-  "vars": { "ALLOWED_ORIGINS": "" }
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }, { "name": "CAMPUS", "class_name": "Campus" }] },
+  // SQLite-backed classes: the only kind on the Workers Free plan. A Room stores nothing; Campus holds sign-in codes (as HMACs) and notes.
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }, { "tag": "v2", "new_sqlite_classes": ["Campus"] }],
+  // Per-address limits (worker/index.js). namespace_id is any integer unique in the account; nothing to create first.
+  "ratelimits": [
+    { "name": "RL_AUTH", "namespace_id": "7101", "simple": { "limit": 5, "period": 60 } },
+    { "name": "RL_WS", "namespace_id": "7102", "simple": { "limit": 20, "period": 60 } },
+    { "name": "RL_WRITE", "namespace_id": "7103", "simple": { "limit": 10, "period": 60 } },
+    { "name": "RL_API", "namespace_id": "7104", "simple": { "limit": 120, "period": 60 } }
+  ],
+  // Sign-in mail, either of (README "Going live"):
+  //   Cloudflare Email Service: onboard the domain for sending, then uncomment the next line.
+  //   Resend: `npx wrangler secret put RESEND_API_KEY`.
+  // "send_email": [{ "name": "EMAIL" }],
+  // The public address: uncomment once the zone is on this Cloudflare account.
+  // "routes": [{ "pattern": "stanfordsimulator.com", "custom_domain": true }, { "pattern": "www.stanfordsimulator.com", "custom_domain": true }],
+  // Secrets are not here: `npx wrangler secret put SESSION_SECRET`. DEV_AUTH lives only in .dev.vars.
+  "vars": { "ALLOWED_ORIGINS": "", "MAIL_FROM": "Stanford Simulator <login@stanfordsimulator.com>" }
 }
