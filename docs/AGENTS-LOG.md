@@ -1309,3 +1309,62 @@ The first pass listed photos as viewed when the image reads had returned "media 
 - Finishing opens the leaderboard, with separate Regular and Fun mode boards (a run counts as Fun if fun mode was on at any moment of it). Signed in (triton.account), it POSTs to /api/hop (requested from the online agent). Until then it shows the per-device board.
 - Bench (hidden pane, noisy): outline mesh on vs off, 19.4/20.4, 17.3/17.9, 16.7/14.2 ms. No measurable cost. No console errors, GL error 0.
 - Gaps: no server board yet (see AGENTS-REQUESTS). Timing is client-side, so a server board can be spoofed. The HUD follows hud.css (ink only); gold and green appear only in the world, as the user asked.
+
+## mobile+perf 2026-11-18: touch controls, every screen size, phone-sized quality, context-loss guard
+- `src/touch.js` (new): `createTouch(api)` — floating stick on the left half (analog: deflection is pace, past the rim sprints),
+  drag-to-look on the right, two-finger pinch zoom, buttons bottom right (Jump / bunny hop, Bike, Chat, and with Fun mode Web (hold)
+  and Glide). Pointer Events with capture, multi-touch, nothing per frame. On from the start on a touch-first device, else at the
+  first real touch; a mouse pointer lock turns it off. Hidden with Settings open, ignored while `triton.title`. `guardContext()`:
+  a lost WebGL context shows a glass "tap to reload" (auto-reloads once if the context returns; the reload starts on Low).
+- `kit.js`: the input API handed to touch.js (`look, zoomBy, jump, setMove, setHeld, tap, bike, chat, blocked, poke`); the stick is
+  analog for walking (`gait`) and switches for the bike; Jump on the bike now hops (`avatar.hop`, keyboard too); mouse input ignored
+  on the title; a held finger counts as input for the idle frame cap. `rigFov`: fixed-fov rigs open up on upright screens
+  (55 -> 75 on a phone). Resize: one `fit()` for resize / orientationchange / visualViewport / devicePixelRatio changes.
+  Phones and tablets (`isMobile`): Low dpr 2 / 0.75 M px, Medium 1.3 M px, High 2.1 M px / 2048 shadow; Auto starts on Medium at 70 %
+  (Low when deviceMemory or cores <= 4, or after a lost context) and climbs only while frames hold; the first shadow map is made
+  at the starting tier's size (no 4096 allocation on a phone). Desktop defaults unchanged.
+- `minimap.js`: 160 / 132 / 108 px by screen (`--mm`, `--mm-pad` on <html>, safe-area aware), 1024 px source map on phones;
+  no strings or gradients built per frame. `hud.css` mobile block: label, banner, FPS and the touch HUD follow those sizes.
+- Checked: emulated Pixel 8 375x812 and 812x375 (synthetic pointer events: stick 2.5 -> 4.4 m/s -> sprint, look, pinch, bike call /
+  mount / hop / dismount, web hold, Settings hides the HUD, forced context loss), iOS Simulator Safari (iPhone 17e, landscape: renders,
+  HUD and safe areas, two-finger stick + look, rotation). GL 0, no new console errors. Desktop High draws the same (spawn 121 calls,
+  1.65 M tris). Timings were not comparable: the machine sat at load 15 with other agents' tabs (the same view benched 38-104 ms).
+- Gaps: no physical phone; desktop frame-time gains not measurable today (CPU side: frame JS ~1.5 ms outside rendering,
+  `world.update` 0.9 ms is the largest part); player.js's "E ride" prompt still names a key on touch (needs class `key-hint`).
+
+## online 2026-11-18: one world of 120, looks, email sign-in, Stanford chat bubbles, notes
+- `worker/index.js`: rooms are exactly `campus`, `campus-2`..`campus-8` (120 each; `smoke-*` only with DEV_AUTH on localhost). Above 24 players the tick
+  filters per recipient (300 m in, 330 m out, one "gone" entry with flag 0x80 on leaving range). The tick stops after 3 s without movement so the room
+  hibernates; positions ride in the socket attachment. Looks (`&look=`, `{t:'look'}`), `v` (Stanford-verified) in welcome/join, `{t:'say'}` relayed
+  within 150 m (verified only, 4/s and 30/min, slur list), 4 sockets per address per room, 400-char text frames.
+- New `Campus` SQLite Durable Object (`main`, migration v2): one-time codes as HMACs, notes. HTTP: `/api/me`, `/api/auth/start|verify|logout`,
+  `/api/notes` (GET cached 20 s in the isolate and `caches.default`; POST; DELETE `/<id>`; POST `/<id>/report`). Note changes are pushed to every room
+  (`{t:'note'}`, `{t:'unnote'}`), so clients poll every 5 min (60 s with the socket down). Session = signed HttpOnly cookie `ss`; no accounts table.
+- `wrangler.jsonc`: CAMPUS binding, v2 migration, four `ratelimits` (auth 5, ws 20, note writes 10, api 120 per minute), `MAIL_FROM`; `send_email`
+  and `routes` are there commented out. `.dev.vars` (ignored): DEV_AUTH=1 and a local SESSION_SECRET.
+- `src/net.js`: shard hop on `full`, nothing sent on the title screen, looks on pooled rigs, chat bubble (`/`) with live typing, notes (`N`) with pins and
+  cards, `triton.net.{status,count,verified,room,setLook,setName,chat,note,reconnect}`. The "Your name" row left Settings > Online (ui.js owns it).
+- `tools/mp_smoke.mjs`: 76 checks, all pass against `npm run mp`. Two browser tabs: chat bubble, note card, and removal seen across tabs. GL error 0.
+  Bench in the pane (1024x768, one remote player, a note card up): 7.7 ms.
+- Known gaps: mail sending is untested (no provider configured here); hibernation and the edge cache are only exercised on real Cloudflare;
+  `tools/build.mjs` picks the wrong entry script (see AGENTS-REQUESTS).
+
+## main 2026-11-18 (launch): title screen, brand, integration
+- `index.html` + `src/ui.js`: the page opens on the title (STANFORD SIMULATOR, loading bar, then Play / Customize character / Sign in)
+  over a live flyover: seven orbits (Hoover Tower, Stadium, Tresidder, Main Quad, Memorial Church, the Oval, the Dish) through
+  `triton.freeCam`, the hidden player parked under each so detail and shadows load there; cuts fade through dark. No video file.
+  `triton.title` is truthy while it (or the character editor / account panel) is up; kit.js, touch.js and net.js take no input then.
+  Console: `triton.ui.play()`, `.openLook()`, `.openAccount()`, `.shot = i`.
+- Character editor (name, male/female, hoodie/T-shirt, hair and clothing swatches) and account panel (email + six-digit code;
+  Stanford addresses get chat and notes). Both reachable from the title and from Settings' footer (Character, Sign in, Main menu).
+- `hud.css` is the brand: Inter Light only, one text colour (`--ink`, opacity for hierarchy), `.glass` blur-and-darken panels,
+  `.btn` / `.field`. `settings.js` restyled to it (no coloured accents), gear stays visible in game, Esc pauses without pointer lock,
+  new Chat (/) and Note (N) keys, `settings.action(label, fn)` footer buttons. Abilities tab renamed Fun mode.
+- Integration: `tools/build.mjs` picked a dynamic-import chunk as the page script (built site never started) -> fixed; CSP allows
+  api.open-meteo.com for live.js. Launch-day limits raised (8 sockets per address per room, auth 10/min, upgrades 30/min).
+  `data/pack/boot.tpk.gz` re-baked (it was stale: separateCoplanar ran 6.5 s on every load, now replays in ~0.3 s).
+  **Re-run `node tools/bake_boot.mjs --url <dev server>` after any building/landmark geometry change, before deploying.**
+- Checked on the wrangler dev build (localhost:8787): `mp_smoke` all passed; sign-in with a dev code, two tabs seeing each other
+  with looks, a live chat bubble; phone 375x812: title, editor sheet, touch HUD (61 fps emulated). GL 0, no console errors.
+  Desktop High 2048x1536, pane hidden with other tabs rendering: spawn 33 ms, flyover 36 ms (noisy; no clean before/after).
+- Not done: og/twitter share image; mail delivery untested (needs SESSION_SECRET + a mail provider); not on a physical phone.

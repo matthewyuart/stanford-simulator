@@ -55,7 +55,7 @@ npm run mp
 That builds and serves the real thing on Cloudflare's local runtime at http://localhost:8787 (no account needed). Open two
 windows to see each other. `npm run mp:test` checks the room while it runs.
 
-To publish, once, on an account you own:
+To publish, on an account you own:
 
 ```bash
 npx wrangler login
@@ -65,27 +65,62 @@ npx wrangler login
 npm run deploy
 ```
 
-Static files and the multiplayer room deploy together as one Worker. `vercel.json` still builds the same `dist/` (single-player: Vercel has no room
-behind it), so the existing project keeps working until you switch over.
+Static files, the rooms and the API deploy together as one Worker. `vercel.json` still builds the same `dist/` (single-player: Vercel has no worker
+behind it).
+
+### Going live (once)
+
+1. **Session key.** Sign-in does not work without it (the API answers 503 rather than fall back to a built-in key):
+   `openssl rand -base64 48 | npx wrangler secret put SESSION_SECRET`. Changing it later signs everybody out.
+2. **Mail for sign-in codes**, one of:
+   - Cloudflare Email Service: onboard `stanfordsimulator.com` for sending in the dashboard (Email > Email Sending), then uncomment
+     `"send_email": [{ "name": "EMAIL" }]` in `wrangler.jsonc`. It only reaches arbitrary recipients once the domain is onboarded and the plan allows it.
+   - Resend: verify the domain at resend.com, then `npx wrangler secret put RESEND_API_KEY`. The free tier is 100 mails a day.
+
+   Either way `MAIL_FROM` in `wrangler.jsonc` must be an address on the verified domain. If both are set, Email Service is tried first and Resend is the fallback.
+3. **Domain.** Add the zone to the account, then uncomment `"routes"` in `wrangler.jsonc` (custom domains for the apex and `www`). Redirect `www` to the
+   apex (a Redirect Rule): the session cookie belongs to one host.
+4. **Rate limits** need nothing created: the four `ratelimits` entries in `wrangler.jsonc` are enough (their `namespace_id`s only have to be unique in the account).
+5. `npm run deploy`, then check `https://stanfordsimulator.com/api/me` says `"auth": true`, sign in once, and watch `npx wrangler tail` for `mail:` errors.
+
+Never set `DEV_AUTH` in production. It lives in `.dev.vars` (git-ignored, local only), where it makes `/api/auth/start` hand back the code instead of mailing it;
+the worker also ignores it on any host but localhost.
 
 ## Multiplayer
 
-`worker/index.js` is one Durable Object per room, holding up to 32 players. Clients send their position 10 times a second, only
-while moving and only with someone else in the room; the room sends one batched update per tick, and only for players who moved. Connecting,
-names and the on/off switch live in Settings > Online. There are no accounts, and positions are not stored.
+`worker/index.js` (the header has the full wire and HTTP protocol) and `src/net.js`.
 
-What it does not do yet: more than one room per 32 players (the 33rd waits and retries), server-side movement checks (clients are
-trusted, within the map bounds), showing remote players' bikes (riders look like fast runners), moderation of names beyond stripping markup.
+- **One world.** Everyone lands in the room `campus`: up to 120 players. When it is full the client tries `campus-2` … `campus-8` (960 in all); no other room
+  names exist. Clients send their position 10 times a second, only while moving, never from the title screen and never when alone; the room sends one
+  batched update per tick. Above 24 players each client only hears about players within 300 m. A room where nobody has moved for 3 s stops ticking and hibernates.
+- **Looks and names** travel with the connection (`triton.net.setLook`, `setName`); names go through a small slur list.
+- **Accounts** are an email and a 6-digit code, no password. The session is a signed, HttpOnly cookie (30 days). Nothing about an account is stored on the
+  server: codes are kept as HMACs for 10 minutes, and the email exists only inside the user's own cookie.
+- **Chat** (Stanford addresses only: `stanford.edu`, `alumni.stanford.edu`): press `/`, type, Enter. The bubble fills in live for people within 150 m and fades
+  after 6 s. Nothing is stored.
+- **Notes** (Stanford addresses only): press `N` at a named place. 140 characters, 14 days, 20 per person, 400 in all; anyone signed in can report one and
+  three reports hide it. Stored with an HMAC author id, never the email. Changes are pushed down the room sockets, so clients poll the list only every 5 minutes.
+- **Limits**: per address 5 sign-in calls, 20 socket upgrades, 10 note writes and 120 other API calls a minute, and 4 sockets per room; 4 chat updates a second
+  and 30 a minute per player; POST/DELETE only from this site's own pages.
 
-What it costs, from [Cloudflare's pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) (Nov 2026). Incoming messages bill at 20:1,
-outgoing ones are free, and static files are free:
+`npm run mp` runs all of it locally (http://localhost:8787, no account needed); `npm run mp:test` checks it while it runs.
 
-| | Free plan | $5/month plan |
+What it does not do yet: server-side movement checks (clients are trusted, within the map bounds), showing remote players' bikes (riders look like fast
+runners), moderation beyond the slur list, rate limits and reports (there is no admin tool: a bad note is removed with three reports or by hand in the
+Durable Object's SQLite), blocking or muting a player, signing out other devices (sessions are stateless and last 30 days).
+
+What it costs on the $5/month Workers plan, from [Cloudflare's pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/) (Nov 2026).
+Incoming socket messages bill at 20:1, outgoing ones are free, static files are free:
+
+| | Included | Beyond that |
 |---|---|---|
-| Player-hours of movement included (at 10 messages/s) | about 55 a day | about 555 a month, then $0.27 per 1,000 more |
-| Room time awake included (128 MB) | about 28 hours a day | about 868 hours a month (one room all month is 720), then about $0.006 per hour |
+| Movement (10 messages a second while moving) | about 555 player-hours a month | about $0.27 per 1,000 player-hours |
+| Room time awake (128 MB) | about 868 hours a month (one room all month is 720) | about $0.006 per room-hour |
+| Sign-in, notes, chat | effectively all of it | chat is 1/20 of a request per update |
 
-Over a Free plan limit, rooms stop working until the 00:00 UTC reset; the game itself keeps running single-player.
+Roughly: 100 players online around the clock, moving 60% of the time, is about $17 a month in all; 960 around the clock (all eight rooms full) is about
+$150, almost all of it movement messages. A launch spike costs little: it is player-hours that bill, not the peak. Halving the send rate
+(`SEND_MS` in `net.js`, with a longer `DELAY_MS`) halves the largest line.
 
 ## Data and licences
 

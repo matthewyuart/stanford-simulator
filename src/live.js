@@ -102,8 +102,7 @@ function createRain(scene, U) {
 export function createLive({ day, scene, U, timeOn = true, weatherOn = true }) {
   const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
   const st = {
-    time: (store.get('triton.liveTime') ?? '1') === '1' && timeOn,
-    weather: (store.get('triton.liveWeather') ?? '1') === '1' && weatherOn,
+    time: timeOn, weather: weatherOn, // always the real Stanford time and weather (?t= in the URL pins a test hour)
     target: null, data: null, fetchedAt: 0, error: null,
   };
   const rain = createRain(scene, U), wx = day.weather;

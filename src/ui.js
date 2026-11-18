@@ -45,7 +45,8 @@ const CSS = `
 .acct-sheet .msg { min-height: 18px; font-size: 13px; font-style: italic; opacity: .8; }
 .look-drag { position: fixed; inset: 0; z-index: 11; cursor: grab; touch-action: none; } .look-drag.hidden { display: none; } .look-drag:active { cursor: grabbing; }
 @media (max-width: 700px), (max-height: 520px) and (orientation: portrait) { /* phones upright: the editor is a bottom sheet, the character stands above it */
-  .look-sheet { left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); top: auto; bottom: calc(10px + var(--sb)); width: auto; max-height: 52dvh; transform: none; padding: 18px 16px 14px; gap: 14px; }
+  .look-sheet { left: calc(10px + var(--sl)); right: calc(10px + var(--sr)); top: auto; bottom: calc(10px + var(--sb)); width: auto; max-height: 60dvh; transform: none; padding: 16px 16px 14px; gap: 11px; }
+  .look-sheet h2 { display: none; } .look-sheet .row { gap: 6px; } .look-sheet .field, .look-sheet .seg .btn { min-height: 38px; } .look-sheet .foot .btn { min-height: 42px; }
   .look-sheet.hidden { transform: translateY(16px); }
   .swatches { grid-template-columns: repeat(10, 1fr); gap: 6px; } .swatches.cloth { grid-template-columns: repeat(12, 1fr); }
 }
@@ -123,7 +124,7 @@ export function ui(stanford, triton) {
     mode = 'play'; panel = null;
     if (home) { pos().copy(home); const pl = triton.player; if (pl?.vel) pl.vel.set(0, 0, 0); }
     triton.freeCam = null; triton.hideAvatar = false; bikeShow(true); triton.title = false; hud(true);
-    title.classList.add('off'); caption(null); started = true;
+    title.classList.add('off'); caption(null); started = true; triton.touch?.sync?.(); // (touch.js: the Chat button appears once the room is up)
   }
   function toLook() {
     mode = 'look'; triton.title = 'look'; hud(false); triton.hideAvatar = false; bikeShow(false);
@@ -191,7 +192,7 @@ export function ui(stanford, triton) {
   drag.addEventListener('wheel', e => { orbit.d = Math.min(5.5, Math.max(2.2, orbit.d * (1 + e.deltaY * 0.001))); }, { passive: true });
 
   // ------------------------------------------------------------------ account
-  const acct = triton.account = { user: null, available: online, open: openAccount };
+  const acct = triton.account = { user: null, available: online, ready: true, open: openAccount }; // ready: the worker has its signing key and can send mail (/api/me auth)
   const acctSheet = el('div', 'sheet glass acct-sheet hidden'); acctSheet.setAttribute('role', 'dialog'); acctSheet.setAttribute('aria-label', 'Account');
   let step = 'email', email = '', msg = '', busy = false;
   const api = async (path, data) => {
@@ -232,8 +233,8 @@ export function ui(stanford, triton) {
     acctSheet.textContent = '';
     const foot = el('div', 'foot'), close = el('button', 'btn', acct.user ? 'Done' : 'Back'); close.dataset.close = '';
     const m = el('div', 'msg', msg); m.setAttribute('role', 'status');
-    if (!online) {
-      acctSheet.append(el('h2', '', 'Account'), el('p', '', 'Sign-in works on stanfordsimulator.com. This copy of the game is running offline.'), foot); foot.append(close); return;
+    if (!online || (!acct.ready && !acct.user)) {
+      acctSheet.append(el('h2', '', 'Account'), el('p', '', online ? 'Sign-in is not switched on yet. Check back soon.' : 'Sign-in works on stanfordsimulator.com. This copy of the game is running offline.'), foot); foot.append(close); return;
     }
     if (acct.user) {
       const out = el('button', 'btn', 'Sign out'); out.dataset.out = ''; out.disabled = busy; foot.append(out, Object.assign(close, { className: 'btn solid' }));
@@ -272,7 +273,7 @@ export function ui(stanford, triton) {
     else if (b.dataset.out !== undefined) signOut();
     else if (b.dataset.close !== undefined) closeAccount();
   });
-  if (online) api('/api/me').then(r => { if (r.ok) setUser(r.user); }).catch(() => {});
+  if (online) api('/api/me').then(r => { if (r.ok) { acct.ready = r.auth !== false; setUser(r.user); renderAccount(); } }).catch(() => {});
 
   // ------------------------------------------------------------------ wiring
   body.append(cut, drag, lookSheet, acctSheet); renderLook(); renderAccount();

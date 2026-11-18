@@ -30,7 +30,13 @@ canvas { display: block; touch-action: none; }
 .fps.hidden { display: none; }
 .credit { position: fixed; right: calc(10px + var(--sr)); bottom: calc(8px + var(--sb)); z-index: 11; font-size: 11px; line-height: 1; color: var(--ink); opacity: .5; pointer-events: none; }
 /* the HUD belongs to the game: nothing of it shows on the title screen or in the character editor */
-body:not(.in-game) :is(.minimap, .area-here, .area-banner, .fps, .fun-gear, .fun-zone, .fun-mark, .reticle, .mp-tag, .mp-hud, .touch-hud, .bike-hint) { visibility: hidden !important; }
+body:not(.in-game) :is(.minimap, .live-clock, .area-here, .area-banner, .fps, .fun-gear, .fun-zone, .fun-mark, .reticle, .mp-tag, .mp-hud, .touch-hud, .bike-hint) { visibility: hidden !important; }
+/* kit.js: Stanford's real time, top middle, and its real weather under it (live.js) */
+.live-clock { position: fixed; left: 50%; top: calc(12px + var(--st)); z-index: 2; transform: translateX(-50%); text-align: center; pointer-events: none;
+  color: var(--ink); text-shadow: 0 1px 3px rgb(6 8 20 / .55); white-space: nowrap; }
+.live-clock b { display: block; font-weight: 300; font-size: 17px; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+.live-clock span { display: block; margin-top: 1px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; opacity: .7; }
+.live-clock span:empty { display: none; }
 /* areas.js: the place-title banner (fades in, holds, fades out over 4 s; opacity and transform only, so no layout) */
 .area-banner { position: fixed; left: 0; right: 0; top: clamp(44px, 8vh, 88px); z-index: 2; display: flex; justify-content: center;
   pointer-events: none; transition: opacity .3s; }
@@ -88,6 +94,7 @@ html.touch, html.touch body { touch-action: pan-x pan-y; } /* no page pinch or d
 .touch-btn[data-k=web] { right: 90px; bottom: 2px; width: 62px; height: 62px; }
 .touch-btn[data-k=glide] { right: 76px; bottom: 76px; width: 54px; height: 54px; }
 @media (max-height: 420px) { .touch-btns { bottom: calc(16px + var(--sb)); } .touch-btn[data-k=chat] { right: 76px; bottom: 138px; } }
+html.touch .key-hint { display: none; } /* (player.js: the "E ride" key prompt, once it carries this class) */
 /* touch.js guardContext: the drawing context was lost */
 .gl-lost { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; margin: 0; padding: 24px; border: 0; cursor: pointer; font: inherit; color: var(--ink);
   background: var(--glass); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }

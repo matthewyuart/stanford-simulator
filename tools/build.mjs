@@ -49,7 +49,7 @@ const js = await build({
   minify: true, legalComments: 'none', metafile: true, entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', plugins: [resolver], logLevel: 'warning',
 });
 const outputs = Object.entries(js.metafile.outputs).filter(([f]) => f.endsWith('.js')).map(([f, m]) => ({ url: path.relative(at('dist'), at(f)), entry: !!m.entryPoint }));
-const entry = outputs.find(o => o.entry).url;
+const entry = path.relative(at('dist'), at(Object.entries(js.metafile.outputs).find(([, m]) => m.entryPoint === 'src/stanford.js')[0])); // the page's script (dynamic-import chunks are entry points too)
 
 const css = (await transform(fs.readFileSync(at('src/fonts.css'), 'utf8') + fs.readFileSync(at('src/hud.css'), 'utf8'), { loader: 'css', minify: true })).code;
 const cssUrl = `assets/app-${hash(css)}.css`;
@@ -72,7 +72,7 @@ fs.writeFileSync(at('dist/_headers'), `/*
   X-Content-Type-Options: nosniff
   Referrer-Policy: strict-origin-when-cross-origin
   X-Frame-Options: SAMEORIGIN
-  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; base-uri 'none'; form-action 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' https://api.open-meteo.com; worker-src 'self' blob:; base-uri 'none'; form-action 'none'
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 /data/pack/*

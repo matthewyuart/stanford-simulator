@@ -1249,10 +1249,6 @@ export function createApp(cfg) {
   // live.js: the real time and weather on campus (Settings > Display). ?t= in the URL starts with the live clock off.
   const live = day ? createLive({ day, scene, U, timeOn: !new URLSearchParams(location.search).has('t') }) : null;
   window.triton.live = live;
-  if (day) addEventListener('keydown', e => {
-    if (e.target?.matches?.('input[type=text]')) return;
-    if (fun.is('earlier', e.code) || fun.is('later', e.code)) { if (live.time) live.time = false; day.step((fun.is('earlier', e.code) ? -1 : 1) * (e.shiftKey ? 1 : 0.25)); }
-  });
 
   // ---- post
   if (!renderer.extensions.has('EXT_color_buffer_float') && !renderer.extensions.has('EXT_color_buffer_half_float')) RT_TYPE = THREE.UnsignedByteType; // no float targets: 8-bit post
@@ -1283,7 +1279,7 @@ export function createApp(cfg) {
   for (const ev of ['keydown', 'mousemove', 'mousedown', 'wheel', 'pointerlockchange', 'focus']) addEventListener(ev, () => { lastInput = performance.now(); }, { passive: true });
   const capMs = now => { // the current frame interval target (0: every display frame)
     if (touch.busy) lastInput = now; // a thumb resting on the stick is input, though it sends no events
-    if (!document.hasFocus()) return 1000 / 15;
+    if (!document.hasFocus() && !touch.busy) return 1000 / 15;
     if (now - lastInput > 8000 && !locked() && !window.triton.title) return 1000 / 30; // (the title flyover keeps its frame rate)
     if (now - lastInput > 8000) return Math.max(fpsCap ? 1000 / fpsCap : 0, 1000 / 30);
     return fpsCap ? 1000 / fpsCap : 0;
@@ -1371,16 +1367,15 @@ export function createApp(cfg) {
     { type: 'select', label: 'Quality', options: [['auto', 'Auto'], ...TIERS.map(t => [t, QUALITY[t].name])], get: () => mode, set: v => setQuality(v, true) },
     { type: 'select', label: 'Frame cap', options: Object.entries(CAPS), get: () => fpsCap, set: v => { fpsCap = +v; store.set('triton.fpsCap', String(fpsCap)); } },
     { type: 'toggle', label: 'Show FPS', get: () => !fpsEl.classList.contains('hidden'), set: showFps },
-    ...(day ? [
-      { type: 'toggle', label: 'Live Stanford time', get: () => live.time, set: v => { live.time = v; if (v) day.clock = false; fun.refresh(); } },
-      { type: 'range', label: 'Time of day', min: 0, max: 24, step: 0.25, get: () => live.time ? live.realHour() : day.hour, set: v => { if (live.time) live.time = false; day.set(v); }, fmt: v => live.time ? live.clockLabel() : day.label(v) },
-      { type: 'toggle', label: 'Running clock', get: () => !!day.clock, set: v => { day.clock = v; if (v && live.time) live.time = false; fun.refresh(); } },
-      { type: 'toggle', label: 'Live weather', get: () => live.weather, set: v => { live.weather = v; fun.refresh(); } },
-      { type: 'note', get: () => live.status() },
-    ] : []),
   ]);
-  let shownTime = ''; // redraw the panel when the shown time changes (once a minute when live), not on every tick
-  day?.onChange(() => { const t = live?.time ? live.clockLabel() : day.label(day.hour); if (t !== shownTime) { shownTime = t; fun.refresh(); } }); live?.onChange(() => fun.refresh());
+  // the time and weather are always Stanford's own (live.js): shown top middle, the weather under the clock (hud.css .live-clock)
+  if (day) {
+    const clockEl = document.createElement('div'); clockEl.className = 'live-clock'; clockEl.innerHTML = '<b></b><span></span>'; document.body.append(clockEl);
+    const [cT, cW] = clockEl.children, h12 = h => { const m = Math.floor(h * 60) % 1440, hh = Math.floor(m / 60); return `${(hh + 11) % 12 + 1}:${String(m % 60).padStart(2, '0')} ${hh < 12 ? 'AM' : 'PM'}`; };
+    const drawClock = () => { const t = h12(live?.time ? live.realHour() : day.hour), d = live?.weather && live.data, w = d ? `${d.name}${d.temp != null ? ` · ${Math.round(d.temp)}°F` : ''}` : '';
+      if (cT.textContent !== t) cT.textContent = t; if (cW.textContent !== w) cW.textContent = w; };
+    drawClock(); day.onChange(drawClock); live?.onChange(drawClock); setInterval(drawClock, 5000);
+  }
   const MIN_SCALE = 0.42; // of the tier's pixels: below this, the next tier down is the better trade
   const govern = (rawDt, cap) => { // called every frame with the real (unclamped) frame time and the cap's interval
     if (rawDt > 0.25 || document.hidden) return; // tab switches / hitches aren't load
@@ -1388,7 +1383,7 @@ export function createApp(cfg) {
     if (acc < 0.5) return;
     const ms = acc / n * 1000; acc = 0; n = 0; fpsShown = 1000 / ms;
     const sr = composer.rt;
-    fpsEl.textContent = `${Math.round(fpsShown)} fps · ${ms.toFixed(1)} ms · ${Q.name}${auto ? ' (auto)' : ''} · ${sr ? sr.width + 'x' + sr.height : renderer.getPixelRatio().toFixed(2) + 'x'}`;
+    if (!fpsEl.classList.contains('hidden')) fpsEl.textContent = `${Math.round(fpsShown)} fps · ${ms.toFixed(1)} ms · ${Q.name}${auto ? ' (auto)' : ''} · ${sr ? sr.width + 'x' + sr.height : renderer.getPixelRatio().toFixed(2) + 'x'}`;
     if (!auto) return;
     const tier = TIERS.indexOf(TIERS.find(t => QUALITY[t] === Q)), now = performance.now(), want = Math.max(1000 / 60, cap);
     // Behind the cap (60, or the idle 30): shed pixels at once, in proportion to how far behind (a frame that misses

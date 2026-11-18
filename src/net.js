@@ -336,8 +336,8 @@ export async function multiplayer(stanford, triton) {
       if (now > mineUntil + FADE_MS) mine.style.display = 'none';
       else {
         mine.classList.toggle('out', now > mineUntil);
-        if (!project(me.x, me.y + 2.05, me.z)) { scr.x = innerWidth / 2 - 60; scr.y = innerHeight * 0.55; }
-        pin(mine, 10, 10);
+        if (!project(me.x, me.y + 1.9, me.z)) { scr.x = innerWidth / 2 - 60; scr.y = innerHeight * 0.55; }
+        pin(mine, 12, 4);
       }
     }
     if (!document.hidden && !notesBusy && (!notesAt || now - notesAt > (ws?.readyState === 1 ? NOTES_POLL_PUSHED_MS : NOTES_POLL_MS))) loadNotes();
@@ -345,7 +345,7 @@ export async function multiplayer(stanford, triton) {
     for (const m of markers.values()) {
       const n = m.n, d = Math.hypot(n.x - me.x, n.z - me.z), on = project(n.x, n.y + 1.5, n.z);
       m.e.style.display = on ? '' : 'none'; if (!on) continue;
-      const near = m.near ? d < NOTE_NEAR + 2 : d < NOTE_NEAR;
+      const near = !mode && (m.near ? d < NOTE_NEAR + 2 : d < NOTE_NEAR); // folded to pins while you type
       if (near !== m.near) { m.near = near; m.e.classList.toggle('near', near); m.card._dirty = true; }
       if (!near) m.e.style.transform = `translate(${Math.round(scr.x - 8)}px, ${Math.round(scr.y - 16)}px)`;
       else { if (m.card._dirty) { m.e._dirty = true; m.card._dirty = false; } pin(m.e, 0, 0); }

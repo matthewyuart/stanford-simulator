@@ -1,9 +1,10 @@
 // Fountain hopping: a speedrun across Stanford's five big fountains.
-//   - Each of the five basins wears a soft golden band of light (one merged mesh, one material, one draw call).
+//   - Once the game is on, each of the five basins wears a soft golden band of light (one merged mesh, one material, one draw call).
 //     Splashing into one flashes it green, like a captured zone, with a ring sweeping out over the water, then it
 //     settles back to gold.
-//   - The first hop offers "Start fountain hopping speedrun" (H, or click / tap the prompt). The run starts with that
-//     fountain already checked off. A list of the five sits under the minimap with the clock; arcs round the middle of
+//   - The fountains look plain until you hop one. While you stand in it, "Start fountain hopping speedrun" shows (H, or
+//     click / tap the prompt; only from inside a fountain) and the course lights up gold. The run starts with that
+//     fountain already checked off. Outlines are drawn by your own client only: nobody else sees them. A list of the five sits under the minimap with the clock; arcs round the middle of
 //     the screen point at the fountains still to hop (the nearest one strongest, with its distance), and a marker sits
 //     over it once it is in view.
 //   - Hop all five and the clock stops: the leaderboard opens. Signed in (ui.js account), the time is posted under
@@ -19,7 +20,7 @@ const LIST = [ // preset key -> the name on the list, in a sensible walking orde
   ['claw', 'White Memorial Fountain'], ['redHoop', 'Red Hoop Fountain'], ['memAud', 'Tanner Fountain'],
   ['oldUnion', 'Old Union Fountain'], ['terman', 'Terman Fountain'],
 ];
-const KEY = 'KeyH', HOLD = 1.1, PROMPT_S = 9, LOCAL = m => `triton.hop.times.${m}`; // m: 'regular' | 'fun' (two boards)
+const KEY = 'KeyH', HOLD = 1.1, LOCAL = m => `triton.hop.times.${m}`; // m: 'regular' | 'fun' (two boards)
 const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
 const fmt = (ms, cs = true) => { const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60), r = s - m * 60;
   return `${m}:${(cs ? r.toFixed(2) : r.toFixed(1)).padStart(cs ? 5 : 4, '0')}`; };
@@ -74,7 +75,7 @@ function outlineMesh(fountains) {
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('aA', new THREE.Float32BufferAttribute(A, 4)); g.setAttribute('aDir', new THREE.Float32BufferAttribute(D, 2));
   g.setIndex(idx);
-  const uniforms = { uTime: { value: 0 }, uCap: { value: new Array(5).fill(-1e4) }, uLvl: { value: new Array(5).fill(1) } };
+  const uniforms = { uTime: { value: 0 }, uCap: { value: new Array(5).fill(-1e4) }, uLvl: { value: new Array(5).fill(0) } };
   const mesh = new THREE.Mesh(g, new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: FS, uniforms, transparent: true, depthWrite: false,
     side: THREE.DoubleSide }));
   mesh.frustumCulled = false; mesh.renderOrder = 4; mesh.name = 'fountain hop outlines';
@@ -117,7 +118,7 @@ const CSS = `
 .hop-board { position: fixed; left: 50%; top: 50%; z-index: 6; width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; padding: 22px 22px 18px;
   transform: translate(-50%, -48%); opacity: 0; pointer-events: none; transition: opacity .3s, transform .35s var(--ease); text-align: center; }
 .hop-board.on { opacity: 1; transform: translate(-50%, -50%); pointer-events: auto; }
-.hop-board h2 { margin: 6px 0 2px; font-weight: 300; font-size: 40px; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+.hop-board h2 { margin: 6px 0 14px; font-weight: 300; font-size: 40px; font-variant-numeric: tabular-nums; letter-spacing: .02em; }
 .hop-board .sub { font-size: 12px; opacity: .7; margin-bottom: 14px; }
 .hop-board ol { list-style: none; margin: 0 0 14px; padding: 0; text-align: left; font-size: 13px; }
 .hop-board li { display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; padding: 7px 4px; border-top: 1px solid var(--hair); opacity: .72; }
@@ -185,15 +186,15 @@ export function fountainHop(stanford, triton) {
   function hop(f) {
     capture(f);
     const R = S.run;
-    if (!R) { if (!S.boardOpen) { S.prompt = { f, until: uniforms.uTime.value + PROMPT_S }; promptS.textContent = `${f.name} hopped. Hop all ${N} as fast as you can.`; prompt.classList.add('on'); } return; }
+    if (!R) { if (!S.boardOpen) { S.prompt = { f }; promptS.textContent = `${f.name} hopped. Hop all ${N} as fast as you can.`; prompt.classList.add('on'); } return; }
     if (R.done.has(f.key)) return;
     const t = now() - R.t0; R.done.set(f.key, t);
     if (R.done.size >= N) return finish(t);
     showFlash(f.name, `${R.done.size} / ${N}   ·   ${fmt(t)}`);
     renderList();
   }
-  function start(f = S.prompt?.f) {
-    if (!f || S.run) return;
+  function start() { // only from inside a fountain: the one you stand in is the one checked off
+    const f = S.inside; if (!f || S.run || S.boardOpen) return;
     S.run = { t0: now(), done: new Map([[f.key, 0]]), first: f.key, fun: !!triton.settings?.on }; S.prompt = null; prompt.classList.remove('on');
     modeTag.textContent = S.run.fun ? 'Fountain hop · fun' : 'Fountain hop'; list.classList.remove('off'); showFlash('Fountain hop', `Go!   ${N - 1} to go`); renderList();
   }
@@ -245,11 +246,10 @@ export function fountainHop(stanford, triton) {
   }
   function renderBoard(times, loading) {
     const L = S.last; board.textContent = '';
-    const V = S.view, lab = el('div', 'label', `Fountain hop · ${L ? (L.mode === 'fun' ? 'fun mode' : 'regular') : ''}`);
+    const V = S.view, lab = el('div', 'label', 'Fountain hop');
     const tabs = el('div', 'hop-tabs');
     for (const [m, t] of [['regular', 'Regular'], ['fun', 'Fun mode']]) { const b = el('button', 'btn' + (m === V ? ' solid' : ' quiet'), t); b.onclick = () => { if (S.view !== m) { S.view = m; openBoard(); } }; tabs.append(b); }
     const big = el('h2', '', L ? fmt(L.ms) : '–');
-    const sub = el('div', 'sub', !L ? '' : L.best && Number.isFinite(L.prevBest) ? `New personal best, ${fmt(L.prevBest - L.ms)} faster` : L.best ? 'Your first run. Now beat it.' : `Personal best ${fmt(L.prevBest)}`);
     const isGlobal = !!times;
     let rowsData = isGlobal ? times.map(e => ({ name: String(e.name ?? '').slice(0, 24) || 'Anonymous', ms: +e.ms, me: L && S.posted && L.mode === V && +e.ms === L.ms && String(e.name) === L.name }))
       : local(V).map(e => ({ ...e, me: L && e.at === L.at }));
@@ -258,14 +258,12 @@ export function fountainHop(stanford, triton) {
     rowsData.slice(0, 10).forEach((e, i) => { const li = el('li', e.me ? 'me' : ''); if (e.me) shownMe = true;
       li.append(el('b', '', String(i + 1)), el('span', '', e.name), el('em', '', fmt(e.ms))); ol.append(li); });
     if (L && !shownMe) { const rank = rowsData.findIndex(e => e.me); if (rank >= 0) { const li = el('li', 'me'); li.append(el('b', '', String(rank + 1)), el('span', '', rowsData[rank].name), el('em', '', fmt(rowsData[rank].ms))); ol.append(li); } }
-    const note = el('div', 'note', loading ? 'Loading the leaderboard…' : isGlobal ? 'Fastest times on campus' : online ? 'Best runs on this device (the campus board is not reachable)' : 'Best runs on this device');
     const btns = el('div', 'btns');
     const acct = triton.account;
     if (acct?.available && !acct.user) { const b = el('button', 'btn', 'Sign in to post'); b.onclick = () => { closeBoard(); S.awaitSignIn = true; acct.open(); }; btns.append(b); }
     const done = el('button', 'btn solid', 'Done'); done.onclick = closeBoard; btns.append(done);
     if (!rowsData.length && !loading) ol.append(el('li', '', 'No runs yet'));
-    board.append(lab, big, sub, tabs, el('div', 'label', `${isGlobal ? 'Leaderboard' : 'Your best runs'} · ${V === 'fun' ? 'fun mode' : 'regular'}`), ol, note, btns);
-    if (acct?.user && L) board.insertBefore(el('div', 'note', S.posted ? `Posted as ${L.name}` : ''), btns);
+    board.append(lab, big, tabs, ol, btns);
     board.classList.add('on');
   }
 
@@ -275,7 +273,7 @@ export function fountainHop(stanford, triton) {
     if (typing(e)) return;
     if (S.boardOpen && (e.code === 'Escape' || e.code === 'Enter')) { e.preventDefault(); e.stopImmediatePropagation(); closeBoard(); return; }
     if (e.code !== KEY || e.repeat || triton.title) return;
-    if (S.prompt && !S.run) { start(); return; }
+    if (!S.run) { start(); return; }
     if (S.run) { S.held = true; S.holdT = 0; }
   }, true);
   addEventListener('keyup', e => { if (e.code === KEY) S.held = false; });
@@ -297,13 +295,18 @@ export function fountainHop(stanford, triton) {
   function update(dt) {
     const U = uniforms; U.uTime.value += dt;
     const R = S.run, pl = triton.player;
-    for (const f of fountains) U.uLvl.value[f.i] = R ? (R.done.has(f.key) ? 0.28 : S.nearest === f ? 1.25 : 0.85) : 0.8;
+    // plain fountains until you hop one: the course lights up (gold) while the start prompt is up and through a run.
+    // (Your own client draws it: other players never see your outlines or flashes.)
+    let lit = false; const k = 1 - Math.exp(-5 * dt);
+    for (const f of fountains) { const L = U.uLvl.value, want = R ? (R.done.has(f.key) ? 0.28 : S.nearest === f ? 1.25 : 0.85) : S.prompt ? 0.8 : 0;
+      L[f.i] += (want - L[f.i]) * k; if (L[f.i] > 0.01 || U.uTime.value - U.uCap.value[f.i] < 3.3) lit = true; }
+    mesh.visible = lit;
     if (triton.title || !pl?.pos) { S.inside = null; return; }
     // a hop: into a basin's water (as water.js counts it)
     const p = pl.pos, b = water.at(p.x, p.z), f = b && p.y < b.y - 0.03 && pl.mv?.mode !== 'climb' ? byBody.get(b) ?? null : null;
     if (f && f !== S.inside) hop(f);
     S.inside = f;
-    if (S.prompt && U.uTime.value > S.prompt.until) { S.prompt = null; prompt.classList.remove('on'); }
+    if (S.prompt && !f) { S.prompt = null; prompt.classList.remove('on'); } // out of the water: no start (H only counts in a fountain)
     if (S.awaitSignIn && triton.account?.user && !triton.title && S.last) { S.awaitSignIn = false; openBoard(); }
     if (!R) return;
     if (!R.fun && triton.settings?.on) { R.fun = true; modeTag.textContent = 'Fountain hop · fun'; }
@@ -340,5 +343,5 @@ export function fountainHop(stanford, triton) {
     mark.style.display = markOn ? '' : 'none';
   }
   triton.onFrame(dt => update(dt));
-  triton.hop = { fountains, state: S, start: k => start(fountains.find(f => f.key === k) ?? fountains[0]), cancel, hop: k => hop(fountains.find(f => f.key === k)), board: openBoard, close: closeBoard, mesh };
+  triton.hop = { fountains, state: S, start: k => { S.inside = fountains.find(f => f.key === k) ?? fountains[0]; start(); }, cancel, hop: k => hop(fountains.find(f => f.key === k)), board: openBoard, close: closeBoard, mesh };
 }

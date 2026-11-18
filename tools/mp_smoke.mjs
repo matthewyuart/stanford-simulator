@@ -75,10 +75,10 @@ check('unknown room names land in campus', r1.text[0]?.room === 'campus' && r3.t
 check('campus-3 is a shard', r2.text[0]?.room === 'campus-3');
 r2.ws.close(); r3.ws.close(); // r1 stays in campus to hear about notes
 
-// ---- one address, four sockets
-const oneIp = newIp(), same = []; for (let i = 0; i < 4; i++) same.push(await connect('s' + i, { ip: oneIp, room: `smoke-ip-${run}` }));
-const fifth = await connect('s4', { ip: oneIp, room: `smoke-ip-${run}` }); await wait(300);
-check('fifth socket from one address refused', same.every(c => c.ws.readyState === 1) && fifth.text[0]?.code === 'ip' && fifth.ws.readyState >= 2, `state=${fifth.ws.readyState}`);
+// ---- one address, eight sockets
+const oneIp = newIp(), same = []; for (let i = 0; i < 8; i++) same.push(await connect('s' + i, { ip: oneIp, room: `smoke-ip-${run}` }));
+const fifth = await connect('s8', { ip: oneIp, room: `smoke-ip-${run}` }); await wait(300);
+check('ninth socket from one address refused', same.every(c => c.ws.readyState === 1) && fifth.text[0]?.code === 'ip' && fifth.ws.readyState >= 2, `state=${fifth.ws.readyState}`);
 for (const c of same) c.ws.close();
 
 // ---- accounts
@@ -177,12 +177,12 @@ await api(`/api/notes/${nid2}`, { method: 'DELETE', cookie: stan2 });
 r1.ws.close();
 
 // ---- per-address limits
-const authIp = newIp(), authCodes = []; for (let i = 0; i < 8; i++) authCodes.push((await api('/api/auth/start', { method: 'POST', body: { email: `rl${i}${run}@stanford.edu` }, ip: authIp })).status);
-check('auth limited per address (about 5 a minute)', authCodes.includes(429) && authCodes[0] === 200, authCodes.join());
+const authIp = newIp(), authCodes = []; for (let i = 0; i < 14; i++) authCodes.push((await api('/api/auth/start', { method: 'POST', body: { email: `rl${i}${run}@stanford.edu` }, ip: authIp })).status);
+check('auth limited per address (about 10 a minute)', authCodes.includes(429) && authCodes[0] === 200, authCodes.join());
 const noteIp = newIp(), noteCodes = []; for (let i = 0; i < 14; i++) noteCodes.push((await api('/api/notes', { method: 'POST', body: { ...note, text: '' }, cookie: stanCookie, ip: noteIp })).status);
 check('note writes limited per address (about 10 a minute)', noteCodes.includes(429) && noteCodes[0] === 400, noteCodes.join());
-const wsIp = newIp(), wsCodes = []; for (let i = 0; i < 24; i++) wsCodes.push(await upgrade(`room=smoke-rl-${run}&devip=${wsIp}`));
-check('socket upgrades limited per address (about 20 a minute)', wsCodes.includes(429) && wsCodes[0] === 101, wsCodes.join());
+const wsIp = newIp(), wsCodes = []; for (let i = 0; i < 36; i++) wsCodes.push(await upgrade(`room=smoke-rl-${run}&devip=${wsIp}`));
+check('socket upgrades limited per address (about 30 a minute)', wsCodes.includes(429) && wsCodes[0] === 101, wsCodes.join());
 const apiIp = newIp(), apiCodes = await Promise.all(Array.from({ length: 140 }, () => api('/api/mp/status', { ip: apiIp }).then(r => r.status)));
 check('other api calls limited per address (about 120 a minute)', apiCodes.includes(429) && apiCodes.includes(200));
 

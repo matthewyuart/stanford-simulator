@@ -31,7 +31,7 @@
 // cookie, codes are kept as HMACs, and a note's author is an HMAC id.
 import { DurableObject } from 'cloudflare:workers';
 
-const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 4;
+const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 8; // per room; shared networks (dorm NAT) put several real players behind one address
 const TICK_MS = 100, IDLE_TICKS = 30, MAX_MSGS_PER_SEC = 40, STRIKES_TO_KICK = 200, MAX_TEXT_FRAME = 400;
 const STATE_BYTES = 16, ENTRY_BYTES = 17, BOUND = 3000; // the map is +-2400 m
 const SHARDS = ['campus', 'campus-2', 'campus-3', 'campus-4', 'campus-5', 'campus-6', 'campus-7', 'campus-8'];

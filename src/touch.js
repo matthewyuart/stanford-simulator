@@ -40,6 +40,7 @@ export function createTouch(api) {
   const sync = () => {
     hud.classList.toggle('off', !on || !!fun?.isOpen);
     btn.web.classList.toggle('gone', !fun?.has('web')); btn.glide.classList.toggle('gone', !fun?.has('glide'));
+    btn.chat.classList.toggle('gone', !window.triton?.net?.chat); // no room (offline, or net.js not up yet): no Chat
   };
   const setOn = v => { if (v === on) return; on = v; root.classList.toggle('touch', v); if (!v) dropAll(); sync(); };
   // Settings redraws itself (and the gear's dot) whenever a switch changes: that is when to look again
@@ -60,7 +61,7 @@ export function createTouch(api) {
 
   canvas.addEventListener('pointerdown', e => {
     if (e.pointerType === 'mouse' || api.blocked()) return;
-    setOn(true); api.poke();
+    setOn(true); api.poke(); if (P.size === 0 && stick.id < 0) sync();
     try { canvas.setPointerCapture(e.pointerId); } catch {}
     // a second finger on the stick's side while the stick hasn't gone anywhere yet: the two are a pinch, not a stick and a look
     if (stick.id >= 0 && !stick.far && P.size === 0 && e.clientX < innerWidth / 2 && e.timeStamp - stick.t < 300) { P.set(stick.id, { x: stick.ox, y: stick.oy }); endStick(); }

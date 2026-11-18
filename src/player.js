@@ -500,7 +500,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
   let modeWas = '', modeT = 0, gl = 0, glV = 0;
 
   // HUD hint ("E  ride" / "B  call bike")
-  const hint = document.createElement('div'); hint.className = 'bike-hint'; // (hud.css hides it outside the game)
+  const hint = document.createElement('div'); hint.className = 'bike-hint key-hint'; // (hud.css hides it outside the game)
   hint.style.cssText = 'position:fixed;left:50%;bottom:calc(64px + env(safe-area-inset-bottom, 0px));transform:translateX(-50%);z-index:2;pointer-events:none;font-size:13px;line-height:1;letter-spacing:.28em;text-transform:uppercase;color:var(--ink);text-shadow:0 1px 3px rgb(6 8 20 / .55);transition:opacity .2s;opacity:0';
   document.body.append(hint);
   let hintText = '';

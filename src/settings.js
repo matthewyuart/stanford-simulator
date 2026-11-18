@@ -1,10 +1,10 @@
 // Settings: the one panel in the game. The gear (top right) or Esc opens it; its footer also leads to the character
-// editor, the account panel and the main menu (ui.js). Tabs: Controls (every key, rebindable),
-// Abilities (fun mode: web swing, wall run, double jump, glider, ledge grab, charge jump), Display, and whatever else
+// editor, the account panel and the main menu (ui.js). Tabs: Controls (every key but the abilities', rebindable),
+// Fun mode (web swing, wall run, double jump, glider, ledge grab, charge jump: a switch and its key each), Display, and whatever else
 // registers a section (net.js adds Online). Choices live in localStorage ('triton.fun', kept from the old fun panel).
 // kit.js reads keys and abilities every frame through the returned object.
 
-const ABILITIES = [
+const ABILITIES = [ // keys: the ACTIONS bound to the ability, rebindable from its row on the Fun mode tab
   { id: 'web', name: 'Web swing', hint: 'hold to swing from the building ahead (left click works too)' },
   { id: 'wallrun', name: 'Wall run', hint: 'hold beside a wall in the air; jump to kick off' },
   { id: 'doublejump', name: 'Double jump', hint: 'jump again in the air' },
@@ -24,8 +24,6 @@ const ACTIONS = [
   { id: 'view', group: 'Camera', name: 'Next view', def: 'KeyF' },
   { id: 'shoulder', group: 'Camera', name: 'Swap shoulder', def: 'KeyQ' },
   { id: 'firstperson', group: 'Camera', name: 'First person', def: 'KeyV' },
-  { id: 'earlier', group: 'World', name: 'Time earlier', def: 'Comma' },
-  { id: 'later', group: 'World', name: 'Time later', def: 'Period' },
   { id: 'minimap', group: 'World', name: 'Minimap north-up', def: 'KeyM' },
   { id: 'fps', group: 'World', name: 'Show FPS', def: 'Backquote' },
   { id: 'web', group: 'Abilities', name: 'Web swing', def: 'KeyR' },
@@ -36,7 +34,8 @@ const ACTIONS = [
   { id: 'chat', group: 'Online', name: 'Chat bubble', def: 'Slash' },
   { id: 'note', group: 'Online', name: 'Leave a note', def: 'KeyN' },
 ];
-const GROUPS = ['Move', 'Bike', 'Camera', 'World', 'Abilities', 'Online'];
+const GROUPS = ['Move', 'Bike', 'Camera', 'World', 'Online']; // (the Abilities keys sit on the Fun mode tab)
+const AB_KEYS = { web: ['web'], wallrun: ['wallrun'], glide: ['glide'], charge: ['charge'], ledge: ['drop'] };
 // pairs that share a key on purpose: they only ever act in different situations
 const FRIENDS = new Set(['sprint+wallrun', 'wallrun+sprint', 'charge+drop', 'drop+charge']);
 
@@ -67,9 +66,10 @@ body.playing .fun-gear { opacity: .55; }
 .fun-sw { position: relative; flex: none; width: 40px; height: 22px; border-radius: 11px; border: 1px solid var(--line); background: rgb(246 238 242 / .06); transition: background .2s, border-color .2s; cursor: pointer; }
 .fun-sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--ink); opacity: .45; transition: transform .25s var(--ease), opacity .2s; }
 .fun-sw.on { background: rgb(246 238 242 / .3); border-color: rgb(246 238 242 / .5); } .fun-sw.on::after { transform: translateX(18px); opacity: 1; }
-.fun-row { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--hair); cursor: pointer; }
+.fun-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--hair); cursor: pointer; }
 .fun-row b { font-size: 15px; font-weight: 300; } .fun-row span { display: block; font-size: 13px; font-style: italic; opacity: .62; line-height: 1.25; }
 .fun-off .fun-row { opacity: .45; }
+.fun-row-keys { display: grid; gap: 4px; } .fun-row-keys .fun-key { min-width: 72px; }
 .fun-keys { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; align-items: center; font-size: 14px; }
 .fun-key { min-width: 92px; min-height: 30px; padding: 4px 10px; font: inherit; font-size: 12px; letter-spacing: .06em; color: var(--ink); text-align: center;
   background: rgb(246 238 242 / .06); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; transition: background .2s, border-color .2s; }
@@ -137,12 +137,11 @@ export function createSettings({ pauseMenu = false, resume = () => {} } = {}) {
     const c = S.keys[id];
     return ACTIONS.filter(a => a.id !== id && (S.keys[a.id] === c || a.alt === c) && !FRIENDS.has(`${id}+${a.id}`)).map(a => a.name.toLowerCase());
   };
-  const controlsHTML = () => `<div class="fun-keys">${GROUPS.map(g => `<h4>${g}</h4>${ACTIONS.filter(a => a.group === g).map(a => {
-    const clash = clashOf(a.id);
-    return `<span>${a.name}</span><button class="fun-key ${capture === a.id ? 'wait' : ''} ${clash.length ? 'warn' : ''}" data-key="${a.id}" title="${clash.length ? 'also: ' + clash.join(', ') : ''}">${capture === a.id ? 'press a key…' : label(S.keys[a.id])}</button>`;
-  }).join('')}`).join('')}</div>`;
+  const keyBtn = id => { const clash = clashOf(id);
+    return `<button class="fun-key ${capture === id ? 'wait' : ''} ${clash.length ? 'warn' : ''}" data-key="${id}" title="${clash.length ? 'also: ' + clash.join(', ') : ''}">${capture === id ? 'press a key…' : label(S.keys[id])}</button>`; };
+  const controlsHTML = () => `<div class="fun-keys">${GROUPS.map(g => `<h4>${g}</h4>${ACTIONS.filter(a => a.group === g).map(a => `<span>${a.name}</span>${keyBtn(a.id)}`).join('')}`).join('')}</div>`;
   const abilitiesHTML = () => `<div class="fun-master" data-master><div><b>Fun mode</b><span>traversal toys, each with its own switch</span></div><div class="fun-sw ${S.on ? 'on' : ''}"></div></div>
-    <div style="margin-top:8px">${ABILITIES.map(a => `<div class="fun-row" data-ab="${a.id}"><div class="fun-sw ${S.abilities[a.id] ? 'on' : ''}"></div><div><b>${a.name}</b><span>${a.hint}</span></div></div>`).join('')}</div>`;
+    <div style="margin-top:8px">${ABILITIES.map(a => `<div class="fun-row" data-ab="${a.id}"><div class="fun-sw ${S.abilities[a.id] ? 'on' : ''}"></div><div><b>${a.name}</b><span>${a.hint}</span></div><div class="fun-row-keys">${(AB_KEYS[a.id] ?? []).map(keyBtn).join('')}</div></div>`).join('')}</div>`;
   const esc = v => String(v ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   const rowHTML = (r, i) => {
     if (r.type === 'note') return `<div class="set-note" data-note="${i}">${esc(r.get())}</div>`;
@@ -160,7 +159,7 @@ export function createSettings({ pauseMenu = false, resume = () => {} } = {}) {
     const body = tab === 'controls' ? controlsHTML() : tab === 'abilities' ? abilitiesHTML() : `<div class="set-rows">${sections[tab].rows.map(rowHTML).join('')}</div>`;
     panel.innerHTML = `<h2>Settings</h2><div class="set-tabs">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === tab ? 'on' : ''}">${n}</button>`).join('')}</div>${body}
       <div class="fun-note">${note}</div>
-      <div class="fun-foot">${actions.map((a, i) => `<button class="btn" data-act="${i}">${esc(a.label())}</button>`).join('')}${tab === 'controls' ? '<button class="btn" data-reset>Reset keys</button>' : ''}<button class="btn solid" data-close>${pauseMenu ? 'Resume' : 'Close'}</button></div>`;
+      <div class="fun-foot">${actions.map((a, i) => `<button class="btn" data-act="${i}">${esc(a.label())}</button>`).join('')}${tab === 'controls' || tab === 'abilities' ? '<button class="btn" data-reset>Reset keys</button>' : ''}<button class="btn solid" data-close>${pauseMenu ? 'Resume' : 'Close'}</button></div>`;
   };
   panel.addEventListener('click', e => {
     const row = e.target.closest('.fun-sw[data-i]');
