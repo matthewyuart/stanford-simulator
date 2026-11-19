@@ -6,12 +6,18 @@
 // ---- WebSocket: /api/mp/ws?room=&name=&look=   (little-endian; text frames are JSON; src/net.js has the other half)
 //   client -> room  binary, 16 bytes: u8 1 | u8 flags | u16 yaw | f32 x | f32 y | f32 z
 //                   {"t":"name","name"}  {"t":"look","look"}  {"t":"say","text"}  "ping" (answered without waking the room)
+//                   {"t":"g","text"} campus chat (every shard)   tag: {"t":"tagask","to","fun"} {"t":"tagyes","from"} {"t":"tagno","from"} {"t":"tagquit"}
 //   room -> client  binary: u8 2 | u8 0 | u16 count | count * (u16 id | u16 yaw | u8 flags | f32 x | f32 y | f32 z)
 //                     flags bit 0 = riding, bit 7 = this player left your range (forget their position)
 //                   {"t":"welcome","id","v","room","players":[{id,name,look,v}]}  {"t":"join","id","name","look","v"}
 //                   {"t":"leave","id"}  {"t":"name","id","name"}  {"t":"look","id","look"}  {"t":"say","id","text"}
 //                   {"t":"note","note":{…}}  {"t":"unnote","id"}  {"t":"err","code":"stanford"|"slow"|"blocked"|"ip"}
 //                   {"t":"full"} then close 4001; too many sockets from one address: err "ip" then close 4003
+//                   {"t":"g","id","room","name","text","at"}  (welcome also carries "chat": the recent lines)
+//                   tag: {"t":"tagask","from","name","fun","n"} {"t":"tagsent","to"} {"t":"tagno","id"}
+//                        {"t":"tag","g":{id,fun,it,start,left,players:[{id,name}]}} (start/left: ms from now) {"t":"tagged","by","it"}
+//                        {"t":"tagend","it","results":[{id,name,ms}]} (ms: time spent "it", least first)
+//   Swearing is starred out (mask), slurs are refused (foul). Tags are judged here, from the positions the room already has.
 //   v = signed in with a Stanford address (read from the session cookie on the upgrade). Only they can "say".
 //
 // ---- HTTP: all JSON, no-store. POST/DELETE need a same-host Origin; POST needs content-type application/json, body <= 1 KB.
@@ -39,6 +45,8 @@ const DEFAULT_LOOK = 'mh2a1f199a1a1f', LOOK = /^[mf][ht][0-9a-f]{12}$/;
 const OTP_MS = 10 * 60e3, OTP_SENDS = 3, OTP_TRIES = 5, SESSION_S = 30 * 86400;
 const NOTE_TTL = 14 * 86400e3, NOTE_GAP = 30e3, NOTES_PER_USER = 20, NOTES_MAX = 400, NOTE_SPACING = 4, NOTE_BOUND = 2500, REPORTS_TO_HIDE = 3;
 const NOTES_CACHE_S = 20;
+const GLOG = 30, G_MAX = 160; // campus chat: the last 30 lines are handed to whoever joins
+const TAG_ASK_RANGE = 40, TAG_ASK_MS = 25e3, TAG_R = 2.2, TAG_DY = 2.5, TAG_MAX = 8, TAG_COUNT_MS = 5e3, TAG_MS = 180e3, TAG_IMMUNE = 3e3;
 
 // ---- small helpers
 const HEADERS = { 'content-type': 'application/json', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' };
@@ -52,8 +60,14 @@ const clean = (s, max) => [...String(s ?? '').replace(/[\p{C}<>&"]/gu, '').repla
 // a short list of severe slurs and "kill yourself"; matched after folding accents and common letter swaps
 const SLURS = /\bn+[i1]+gg+(?:er|a|uh)s?\b|\bfagg?(?:ot|it)s?\b|\bk[i1]kes?\b|\bch[i1]nks?\b|\bsp[i1]cs?\b|\bwetbacks?\b|\btrann(?:y|ies)\b|\bretards?\b|\bcoons?\b|\bkys\b|\bkill (?:yo)?ur ?sel(?:f|ves)\b/;
 const SWAPS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i' };
-const foul = s => SLURS.test(String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[013457@$!]/g, c => SWAPS[c]));
-const cleanName = (s, id) => { const n = clean(s, 24); return n && !foul(n) ? n : `Student ${id}`; };
+const fold = s => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[013457@$!]/g, c => SWAPS[c]);
+const foul = s => SLURS.test(fold(s));
+// everyday swearing: not blocked, starred out word by word (chat, notes, names). Whole words after folding, so "class" and
+// "Scunthorpe" survive; stretched letters ("fuuuck") and compounds ("bullshit") are caught.
+const PROFANE = /^(?:\w*f+u+c+k+\w*|f+c+k+\w*|f+u+k+(?:s|ing|er)?|\w*s+h+i+t+\w*|\w*b+i+t+c+h+\w*|c+u+n+t+\w*|d+i+c+k+(?:s|head|heads|hole)?|c+o+c+k+s?(?:sucker)?|p+u+s+s+(?:y|ies)|a+s+s+(?:hole|holes|hat|wipe)?|a+s+s+e+s|b+a+s+t+a+r+d+s?|s+l+u+t+s?|w+h+o+r+e+s?|m+o+t+h+e+r+f+\w*|w+a+n+k+\w*|t+w+a+t+s?|p+r+i+c+k+s?|s+t+f+u|w+t+f|d+i+l+d+o+s?|j+e+r+k+o+f+f|b+o+l+l+o+c+k+s|p+e+n+i+s+|v+a+g+i+n+a+|t+i+t+s|b+o+o+b+s?|n+u+d+e+s)$/;
+const mask = s => String(s).replace(/[\p{L}\p{N}@$!]+/gu, w => PROFANE.test(fold(w)) ? w[0] + '*'.repeat([...w].length - 1) : w);
+const profane = s => mask(s) !== String(s);
+const cleanName = (s, id) => { const n = clean(s, 24); return n && !foul(n) && !profane(n) ? n : `Student ${id}`; };
 const isLocal = url => url.hostname === 'localhost' || url.hostname === '127.0.0.1';
 const devMode = (env, url) => env.DEV_AUTH === '1' && isLocal(url); // never on a public host, whatever the variables say
 
@@ -230,7 +244,7 @@ async function route(request, env, ctx) {
       if (typeof b.text !== 'string' || !text || !place) return json({ error: 'text' }, 400);
       if (!(Math.abs(x) <= NOTE_BOUND && Math.abs(z) <= NOTE_BOUND && y > -200 && y < 2000)) return json({ error: 'position' }, 400);
       if (foul(text) || foul(place) || foul(name)) return json({ error: 'blocked' }, 400);
-      const r = await campus(env).noteAdd({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, z: Math.round(z * 10) / 10, text, name, place, u: user.u });
+      const r = await campus(env).noteAdd({ x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, z: Math.round(z * 10) / 10, text: mask(text), name: profane(name) ? 'Student' : name, place: mask(place), u: user.u });
       if (r.error) return json({ error: r.error }, r.error === 'near' ? 409 : 429);
       notesChanged(env, url, ctx, { t: 'note', note: r.note });
       return json({ note: r.note });
@@ -257,6 +271,7 @@ export class Room extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
     this.players = new Map(); // ws -> record()
+    this.glog = []; this.games = new Set(); this.gameN = 0; // campus chat lines; tag games (memory only, like the rest)
     this.timer = null; this.idle = 0; this.filtered = false;
     this.scratch = new DataView(new ArrayBuffer(4 + MAX_PLAYERS * ENTRY_BYTES));
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); // keepalive that doesn't wake the room
@@ -268,10 +283,10 @@ export class Room extends DurableObject {
 
   record(a) {
     const s = a.p;
-    return { id: a.id, name: a.name, look: a.look, v: !!a.v, ip: a.ip, has: !!s, x: s?.[0] ?? 0, y: s?.[1] ?? 0, z: s?.[2] ?? 0, yaw: s?.[3] ?? 0, flags: s?.[4] ?? 0,
+    return { id: a.id, name: a.name, look: a.look, v: !!a.v, ip: a.ip, room: a.r ?? '', game: null, asks: new Map(), askAt: 0, gAt: 0, gMinAt: 0, gMinN: 0, has: !!s, x: s?.[0] ?? 0, y: s?.[1] ?? 0, z: s?.[2] ?? 0, yaw: s?.[3] ?? 0, flags: s?.[4] ?? 0,
       dirty: false, saved: !!s, view: new Set(), window: 0, count: 0, strikes: 0, sayAt: 0, sayN: 0, minAt: 0, minN: 0 };
   }
-  attach(ws, p) { p.saved = true; try { ws.serializeAttachment({ id: p.id, name: p.name, look: p.look, v: p.v, ip: p.ip, p: p.has ? [p.x, p.y, p.z, p.yaw, p.flags] : null }); } catch {} }
+  attach(ws, p) { p.saved = true; try { ws.serializeAttachment({ id: p.id, name: p.name, look: p.look, v: p.v, ip: p.ip, r: p.room, p: p.has ? [p.x, p.y, p.z, p.yaw, p.flags] : null }); } catch {} }
 
   async fetch(request) {
     const { 0: client, 1: server } = new WebSocketPair(), accept = () => new Response(null, { status: 101, webSocket: client });
@@ -283,11 +298,12 @@ export class Room extends DurableObject {
     const used = new Set(); for (const p of this.players.values()) used.add(p.id);
     let id = 1; while (used.has(id)) id++;
     const q = new URL(request.url).searchParams, look = LOOK.test(q.get('look') ?? '') ? q.get('look') : DEFAULT_LOOK;
-    const p = this.record({ id, name: cleanName(q.get('name'), id), look, v: request.headers.get('x-ss-v') === '1', ip, p: null });
+    const room = request.headers.get('x-ss-room') ?? '';
+    const p = this.record({ id, name: cleanName(q.get('name'), id), look, v: request.headers.get('x-ss-v') === '1', ip, r: room, p: null });
     const roster = []; for (const o of this.players.values()) roster.push({ id: o.id, name: o.name, look: o.look, v: o.v });
     this.attach(server, p);
     this.players.set(server, p);
-    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, room: request.headers.get('x-ss-room') ?? '', players: roster }));
+    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, room, players: roster, chat: this.glog }));
     this.broadcast(JSON.stringify({ t: 'join', id, name: p.name, look, v: p.v }), server);
     if (!this.filtered) for (const o of this.players.values()) if (o.has) o.dirty = true; // the newcomer needs everyone's position
     this.schedule();
@@ -310,6 +326,8 @@ export class Room extends DurableObject {
         p.look = m.look; this.attach(ws, p);
         this.broadcast(JSON.stringify({ t: 'look', id: p.id, look: p.look }));
       } else if (m?.t === 'say') this.say(ws, p, m.text, now);
+      else if (m?.t === 'g') this.gsay(ws, p, m.text, now);
+      else if (typeof m?.t === 'string' && m.t.startsWith('tag')) this.tagMsg(p, m, now);
       return; // other types: ignored
     }
     if (msg.byteLength !== STATE_BYTES) return;
@@ -330,8 +348,9 @@ export class Room extends DurableObject {
     if (now - p.minAt >= 60000) { p.minAt = now; p.minN = 0; }
     if (p.sayN >= 4 || p.minN >= 30) return tell('slow');
     p.sayN++; p.minN++;
-    const text = clean(raw, 120);
+    let text = clean(raw, 120);
     if (text && foul(text)) return tell('blocked');
+    text = mask(text);
     const out = JSON.stringify({ t: 'say', id: p.id, text }), r2 = SAY_RANGE * SAY_RANGE;
     for (const [to, q] of this.players) {
       if (q === p || (p.has && q.has && (q.x - p.x) ** 2 + (q.z - p.z) ** 2 > r2)) continue;
@@ -341,11 +360,101 @@ export class Room extends DurableObject {
 
   poke(text) { this.broadcast(text); } // from the Worker: a note was added or removed
 
+  // ---- campus chat: one conversation across every shard. Stanford sign-ins only; 1 line / 1.5 s, 12 a minute.
+  gsay(ws, p, raw, now) {
+    const tell = code => { try { ws.send(JSON.stringify({ t: 'err', code, chat: 'g' })); } catch {} };
+    if (!p.v) return tell('stanford');
+    if (typeof raw !== 'string') return;
+    let text = clean(raw, G_MAX); if (!text) return;
+    if (now - p.gMinAt >= 60000) { p.gMinAt = now; p.gMinN = 0; }
+    if (now - p.gAt < 1500 || p.gMinN >= 12) return tell('slow');
+    if (foul(text)) return tell('blocked');
+    p.gAt = now; p.gMinN++; text = mask(text);
+    const line = JSON.stringify({ t: 'g', id: p.id, room: p.room, name: p.name, text, at: Date.now() });
+    this.gpush(line);
+    if (SHARDS.includes(p.room)) for (const s of SHARDS) if (s !== p.room) this.env.ROOMS.get(this.env.ROOMS.idFromName(s)).gpush(line).catch(() => {});
+  }
+  gpush(line) { // from this room or another shard
+    let m; try { m = JSON.parse(line); } catch { return; }
+    this.glog.push(m); if (this.glog.length > GLOG) this.glog.shift();
+    this.broadcast(line);
+  }
+
+  // ---- tag. A challenge goes to someone within 40 m; yes starts a game of the two (or adds them to the asker's, up
+  // to 8). 5 s countdown, 3 minutes. Whoever is "it" tags by coming within 2.2 m; the new "it" can't be tagged back
+  // for 3 s. Least time spent "it" wins.
+  tagMsg(p, m, now) {
+    const byId = id => { for (const [ws, q] of this.players) if (q.id === id) return [ws, q]; return [null, null]; };
+    const send = (q, o) => { for (const [ws, r] of this.players) if (r === q) { try { ws.send(JSON.stringify(o)); } catch {} return; } };
+    if (m.t === 'tagask') {
+      const [, q] = byId(m.to);
+      if (!q || q === p || now - p.askAt < 2000 || !p.has || !q.has || q.game || (p.game && p.game.members.size >= TAG_MAX)) return;
+      if ((q.x - p.x) ** 2 + (q.z - p.z) ** 2 > TAG_ASK_RANGE ** 2) return;
+      p.askAt = now;
+      const fun = p.game ? p.game.fun : !!m.fun;
+      q.asks.set(p.id, { at: now, from: p, fun });
+      send(q, { t: 'tagask', from: p.id, name: p.name, fun, n: p.game ? p.game.members.size : 1 });
+      send(p, { t: 'tagsent', to: q.id });
+    } else if (m.t === 'tagyes' || m.t === 'tagno') {
+      const ask = p.asks.get(m.from); p.asks.delete(m.from);
+      if (!ask || now - ask.at > TAG_ASK_MS || ![...this.players.values()].includes(ask.from)) return;
+      const a = ask.from;
+      if (m.t === 'tagno') return send(a, { t: 'tagno', id: p.id });
+      if (p.game) return;
+      if (a.game) { if (a.game.members.size >= TAG_MAX) return; this.tagJoin(a.game, p, true); }
+      else {
+        const g = { id: ++this.gameN, fun: !!ask.fun, members: new Set(), it: null, since: 0, start: now + TAG_COUNT_MS, end: now + TAG_COUNT_MS + TAG_MS, immune: 0, itMs: new Map() };
+        this.games.add(g); this.tagJoin(g, a, true); this.tagJoin(g, p, true);
+        g.it = Math.random() < 0.5 ? a : p; g.since = g.start;
+        this.schedule();
+      }
+      this.tagState(a.game);
+    } else if (m.t === 'tagquit') this.tagLeave(p);
+  }
+  tagJoin(g, q, quiet) { q.game = g; q.asks.clear(); g.members.add(q); g.itMs.set(q, g.itMs.get(q) ?? 0); if (!quiet) this.tagState(g); }
+  tagSend(g, o) { const s = JSON.stringify(o); for (const [ws, q] of this.players) if (g.members.has(q)) { try { ws.send(s); } catch {} } }
+  tagState(g) {
+    if (!g) return;
+    const now = Date.now();
+    this.tagSend(g, { t: 'tag', g: { id: g.id, fun: g.fun, it: g.it?.id ?? 0, start: g.start - now, left: g.end - now, immune: Math.max(0, g.immune - now), players: [...g.members].map(q => ({ id: q.id, name: q.name })) } });
+  }
+  tagLeave(p) {
+    const g = p.game; if (!g) return;
+    p.game = null; g.members.delete(p);
+    try { for (const [ws, q] of this.players) if (q === p) ws.send(JSON.stringify({ t: 'tagend', left: true, it: 0, results: [] })); } catch {}
+    if (g.members.size < 2) return this.tagEnd(g);
+    if (g.it === p) { const all = [...g.members]; g.it = all[Math.floor(Math.random() * all.length)]; g.since = Math.max(Date.now(), g.start); g.immune = Date.now() + TAG_IMMUNE; }
+    this.tagState(g);
+  }
+  tagEnd(g) {
+    const now = Date.now();
+    if (g.it && now > g.since) g.itMs.set(g.it, (g.itMs.get(g.it) ?? 0) + Math.min(now, g.end) - g.since);
+    const results = [...g.members].map(q => ({ id: q.id, name: q.name, ms: Math.round(g.itMs.get(q) ?? 0) })).sort((a, b) => a.ms - b.ms);
+    this.tagSend(g, { t: 'tagend', it: g.it?.id ?? 0, results });
+    for (const q of g.members) q.game = null;
+    this.games.delete(g);
+  }
+  tagTick(now) {
+    for (const g of [...this.games]) {
+      if (now >= g.end) { this.tagEnd(g); continue; }
+      const it = g.it; if (now < g.start || now < g.immune || !it?.has) continue;
+      for (const q of g.members) {
+        if (q === it || !q.has || Math.abs(q.y - it.y) > TAG_DY || (q.x - it.x) ** 2 + (q.z - it.z) ** 2 > TAG_R * TAG_R) continue;
+        g.itMs.set(it, (g.itMs.get(it) ?? 0) + now - g.since);
+        g.it = q; g.since = now; g.immune = now + TAG_IMMUNE;
+        this.tagSend(g, { t: 'tagged', by: it.id, it: q.id });
+        this.tagState(g);
+        break;
+      }
+    }
+  }
+
   async webSocketClose(ws, code, reason) { this.drop(ws); try { ws.close(code === 1005 || code === 1006 ? 1000 : code, reason); } catch {} }
   async webSocketError(ws) { this.drop(ws); }
 
   drop(ws) {
     const p = this.players.get(ws); if (!p) return;
+    this.tagLeave(p);
     this.players.delete(ws);
     for (const o of this.players.values()) o.view.delete(p.id); // ids are reused
     this.broadcast(JSON.stringify({ t: 'leave', id: p.id }));
@@ -376,8 +485,9 @@ export class Room extends DurableObject {
       this.filtered = filtered;
       for (const p of this.players.values()) { p.view.clear(); if (!filtered && p.has) p.dirty = true; }
     }
+    if (this.games.size) this.tagTick(Date.now());
     let moved = 0; for (const p of this.players.values()) if (p.dirty && p.has) moved++;
-    if (!moved) { if (++this.idle >= IDLE_TICKS) this.rest(); return; }
+    if (!moved) { if (++this.idle >= IDLE_TICKS && !this.games.size) this.rest(); return; }
     this.idle = 0;
     const d = this.scratch; d.setUint8(0, 2); d.setUint8(1, 0);
     if (!filtered) { // a small room: one buffer for all

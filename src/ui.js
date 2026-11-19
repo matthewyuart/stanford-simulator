@@ -239,7 +239,7 @@ export function ui(stanford, triton) {
     if (acct.user) {
       const out = el('button', 'btn', 'Sign out'); out.dataset.out = ''; out.disabled = busy; foot.append(out, Object.assign(close, { className: 'btn solid' }));
       acctSheet.append(el('h2', '', 'Account'), el('div', 'who', acct.user.email),
-        el('p', '', acct.user.stanford ? 'Stanford verified. Live chat and notes are on: press / to talk, N to leave a note where you stand.'
+        el('p', '', acct.user.stanford ? 'Stanford verified. Chat and notes are on: Enter for campus chat, / to talk to people nearby, N to leave a note where you stand.'
           : 'Signed in. Live chat and notes are for Stanford addresses (stanford.edu or alumni.stanford.edu).'), m, foot);
       return;
     }

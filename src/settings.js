@@ -33,6 +33,8 @@ const ACTIONS = [
   { id: 'drop', group: 'Abilities', name: 'Let go of ledge', def: 'KeyC' },
   { id: 'chat', group: 'Online', name: 'Chat bubble', def: 'Slash' },
   { id: 'note', group: 'Online', name: 'Leave a note', def: 'KeyN' },
+  { id: 'globalchat', group: 'Online', name: 'Campus chat', def: 'Enter' },
+  { id: 'tag', group: 'Online', name: 'Challenge to tag', def: 'KeyT' },
 ];
 const GROUPS = ['Move', 'Bike', 'Camera', 'World', 'Online']; // (the Abilities keys sit on the Fun mode tab)
 const AB_KEYS = { web: ['web'], wallrun: ['wallrun'], glide: ['glide'], charge: ['charge'], ledge: ['drop'] };

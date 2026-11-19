@@ -1368,3 +1368,25 @@ The first pass listed photos as viewed when the image reads had returned "media 
   with looks, a live chat bubble; phone 375x812: title, editor sheet, touch HUD (61 fps emulated). GL 0, no console errors.
   Desktop High 2048x1536, pane hidden with other tabs rendering: spawn 33 ms, flyover 36 ms (noisy; no clean before/after).
 - Not done: og/twitter share image; mail delivery untested (needs SESSION_SECRET + a mail provider); not on a physical phone.
+
+## fountain hop (player collision fix, asked by the user) 2026-11-18: no more going through roofs or over walls into buildings
+- kit.js (player section), `sweep`: in the air a roof slope or eave that would sit inside the body (0.55-1.7 m above the
+  feet) now blocks a sub-step like a wall (`inRoof`). Before, sideways motion was only checked against walls, so a fast
+  swing or zip slid in under the tiles. On foot and rolling (`follow`), the sub-steps ride the surface up, so running or
+  rolling up a steep roof at speed no longer loses the roof underfoot and drops you inside. Sub-steps now also count
+  vertical travel.
+- `ledgeTop` / hang -> climb: a ledge must be where the wall ends. Rays at +1.0 and +1.6 m over the ledge, 1.3 m in, and
+  headroom where you'd stand, so a lower roof or floor behind a wall that keeps going up is no longer a ledge, and the
+  collision-free climb can't carry you through that wall.
+- Measured with scripted runs (fun mode on): real web swings at buildings ended inside a roof volume in 11/48 runs before
+  and 0 real cases after (the 4 remaining flags were eaves, open arcades or a setback ledge, checked by trace). Ledge grab
+  + climb: before, 13 grabs and 4 climbs ended inside Bing Wing; after, 23/23 climbs ended outside or on top. Walking on
+  flat ground and up to the church arcade is unchanged. No console errors.
+
+## online (main session) 2026-11-18: campus chat, tag, swear filter, notes anywhere
+- Campus chat: `src/chat.js` (bottom-left; top-right on touch). Enter or click opens it. Everyone can read; only Stanford sign-ins can send. The room relays each line to every shard and hands the last 30 to anyone who joins (`worker/index.js` gsay/gpush). 1 line per 1.5 s, 12 a minute.
+- Tag: `src/tag.js` + Room tagMsg/tagTick. T challenges the nearest player within 25 m (the server allows 40 m). Up to 8 players, 5 s countdown, 3 min, tagged at 2.2 m (judged by the server), 3 s no tag-backs, least time "it" wins. Everyone plays in the challenger's Fun mode setting, and their own comes back after. Hold T to leave.
+- Swearing is starred out (`mask`) in nearby chat, campus chat, notes and names; slurs are still refused. Notes can now go anywhere (place falls back to the region, then "The Farm").
+- New keys in settings.js: Campus chat (Enter), Challenge to tag (T). net.js has `triton.net.on/send`.
+- `npm run mp:test`: all passed, including 13 new chat/tag checks. Checked cross-shard relay by hand. Only DOM was added, nothing in the 3D scene.
+- Gaps: touch layout and the results card not checked on a real phone. Games live in room memory and are lost if the room is evicted.

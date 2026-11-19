@@ -1569,11 +1569,22 @@ export function createApp(cfg) {
     // fun: let go of a swing and throw a trick (most of the time): a front flip, a back flip, a cartwheel or a flat 360
     if (fun?.on && (jump || Math.random() < 0.7)) { mv.flip = 0.001; mv.flipKind = Math.floor(Math.random() * 4); mv.flipSide = Math.random() < 0.5 ? -1 : 1; }
   };
-  // the top of a ledge in front of a wall (n points out of it), if it's within reach of your hands and has headroom
+  // the top of a ledge in front of a wall (n points out of it), if it's within reach of your hands and has headroom.
+  // A real ledge is where the wall ends: a body standing on top must be able to move in over it, so a surface found
+  // behind a wall that carries on upward (a lower roof or floor inside a taller building) is no ledge at all, and the
+  // climb (which runs without collision) would otherwise carry you through that wall.
+  const lO = new V3(), lD = new V3();
+  const ledgeClear = (x, z, n, h) => {
+    if (!world.raycast) return true;
+    lD.set(-n.x, 0, -n.z).normalize();
+    for (const hh of [1.0, 1.6]) { lO.set(x, h + hh, z); if (world.raycast(lO, lD, 1.3)) return false; } // over the wall's top, to where you'd stand (and a body's width beyond)
+    return true;
+  };
   const ledgeTop = (x, z, n, y) => {
     const qx = x - n.x * 0.75, qz = z - n.z * 0.75, h = heightAt(qx, qz, y + 2.0);
     if (!(h > y + 1.15 && h < y + 2.5)) return null;
     if (world.ceiling?.(qx, qz, h + 0.05, h + 1.8) != null) return null;
+    if (world.ceiling?.(x - n.x * 0.8, z - n.z * 0.8, h + 0.05, h + 1.8) != null || !ledgeClear(x, z, n, h)) return null;
     return h;
   };
   const ROLL_V = 16, ROLL_T = 0.62; // landing faster than this (~6 m drop) rolls out of it, over this long
@@ -1582,12 +1593,21 @@ export function createApp(cfg) {
   // Move from `from` to the integrated pos in steps shorter than the body's radius, so nothing is tunnelled through.
   // `vert`: also stop on roofs and under ceilings met along the way (a diagonal fall or a rope's pull can cross a
   // roof edge between where the frame starts and where it ends)
-  const sweep = (from, vert = false) => {
-    const dx = pos.x - from.x, dy = pos.y - from.y, dz = pos.z - from.z, n = Math.max(1, Math.ceil(Math.hypot(dx, dz) / 0.2));
+  // In the air a roof is solid from the side too: a step that would put a roof slope or eave inside the body (above
+  // what you can step onto, below the head) is undone, like a wall, so a fast swing can't slide in under the tiles.
+  const inRoof = (x, z, y) => world.ceiling?.(x, z, y + 0.55, y + 1.7) != null;
+  // `follow` (on foot, rolling): ride the surface up in each sub-step, so a fast run up a steep roof keeps its footing
+  // (a whole frame's rise can be more than a step, and the roof would be lost underfoot and end up overhead)
+  const sweep = (from, vert = false, follow = false) => {
+    const dx = pos.x - from.x, dy = pos.y - from.y, dz = pos.z - from.z, n = Math.max(1, Math.ceil(Math.max(Math.hypot(dx, dz), Math.abs(dy)) / 0.2));
     pos.copy(from); cN.set(0, 0, 0); let hit = false;
     for (let i = 0; i < n; i++) {
-      const py = pos.y;
+      const py = pos.y, px = pos.x, pz = pos.z;
       pos.x += dx / n; pos.y += dy / n; pos.z += dz / n;
+      if (follow) { const g = heightAt(pos.x, pos.z, pos.y); if (g > pos.y) pos.y = g; }
+      if ((vert || follow) && (dx || dz) && inRoof(pos.x, pos.z, pos.y) && !inRoof(px, pz, py)) {
+        const hl = Math.hypot(dx, dz); pos.x = px; pos.z = pz; cN.x -= dx / hl; cN.z -= dz / hl; hit = true;
+      }
       const p = world.collide?.(pos, 0.45); if (p?.n) { cN.x += p.x; cN.z += p.z; hit = true; }
       resolve(world.colliders, pos, 0.45);
       if (vert && pos.y < py) { const g = heightAt(pos.x, pos.z, py); if (pos.y < g) pos.y = g; }
@@ -1654,8 +1674,8 @@ export function createApp(cfg) {
       const u = Math.min(1, mv.t / ROLL_T), sp = mv.rollSpeed * (fun?.on ? 1 + 0.2 * Math.sin(Math.PI * u) + 0.15 * u : 1 - 0.65 * u); // fun: hit the ground running, faster out of it
       vel.set(mv.rollDir.x * sp, 0, mv.rollDir.z * sp); vy = 0;
       pos.x += vel.x * dt; pos.z += vel.z * dt;
-      sweep(p0);
-      const gy = Math.max(heightAt(pos.x, pos.z, p0.y), groundAt(world.platforms, pos.x, pos.z));
+      sweep(p0, false, true);
+      const gy = Math.max(heightAt(pos.x, pos.z, pos.y), groundAt(world.platforms, pos.x, pos.z));
       if (pos.y - gy > 0.6) { setMode('air'); air = true; return; } // rolled off an edge: fall
       pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); air = false;
       if (u >= 1) { setMode('ground'); mv.land = fun?.on ? 0 : 0.2; if (fun?.on) boost(Math.min(32, mv.rollSpeed * 1.15)); }
@@ -1665,7 +1685,7 @@ export function createApp(cfg) {
     if (mv.mode === 'hang') {
       vel.set(0, 0, 0); vy = 0; air = true;
       const n = mv.wallN;
-      if (jumpTap) { mv.from.copy(pos); mv.to.set(pos.x - n.x * 0.8, mv.ledgeY, pos.z - n.z * 0.8); mv.climb = 0; setMode('climb'); return; }
+      if (jumpTap && ledgeClear(pos.x, pos.z, n, mv.ledgeY)) { mv.from.copy(pos); mv.to.set(pos.x - n.x * 0.8, mv.ledgeY, pos.z - n.z * 0.8); mv.climb = 0; setMode('climb'); return; }
       if (tapped('drop') || (moving && (wish.x * n.x + wish.z * n.z) > 0.7 * Math.hypot(wish.x, wish.z))) { setMode('air'); mv.ledgeCD = 0.5; return; }
       const tx = -n.z, tz = n.x, sd = wish.x * tx + wish.z * tz;
       if (Math.abs(sd) > 0.5) {
@@ -1778,7 +1798,7 @@ export function createApp(cfg) {
       if (back < 0) { const k = 1 - Math.exp(-4 * dt); vel.x -= aim.x * back * k; vel.z -= aim.z * back * k; }
     }
     // -- collision: swept, so no speed goes through a wall; hitting one drops the speed into it
-    if (sweep(p0, !ground)) {
+    if (sweep(p0, !ground, ground)) {
       const l = Math.hypot(cN.x, cN.z);
       if (l > 1e-5) {
         mv.contactN.set(cN.x / l, 0, cN.z / l); mv.contactT = 0;

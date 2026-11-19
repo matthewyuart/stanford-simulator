@@ -64,6 +64,8 @@ export async function multiplayer(stanford, triton) {
   let look = LOOK.test(store.get('triton.look') ?? '') ? store.get('triton.look') : DEFAULT_LOOK;
   let ws = null, myId = 0, myV = false, shard = 0, room = '', retry = 1000, retryTimer = 0, pingTimer = 0, status = 'Connecting…', again = false;
   const set = triton.settings;
+  const handlers = new Map(); // message type -> [fn]: chat.js (campus chat) and tag.js listen here
+  const emit = (t, m) => { for (const f of handlers.get(t) ?? []) { try { f(m); } catch (e) { console.warn(e); } } };
 
   const tell = s => { status = s; set.refresh(); };
   const countLine = () => others.size ? `${others.size + 1} people on campus` : 'Just you on campus right now';
@@ -88,7 +90,7 @@ export async function multiplayer(stanford, triton) {
   function closed(sock, hop) { // hop: this room would not take us
     if (sock !== ws) return;
     sock.onclose = sock.onmessage = null; try { sock.close(); } catch {}
-    ws = null; myId = 0; myV = false; clearInterval(pingTimer); clear();
+    ws = null; myId = 0; myV = false; clearInterval(pingTimer); clear(); emit('close', {});
     if (!enabled) return tell('Offline');
     if (again) { again = false; return connect(); }
     if (hop && ++shard < SHARDS.length) { retryTimer = setTimeout(connect, 200); return; }
@@ -105,6 +107,7 @@ export async function multiplayer(stanford, triton) {
     let m; try { m = JSON.parse(raw); } catch { return; }
     if (!m || typeof m !== 'object') return;
     if (m.t === 'full') return closed(ws, true);
+    if (m.t === 'err' && m.chat) return emit('err', m);
     if (m.t === 'err') {
       if (m.code === 'ip') return closed(ws, true); // too many from this network in that room: try the next
       if (m.code === 'stanford') hint('Sign in with a Stanford email to chat');
@@ -116,15 +119,16 @@ export async function multiplayer(stanford, triton) {
       for (const p of m.players ?? []) add(p);
       lastSent = 0; force = true; sentHere = false;
       if (performance.now() - notesAt > 20000) notesAt = 0; // pushes were missed while away
+      emit('welcome', m);
     }
     else if (m.t === 'join') { add(m); if (!sentHere) force = true; } // the room already knows where we are otherwise
-    else if (m.t === 'leave') { const o = others.get(m.id); if (o) forget(o); }
+    else if (m.t === 'leave') { const o = others.get(m.id); if (o) forget(o); emit('leave', m); }
     else if (m.t === 'name') { const o = others.get(m.id); if (o) { o.name = String(m.name ?? ''); if (o.tag) o.tag.textContent = o.name; } return; }
     else if (m.t === 'look') { const o = others.get(m.id); if (o && LOOK.test(m.look)) { o.look = m.look; o.rig?.setLook?.(o.look); } return; }
     else if (m.t === 'say') { const o = others.get(m.id); if (o) heard(o, String(m.text ?? '').slice(0, SAY_MAX)); return; }
     else if (m.t === 'note') { if (validNote(m.note)) { notes = notes.filter(n => n.id !== m.note.id); notes.push(m.note); rankAt = 0; } return; }
     else if (m.t === 'unnote') { dropNote(m.id); return; }
-    else return;
+    else return emit(m.t, m);
     tell(countLine());
   }
   function onSnapshot(buf) {
@@ -254,19 +258,21 @@ export async function multiplayer(stanford, triton) {
   }
   const NOTE_ERRORS = { stanford: 'Sign in with a Stanford email to leave notes', 'sign in': 'Sign in with a Stanford email to leave notes', near: 'There is already a note right here', rate: 'One note every 30 seconds',
     quota: 'You have 20 notes out. Remove one first', blocked: 'That was not pinned', 'slow down': 'Slow down a little', network: 'Could not reach the server' };
-  const placeHere = () => { const p = stanford.area?.here?.()?.name; return p && p !== FALLBACK_PLACE ? String(p).slice(0, 48) : null; };
+  const placeHere = () => { // the named place you stand in, else the wider region, else the Farm: notes go anywhere
+    const h = stanford.area?.here?.() ?? {}, n = [h.name, h.important, h.region].find(v => v && v !== FALLBACK_PLACE);
+    return String(n ?? FALLBACK_PLACE).slice(0, 48);
+  };
   function note() {
     if (triton.title) return;
     if (mode === 'note') return input.focus({ preventScroll: true });
     if (mode) cancel();
     if (!isStanford()) { hint(NOTE_ERRORS.stanford); triton.account?.open?.(); return; }
     const place = placeHere();
-    if (!place) return hint('Notes go on named places. Walk to one first');
     openInput('note', `Leave a note at ${place}`, NOTE_MAX);
   }
   async function postNote(text) {
     const place = placeHere(), p = stanford.pos;
-    if (!place || !p) return showMine('Notes go on named places. Walk to one first', HINT_MS);
+    if (!p) return;
     showMine(text, 10000);
     const r = await api('POST', '/api/notes', { text: text.slice(0, NOTE_MAX), x: p.x, y: p.y, z: p.z, place, name: name || 'Student' });
     if (!validNote(r.note)) return showMine(NOTE_ERRORS[r.error] ?? 'Could not leave the note', HINT_MS);
@@ -389,6 +395,12 @@ export async function multiplayer(stanford, triton) {
     setName(n) { name = String(n ?? '').trim().slice(0, 24); if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'name', name })); },
     setLook(l) { if (!LOOK.test(l) || l === look) return; look = l; if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'look', look })); },
     chat, note, reconnect,
+    get name() { return name; }, get open() { return ws?.readyState === 1 && !!myId; },
+    send(o) { if (ws?.readyState === 1 && myId) { ws.send(JSON.stringify(o)); return true; } return false; },
+    on(t, f) { if (!handlers.has(t)) handlers.set(t, []); handlers.get(t).push(f); },
+    get stanford() { return isStanford(); },
   };
   connect();
+  import('./chat.js').then(m => m.campusChat(stanford, triton)).catch(e => console.warn('campus chat failed', e));
+  import('./tag.js').then(m => m.tagGame(stanford, triton)).catch(e => console.warn('tag failed', e));
 }

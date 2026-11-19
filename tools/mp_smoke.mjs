@@ -176,7 +176,49 @@ check('removals pushed to the room', r1.got('unnote', m => m.id === nid).length 
 await api(`/api/notes/${nid2}`, { method: 'DELETE', cookie: stan2 });
 r1.ws.close();
 
-// ---- per-address limits
+// ---- campus chat and tag (same room; the smoke room doesn't relay to the real shards)
+{
+  const room = `smoke-g-${run}`;
+  const c1 = await connect('Gina', { room, cookie: stanCookie }), c2 = await connect('Hal', { room }); await wait(300);
+  c2.send({ t: 'g', text: 'hello' }); await wait(200);
+  check('campus chat needs a Stanford sign-in', c2.got('err', m => m.code === 'stanford' && m.chat === 'g').length === 1 && !c1.got('g').length);
+  c1.send({ t: 'g', text: 'what the fuck is this shit, so classy' }); await wait(300);
+  const g = c2.got('g')[0];
+  check('campus chat reaches the room, swearing starred', g?.text === 'what the f*** is this s***, so classy' && g.name === 'Gina' && typeof g.at === 'number', JSON.stringify(g));
+  c1.send({ t: 'g', text: 'again' }); await wait(200);
+  check('campus chat slowed to one line per 1.5 s', c1.got('err', m => m.code === 'slow' && m.chat === 'g').length === 1);
+  await wait(1500); c1.send({ t: 'g', text: 'kys' }); await wait(200);
+  check('campus chat refuses slurs', c1.got('err', m => m.code === 'blocked' && m.chat === 'g').length === 1);
+  const c3 = await connect('Ivy', { room }); await wait(300);
+  check('newcomers get the recent lines', c3.text[0]?.chat?.some(m => m.text.startsWith('what the f***')), JSON.stringify(c3.text[0]?.chat));
+  c1.send({ t: 'say', text: 'bitch please' }); await wait(200);
+  check('nearby chat starred too', c2.got('say', m => m.text === 'b**** please').length === 1);
+  // tag
+  const idOf = c => c.text[0].id;
+  c1.send(state(0, 30, 0)); c2.send(state(30, 30, 0)); c3.send(state(500, 30, 0)); await wait(300);
+  c1.send({ t: 'tagask', to: idOf(c3), fun: true }); await wait(200);
+  check('tag challenge needs to be within 40 m', !c3.got('tagask').length);
+  c1.send({ t: 'tagask', to: idOf(c2), fun: true }); await wait(200);
+  const askd = c2.got('tagask')[0];
+  check('tag challenge delivered', askd?.from === idOf(c1) && askd.name === 'Gina' && askd.fun === true && c1.got('tagsent').length === 1, JSON.stringify(askd));
+  c2.send({ t: 'tagyes', from: idOf(c1) }); await wait(200);
+  const st = c1.got('tag').at(-1)?.g;
+  check('tag game starts for both, 5 s countdown', st && st.players.length === 2 && st.start > 4000 && st.left > 180000 && [idOf(c1), idOf(c2)].includes(st.it) && c2.got('tag').length >= 1 && st.fun === true, JSON.stringify(st));
+  const [itC, runC] = st.it === idOf(c1) ? [c1, c2] : [c2, c1];
+  itC.send(state(30, 30, 1)); runC.send(state(30, 30, 0)); await wait(400);
+  check('no tags during the countdown', !c1.got('tagged').length);
+  await wait(st.start - 200);
+  itC.send(state(30.5, 30, 0.5)); await wait(400);
+  const tg = c1.got('tagged')[0];
+  check('touching tags', tg?.by === idOf(itC) && tg.it === idOf(runC) && c2.got('tagged').length === 1, JSON.stringify(c1.got('tagged')));
+  runC.send(state(30.2, 30, 0.2)); await wait(400);
+  check('no tag-backs for 3 s', c1.got('tagged').length === 1);
+  runC.send({ t: 'tagquit' }); await wait(300);
+  const fin = itC.got('tagend')[0];
+  check('a quit with two players ends it, with times', fin && fin.results.length === 1 && runC.got('tagend', m => m.left).length === 1, JSON.stringify(itC.got('tagend')));
+  for (const c of [c1, c2, c3]) c.ws.close();
+}
+
 const authIp = newIp(), authCodes = []; for (let i = 0; i < 14; i++) authCodes.push((await api('/api/auth/start', { method: 'POST', body: { email: `rl${i}${run}@stanford.edu` }, ip: authIp })).status);
 check('auth limited per address (about 10 a minute)', authCodes.includes(429) && authCodes[0] === 200, authCodes.join());
 const noteIp = newIp(), noteCodes = []; for (let i = 0; i < 14; i++) noteCodes.push((await api('/api/notes', { method: 'POST', body: { ...note, text: '' }, cookie: stanCookie, ip: noteIp })).status);
