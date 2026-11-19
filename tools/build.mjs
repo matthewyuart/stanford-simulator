@@ -18,7 +18,11 @@ const at = (...p) => path.join(ROOT, ...p), hash = b => createHash('sha256').upd
 
 // ---- data
 const manifest = () => JSON.parse(fs.readFileSync(at('data/pack/manifest.json'), 'utf8'));
-const stale = Object.entries(manifest().sources ?? {}).some(([s, t]) => fs.existsSync(at('data', s)) && fs.statSync(at('data', s)).mtimeMs / 1000 > t + 1);
+const newer = Object.entries(manifest().sources ?? {}).filter(([s, t]) => fs.existsSync(at('data', s)) && fs.statSync(at('data', s)).mtimeMs / 1000 > t + 1).map(([s]) => s);
+// file times mean nothing on a fresh clone (GitHub, a new contributor): there every source looks newer. The committed pack
+// belongs to the committed sources, so only a source that differs from the last commit makes the pack stale.
+const edited = () => { try { return execFileSync('git', ['status', '--porcelain', '--', ...newer.map(s => 'data/' + s)], { cwd: ROOT, encoding: 'utf8' }).trim() !== ''; } catch { return true; } };
+const stale = newer.length > 0 && edited();
 if (stale && !process.argv.includes('--no-repack')) {
   console.log('data/pack is stale: re-packing');
   execFileSync('python3', [at('tools/pack_data.py')], { stdio: 'inherit', cwd: ROOT });
