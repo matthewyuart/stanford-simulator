@@ -465,17 +465,32 @@ const MOUNT_T = 0.45, DISMOUNT_T = 0.4;
 
 // Another player (net.js): just the student, walked by speed. Reuses the rig and poseLoco, so one more costs 1 draw call
 // (+1 in the shadow pass). No bike yet: a remote rider shows as a fast runner.
+const REMOTE_ROPE = v(0, 0.86, 0.5).normalize(), _remoteFlight = newPose(); // other players' webs are not drawn: their arm reaches up and ahead
 export function remoteStudent(scene, seed, look) {
   const st = buildStudent(seed, look), bones = POSE_BONES.map(n => st.B[n]), P = newPose();
-  let phase = 0; const Lg = { ph: 0, G: gaitOf(0, {}) };
+  let phase = 0, was = 0, ease = 1; const Lg = { ph: 0, G: gaitOf(0, {}) }, T2 = newPose();
   scene.add(st.mesh);
   return {
     mesh: st.mesh,
     get look() { return st.look; },
     setLook(look) { return st.setLook(look, true); }, // pooled rigs are handed from player to player: a full reset (no look = the default)
-    update(dt, t, x, y, z, yaw, speed) {
+    // mode (net.js MODE, sent in the position's flags): 0 on the ground, 1 in the air, 2 on a web, 3 gliding, 4 on a wall, 5 hanging
+    // from a ledge. vy: their vertical speed. The pose eases from one to the next, so a late or missing update never pops.
+    update(dt, t, x, y, z, yaw, speed, mode = 0, vy = 0) {
       phase = strideClock(Lg, speed, dt);
-      poseLoco(P, phase, speed, t);
+      if (mode === 2) poseSwing(T2, REMOTE_ROPE, seed & 1, vy, t);
+      else if (mode === 3) poseGlide(T2, t);
+      else if (mode === 5) poseHang(T2, t, HANG_Y, 0, 0);
+      else if (mode === 4) poseLoco(T2, phase, Math.max(speed, 10), t);
+      else if (mode === 1) {
+        poseAir(T2, vy, t);
+        const fly = smooth(9, 13, Math.hypot(speed, Math.max(0, -vy) * 0.6)); // flung off a web or falling far: the flight poses, one kind per player
+        if (fly > 0.01) blendPose(T2, T2, poseFlight(_remoteFlight, vy, t, seed % 3), fly);
+      } else poseLoco(T2, phase, speed, t);
+      if (mode !== was) { was = mode; ease = 0; }
+      ease = Math.min(1, ease + dt * 7);
+      if (ease >= 1) blendPose(P, T2, T2, 0); else blendPose(P, P, T2, Math.min(1, dt * 14));
+      const g = mode === 3 ? 1 : 1e-4; if (st.B.glider.scale.x !== g) st.B.glider.scale.setScalar(g);
       for (let i = 0; i < bones.length; i++) bones[i].quaternion.copy(P.q[i]);
       st.B.hips.position.copy(P.hp);
       st.mesh.position.set(x, y, z); st.mesh.rotation.y = yaw;

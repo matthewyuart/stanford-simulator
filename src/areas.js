@@ -310,7 +310,7 @@ export function areas(stanford, triton) {
   const paused = () => !!triton.settings?.isOpen; // Settings open: hold the banner for later
 
   const tick = (now = performance.now()) => {
-    const pos = stanford.pos; if (!pos || document.getElementById('boot')) return;
+    const pos = stanford.pos; if (!pos || triton.title || document.getElementById('boot')) return; // not on the title screen: the flyover parks the player under each landmark, and those are not places they went
     const t0 = performance.now();
     const x = pos.x, z = pos.z;
     const first = !ready, jump = Math.hypot(x - lx, z - lz);

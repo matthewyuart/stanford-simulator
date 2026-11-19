@@ -3100,9 +3100,9 @@ const LANDMARKS = (await Promise.all([['landmarks-quad', import('./landmarks-qua
   load.then(m => ({ name: n, ...m })).catch(e => { console.warn('landmark module missing', n, e.message); return null; })))).filter(Boolean);
 
 // ---------------------------------------------------------------- the app
-const start = (() => { // Palm Drive, just past the Oval, looking down the axis to the church
+const start = (() => { // the front of the Oval, at its Main Quad end, looking down the axis to the church
   const d = [ovalC[0] - churchM[0], ovalC[1] - churchM[1]], L = Math.hypot(...d);
-  const p = [ovalC[0] + d[0] / L * 120, ovalC[1] + d[1] / L * 120];
+  const p = [ovalC[0] - d[0] / L * 100, ovalC[1] - d[1] / L * 100];
   return { x: p[0], z: p[1], yaw: Math.atan2(d[0], d[1]) };
 })();
 

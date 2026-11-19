@@ -10,7 +10,9 @@
 import { remoteStudent } from './player.js';
 
 const SEND_MS = 100, SEND_MID_MS = 200, SEND_FAR_MS = 1000, NEAR_M = 90, MID_M = 300, DELAY_MS = 160, // positions go out 10 times a second with someone close, 5 with someone in view range, once a second otherwise (incoming messages are what the room bills)
-   MAX_SHOWN = 12, SHOW_RANGE = 260, RECONNECT_MAX = 30000;
+   SHOWN_DEFAULT = matchMedia('(pointer: coarse)').matches ? 12 : 24, POSE_FULL_M = 70, CROWD = 60, SHOW_RANGE = 260, // students drawn at once (the nearest); past POSE_FULL_M they are posed every other frame; with more than CROWD in the room everyone sends a little less often
+   MODE = { air: 1, launch: 1, swing: 2, zip: 2, glide: 3, wall: 4, hang: 5, climb: 5 }, // how they are moving, in bits 1-3 of a position's flags (player.js remoteStudent poses from it)
+   RECONNECT_MAX = 30000;
 const SHARDS = ['campus', 'campus-2', 'campus-3', 'campus-4', 'campus-5', 'campus-6', 'campus-7', 'campus-8'];
 const DEFAULT_LOOK = 'mh2a1f199a1a1f', LOOK = /^[mf][ht][0-9a-f]{12}$/;
 const SAY_MAX = 120, NOTE_MAX = 140, BUBBLE_MS = 6000, HINT_MS = 3000, FADE_MS = 400;
@@ -141,7 +143,9 @@ export async function multiplayer(stanford, triton) {
       if (flags & 0x80) { o.samples.length = 0; hide(o); continue; } // walked out of our range
       const last = o.samples[o.samples.length - 1]; // how often this player's positions arrive (they send less often when far from everyone): sets how far behind we draw them
       if (last && at - last.at < 1500) o.iv = (o.iv ?? SEND_MS) + (Math.min(SEND_FAR_MS, Math.max(SEND_MS, at - last.at)) - (o.iv ?? SEND_MS)) * 0.3;
-      o.samples.push({ at, yaw: d.getUint16(b + 2, true) / YAW, flags, x: d.getFloat32(b + 5, true), y: d.getFloat32(b + 9, true), z: d.getFloat32(b + 13, true) });
+      const s = { at, yaw: d.getUint16(b + 2, true) / YAW, flags, x: d.getFloat32(b + 5, true), y: d.getFloat32(b + 9, true), z: d.getFloat32(b + 13, true), vx: 0, vy: 0, vz: 0 };
+      if (last && at - last.at < 600 && at > last.at) { const k = 1000 / (at - last.at); s.vx = (s.x - last.x) * k; s.vy = (s.y - last.y) * k; s.vz = (s.z - last.z) * k; } // m/s into this sample: the curve between samples bends through it
+      o.samples.push(s);
       if (o.samples.length > 8) o.samples.shift();
     }
   }
@@ -150,12 +154,12 @@ export async function multiplayer(stanford, triton) {
   const out = new DataView(new ArrayBuffer(16)); out.setUint8(0, 1);
   let lastSent = 0, force = false, sentHere = false, lx = 1e9, ly = 0, lz = 0, lyaw = 0, nearest = 0; // nearest: metres to the closest player we have a position for (0 until known)
   function send(now) {
-    const every = force || nearest < NEAR_M ? SEND_MS : nearest < MID_M ? SEND_MID_MS : SEND_FAR_MS;
+    const every = force ? SEND_MS : nearest < NEAR_M ? (others.size > CROWD ? SEND_MS * 1.5 : SEND_MS) : nearest < MID_M ? SEND_MID_MS : SEND_FAR_MS; // (a room takes about 1,000 messages a second)
     if (ws?.readyState !== 1 || !myId || triton.title || (!others.size && !force) || now - lastSent < every) return;
     const p = stanford.pos, pl = triton.player; if (!p || !pl) return;
     const yaw = pl.facing ?? 0;
     if (!force && Math.abs(p.x - lx) + Math.abs(p.y - ly) + Math.abs(p.z - lz) < 0.02 && Math.abs(yaw - lyaw) < 0.02) return;
-    out.setUint8(1, pl.riding ? 1 : 0); out.setUint16(2, Math.round(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) * YAW) & 65535, true);
+    out.setUint8(1, (pl.riding ? 1 : 0) | (pl.riding ? 0 : (MODE[pl.mv?.mode] ?? 0) << 1)); out.setUint16(2, Math.round(((yaw % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) * YAW) & 65535, true);
     out.setFloat32(4, p.x, true); out.setFloat32(8, p.y, true); out.setFloat32(12, p.z, true);
     ws.send(out.buffer); lastSent = now; force = false; sentHere = true; lx = p.x; ly = p.y; lz = p.z; lyaw = yaw;
   }
@@ -234,7 +238,7 @@ export async function multiplayer(stanford, triton) {
     if (!o.bubble) { o.bubble = el('div', 'mp-bubble'); layer.append(o.bubble); }
     o.bubble.textContent = text; o.bubble.classList.remove('out'); o.bubble.style.display = ''; o.bubble._dirty = true;
   }
-  const isStanford = () => triton.account ? !!triton.account.user?.stanford : myV;
+  const isStanford = () => true; // chat is open to everyone (worker OPEN_CHAT); notes are locked while sign-in is off
   function chat() {
     if (triton.title) return;
     if (mode === 'chat') return input.focus({ preventScroll: true });
@@ -242,7 +246,6 @@ export async function multiplayer(stanford, triton) {
     if (!isStanford()) { hint('Sign in with a Stanford email to chat'); triton.account?.open?.(); return; }
     if (!enabled) return hint('Turn on "Show other players" in Settings to chat');
     if (ws?.readyState !== 1) return hint('Connecting…');
-    if (!myV) reconnect(); // signed in after connecting
     lastSaid = '';
     openInput('chat', 'Say something', SAY_MAX);
   }
@@ -270,7 +273,7 @@ export async function multiplayer(stanford, triton) {
     if (triton.title) return;
     if (mode === 'note') return input.focus({ preventScroll: true });
     if (mode) cancel();
-    if (!isStanford()) { hint(NOTE_ERRORS.stanford); triton.account?.open?.(); return; }
+    if (!triton.account) return hint('Notes are locked for now'); // no sign-in, no notes (the worker refuses them too)
     const place = placeHere();
     openInput('note', `Leave a note at ${place}`, NOTE_MAX);
   }
@@ -311,9 +314,9 @@ export async function multiplayer(stanford, triton) {
   }
 
   // ---- each frame: the others a little behind real time, between the two samples around it; then bubbles and notes
-  const angle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k;
+  const angle = (a, b, k) => a + Math.atan2(Math.sin(b - a), Math.cos(b - a)) * k; let frameN = 0; let maxShown = SHOWN_DEFAULT;
   triton.onFrame((dt, t) => {
-    const now = performance.now(); send(now);
+    const now = performance.now(); send(now); frameN++;
     const me = stanford.pos; if (!me) return;
     if (others.size) {
       const ranked = []; let closest = Infinity;
@@ -322,9 +325,16 @@ export async function multiplayer(stanford, triton) {
         if (!S.length) { if (o.bubble) o.bubble.style.display = 'none'; continue; }
         while (S.length > 2 && S[1].at <= when) S.shift();
         const a = S[0], b = S[1] ?? a, k = b === a ? 1 : Math.min(1, Math.max(0, (when - a.at) / (b.at - a.at)));
-        const nx = a.x + (b.x - a.x) * k, ny = a.y + (b.y - a.y) * k, nz = a.z + (b.z - a.z) * k;
+        let nx, ny, nz;
+        const T = (b.at - a.at) / 1000;
+        if (b !== a && T < 0.6) { // a cubic through both samples and their velocities: a swing's arc stays an arc at 5-10 samples a second
+          const k2 = k * k, k3 = k2 * k, h1 = 2 * k3 - 3 * k2 + 1, h2 = (k3 - 2 * k2 + k) * T, h3 = 3 * k2 - 2 * k3, h4 = (k3 - k2) * T;
+          nx = h1 * a.x + h2 * a.vx + h3 * b.x + h4 * b.vx; ny = h1 * a.y + h2 * a.vy + h3 * b.y + h4 * b.vy; nz = h1 * a.z + h2 * a.vz + h3 * b.z + h4 * b.vz;
+        } else { nx = a.x + (b.x - a.x) * k; ny = a.y + (b.y - a.y) * k; nz = a.z + (b.z - a.z) * k; }
         const sp = dt > 0 ? Math.hypot(nx - o.x, nz - o.z) / dt : 0;
-        o.speed += (Math.min(sp, 20) - o.speed) * Math.min(1, dt * 6);
+        o.vy = (o.vy ?? 0) + ((dt > 0 ? Math.max(-40, Math.min(40, (ny - o.y) / dt)) : 0) - (o.vy ?? 0)) * Math.min(1, dt * 10);
+        o.mode = ((k < 0.5 ? a : b).flags >> 1) & 7;
+        o.speed += (Math.min(sp, 30) - o.speed) * Math.min(1, dt * 6);
         o.x = nx; o.y = ny; o.z = nz; o.yaw = angle(a.yaw, b.yaw, k);
         o.dist = Math.hypot(nx - me.x, nz - me.z); if (o.dist < closest) closest = o.dist;
         if (o.dist < SHOW_RANGE) ranked.push(o); else hide(o);
@@ -340,7 +350,7 @@ export async function multiplayer(stanford, triton) {
       }
       nearest = closest; // (Infinity: nobody within the room's view range has told us where they are)
       ranked.sort((p, q) => p.dist - q.dist);
-      for (let i = 0; i < ranked.length; i++) if (i >= MAX_SHOWN) hide(ranked[i]); else show(ranked[i], dt, t);
+      for (let i = 0; i < ranked.length; i++) if (i >= maxShown) hide(ranked[i]); else show(ranked[i], dt, t);
     }
     if (triton.title) return;
     if (mine.style.display !== 'none') {
@@ -367,10 +377,15 @@ export async function multiplayer(stanford, triton) {
       o.rig = pool.pop() ?? remoteStudent(triton.scene, o.id, o.look);
       o.rig.setLook?.(o.look); o.rig.mesh.visible = true; // a pooled rig still wears the last player's look
     }
-    o.rig.update(dt, t, o.x, o.y, o.z, o.yaw, o.speed);
+    // Posing is the cost of a student: off screen they are only moved; far away they are posed every other frame.
+    const seen = project(o.x, o.y + 2.05, o.z), far = o.dist > POSE_FULL_M;
+    o.lag = (o.lag ?? 0) + dt;
+    if (!seen && o.dist > 12) o.rig.mesh.position.set(o.x, o.y, o.z);
+    else if (!far || ((frameN + o.id) & 1)) { o.rig.update(o.lag, t, o.x, o.y, o.z, o.yaw, o.speed, o.mode ?? 0, o.vy ?? 0); o.lag = 0; }
+    else o.rig.mesh.position.set(o.x, o.y, o.z);
     if (!o.tag) { o.tag = el('div', 'mp-tag', o.name); layer.append(o.tag); }
     o.tag.classList.toggle('v', o.v);
-    const on = o.dist < 90 && project(o.x, o.y + 2.05, o.z);
+    const on = o.dist < 90 && seen;
     o.tag.style.display = on ? '' : 'none';
     if (on) o.tag.style.transform = `translate(${scr.x}px, ${scr.y}px) translate(-50%, -100%)`;
   }
@@ -397,6 +412,7 @@ export async function multiplayer(stanford, triton) {
     get others() { return others; }, get id() { return myId; }, get status() { return status; }, get room() { return room; }, get notes() { return notes; },
     get count() { return ws?.readyState === 1 && myId ? others.size + 1 : 0; }, // people in your room, you included; 0 offline
     get verified() { return myV; },
+    get maxShown() { return maxShown; }, set maxShown(n) { maxShown = Math.max(0, Math.min(120, n | 0)); }, // students drawn at once (console, tests)
     setName(n) { name = String(n ?? '').trim().slice(0, 24); if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'name', name })); },
     setLook(l) { if (!LOOK.test(l) || l === look) return; look = l; if (ws?.readyState === 1) ws.send(JSON.stringify({ t: 'look', look })); },
     chat, note, reconnect,

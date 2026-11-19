@@ -83,7 +83,7 @@ export function ui(stanford, triton) {
     { n: 'The Oval', s: 'Where Palm Drive arrives', at: oval, y: 0, r: [240, 200], h: [110, 84], a: [axis + 160 * D, axis + 205 * D], t: 12 },
     { n: 'The Dish', s: 'Radio telescope, 1961', at: stanford.DISH, y: 14, r: [130, 100], h: [38, 30], a: [150 * D, 215 * D], t: 12 },
   ].filter(s => s.at);
-  let shot = -1, shotT = 0, cutting = 0, pendingCut = null;
+  let shot = -1, shotT = 0, cutting = 0, pendingCut = null, held = 0; // cutting: 0 idle, 1 the frame is being frozen, 2 changed behind it and holding
   const pos = () => stanford.pos;
   const park = (x, z) => { const p = pos(); p.set(x, ground(x, z), z); const pl = triton.player; if (pl?.vel) pl.vel.set(0, 0, 0); if (pl) pl.vy = 0; };
   const bikeShow = on => { const m = triton.player?.avatar?.bikeMesh; if (m) m.visible = on; };
@@ -99,7 +99,17 @@ export function ui(stanford, triton) {
     triton.freeCam = { pos: [x, Math.max(g + h, ground(x, z) + 12), z], at: [s.at[0], g + s.y, s.at[1]] };
   };
   // a cut: fade to dark, do the change behind it, give the world a moment to bring its detail in, fade back
-  const cutTo = fn => { if (pendingCut) { pendingCut = fn; return; } pendingCut = fn; cutting = 0.001; cut.classList.add('on'); };
+  // A cut is a crossfade: the frame on screen is frozen onto a canvas laid over the game, the change happens behind it (a new
+  // place needs a moment to bring its detail in), and the frozen frame fades away over the live picture. Never through black.
+  const still = Object.assign(document.createElement('canvas'), { className: 'title-still' }), stillCtx = still.getContext('2d');
+  still.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;z-index:9;pointer-events:none;opacity:0;'  // over the game and its HUD, under the title's words and the panels;
+  const freeze = () => { // runs right after this frame is drawn (a microtask of the frame), while the drawing buffer still holds it
+    const c = triton.renderer.domElement, k = Math.min(1, 1920 / c.width);
+    still.width = Math.round(c.width * k); still.height = Math.round(c.height * k);
+    try { stillCtx.drawImage(c, 0, 0, still.width, still.height); } catch {}
+    still.style.transition = 'none'; still.style.opacity = '1';
+  };
+  const cutTo = fn => { pendingCut = fn; };
 
   // ------------------------------------------------------------------ the character editor camera
   const orbit = { a: 0, pitch: 0.1, d: 3.5, drag: null };
@@ -124,6 +134,7 @@ export function ui(stanford, triton) {
     mode = 'play'; panel = null;
     if (home) { pos().copy(home); const pl = triton.player; if (pl?.vel) pl.vel.set(0, 0, 0); }
     triton.freeCam = null; triton.hideAvatar = false; bikeShow(true); triton.title = false; hud(true);
+    stanford.area?.banner?.classList.remove('show'); // (areas.js stands still on the title screen; whatever it last announced is over)
     title.classList.add('off'); caption(null); started = true; triton.touch?.sync?.(); // (touch.js: the Chat button appears once the room is up)
   }
   function toLook() {
@@ -192,6 +203,7 @@ export function ui(stanford, triton) {
   drag.addEventListener('wheel', e => { orbit.d = Math.min(5.5, Math.max(2.2, orbit.d * (1 + e.deltaY * 0.001))); }, { passive: true });
 
   // ------------------------------------------------------------------ account
+  const ACCOUNTS = false; // sign-in is switched off: no button, no panel, no /api/me call, and no triton.account (net.js, chat.js and hop.js read that as "no accounts")
   const acct = triton.account = { user: null, available: online, ready: true, open: openAccount }; // ready: the worker has its signing key and can send mail (/api/me auth)
   const acctSheet = el('div', 'sheet glass acct-sheet hidden'); acctSheet.setAttribute('role', 'dialog'); acctSheet.setAttribute('aria-label', 'Account');
   let step = 'email', email = '', msg = '', busy = false;
@@ -203,7 +215,7 @@ export function ui(stanford, triton) {
   };
   const setUser = u => {
     acct.user = u && typeof u.email === 'string' ? { email: u.email, stanford: u.stanford === true } : null;
-    menuAccount.textContent = acct.user ? 'Account' : 'Sign in'; set.refresh?.();
+    if (menuAccount) menuAccount.textContent = acct.user ? 'Account' : 'Sign in'; set.refresh?.();
   };
   const menuAccount = title.querySelector('[data-act=account]');
   const why = r => r.status === 429 ? 'Too many tries. Wait a minute and try again.' : r.status === 503 ? 'Sign-in is not switched on yet.' : null;
@@ -273,10 +285,11 @@ export function ui(stanford, triton) {
     else if (b.dataset.out !== undefined) signOut();
     else if (b.dataset.close !== undefined) closeAccount();
   });
-  if (online) api('/api/me').then(r => { if (r.ok) { acct.ready = r.auth !== false; setUser(r.user); renderAccount(); } }).catch(() => {});
+  if (!ACCOUNTS) delete triton.account;
+  if (online && ACCOUNTS) api('/api/me').then(r => { if (r.ok) { acct.ready = r.auth !== false; setUser(r.user); renderAccount(); } }).catch(() => {});
 
   // ------------------------------------------------------------------ wiring
-  body.append(cut, drag, lookSheet, acctSheet); renderLook(); renderAccount();
+  cut?.remove(); body.append(still, drag, lookSheet, acctSheet); renderLook(); renderAccount();
   for (const s of [lookSheet, acctSheet]) for (const ev of ['mousedown', 'pointerdown', 'wheel']) s.addEventListener(ev, e => e.stopPropagation());
   title.addEventListener('click', e => {
     const b = e.target.closest('[data-act]'); if (!b || mode !== 'title' || panel) return;
@@ -287,21 +300,19 @@ export function ui(stanford, triton) {
     if ((e.code === 'Enter' || e.code === 'NumpadEnter') && mode === 'title' && !panel && !e.repeat && title.classList.contains('live') && !e.target?.matches?.('input,button')) play();
   });
   set.action?.('Character', openLook);
-  set.action?.(() => acct.user ? 'Account' : 'Sign in', openAccount);
+  if (ACCOUNTS) set.action?.(() => acct.user ? 'Account' : 'Sign in', openAccount);
   set.action?.('Main menu', () => { home = pos().clone(); cutTo(() => toTitle()); });
 
   let countT = 0;
   triton.onFrame(dt => {
     if (!pos()) return;
     if (!home) { home = pos().clone(); toTitle(true); title.classList.add('live'); } // first frame: the world is up
-    if (cutting > 0) { // 0 .. 0.5 fading out, the change at 0.5, a hold for the detail to arrive, then back in
-      const was = cutting; cutting += Math.min(dt, 0.05);
-      if (was < 0.5 && cutting >= 0.5) { const fn = pendingCut; pendingCut = null; fn?.(); }
-      if (cutting >= 0.95 && !pendingCut) { cutting = 0; cut.classList.remove('on'); } else if (cutting >= 0.95) cutting = 0.4; // another change queued behind this one
-    }
+    if (cutting === 0 && pendingCut) { cutting = 1; queueMicrotask(freeze); } // this frame is the one that stays up
+    else if (cutting === 1) { const fn = pendingCut; pendingCut = null; cutting = 2; held = 0; fn?.(); } // the frozen frame covers the screen: change places behind it
+    else if (cutting === 2 && (held += Math.min(dt, 0.05)) >= 0.4) { cutting = 0; still.style.transition = 'opacity 1.2s ease'; still.style.opacity = '0'; }
     if (mode === 'title') {
       shotT += dt; flyCam();
-      if (shotT >= SHOTS[shot].t - 0.5 && !cutting && SHOTS.length > 1) cutTo(() => { if (mode === 'title') startShot((shot + 1) % SHOTS.length); });
+      if (shotT >= SHOTS[shot].t && !cutting && !pendingCut && SHOTS.length > 1) cutTo(() => { if (mode === 'title') startShot((shot + 1) % SHOTS.length); });
       if ((countT -= dt) <= 0) { countT = 2; const n = triton.net?.count ?? 0; countEl.textContent = n > 1 ? `${n} on campus now` : ''; }
     } else if (mode === 'look') lookCam();
   });

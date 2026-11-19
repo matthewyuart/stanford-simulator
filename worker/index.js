@@ -37,7 +37,9 @@
 // cookie, codes are kept as HMACs, and a note's author is an HMAC id.
 import { DurableObject } from 'cloudflare:workers';
 
+const OPEN_CHAT = true; // nearby talk and campus chat need no sign-in (notes still do, so they are locked while sign-in is off)
 const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 8; // per room; shared networks (dorm NAT) put several real players behind one address
+const NEAR2 = 60 * 60, MID2 = 150 * 150; // m^2: full-rate updates inside 60 m, half out to 150 m, a quarter to the edge of view
 const TICK_MS = 100, IDLE_TICKS = 30, MAX_MSGS_PER_SEC = 40, STRIKES_TO_KICK = 200, MAX_TEXT_FRAME = 400;
 const STATE_BYTES = 16, ENTRY_BYTES = 17, BOUND = 3000; // the map is +-2400 m
 const SHARDS = ['campus', 'campus-2', 'campus-3', 'campus-4', 'campus-5', 'campus-6', 'campus-7', 'campus-8'];
@@ -272,7 +274,7 @@ export class Room extends DurableObject {
     super(ctx, env);
     this.players = new Map(); // ws -> record()
     this.glog = []; this.games = new Set(); this.gameN = 0; // campus chat lines; tag games (memory only, like the rest)
-    this.timer = null; this.idle = 0; this.filtered = false;
+    this.timer = null; this.idle = 0; this.filtered = false; this.tickN = 0; this.owed = 0;
     this.scratch = new DataView(new ArrayBuffer(4 + MAX_PLAYERS * ENTRY_BYTES));
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong')); // keepalive that doesn't wake the room
     for (const ws of ctx.getWebSockets()) { // back from hibernation: sockets survive, memory doesn't
@@ -284,7 +286,8 @@ export class Room extends DurableObject {
   record(a) {
     const s = a.p;
     return { id: a.id, name: a.name, look: a.look, v: !!a.v, ip: a.ip, room: a.r ?? '', game: null, asks: new Map(), askAt: 0, gAt: 0, gMinAt: 0, gMinN: 0, has: !!s, x: s?.[0] ?? 0, y: s?.[1] ?? 0, z: s?.[2] ?? 0, yaw: s?.[3] ?? 0, flags: s?.[4] ?? 0,
-      dirty: false, saved: !!s, view: new Set(), window: 0, count: 0, strikes: 0, sayAt: 0, sayN: 0, minAt: 0, minN: 0 };
+      dirty: false, rev: 1, saved: !!s, view: new Map(), // view: who this player has been told about -> the revision of their position last sent
+      window: 0, count: 0, strikes: 0, sayAt: 0, sayN: 0, minAt: 0, minN: 0 };
   }
   attach(ws, p) { p.saved = true; try { ws.serializeAttachment({ id: p.id, name: p.name, look: p.look, v: p.v, ip: p.ip, r: p.room, p: p.has ? [p.x, p.y, p.z, p.yaw, p.flags] : null }); } catch {} }
 
@@ -335,14 +338,14 @@ export class Room extends DurableObject {
     if (d.getUint8(0) !== 1) return;
     const x = d.getFloat32(4, true), y = d.getFloat32(8, true), z = d.getFloat32(12, true);
     if (!(Math.abs(x) <= BOUND && Math.abs(z) <= BOUND && y > -200 && y < 2000)) return; // also rejects NaN
-    p.x = x; p.y = y; p.z = z; p.yaw = d.getUint16(2, true); p.flags = d.getUint8(1) & 0x7f; p.has = true; p.dirty = true; p.saved = false;
+    p.x = x; p.y = y; p.z = z; p.yaw = d.getUint16(2, true); p.flags = d.getUint8(1) & 0x7f; p.has = true; p.dirty = true; p.rev = (p.rev + 1) | 0; p.saved = false;
     if (!this.timer && this.players.size < 2) this.attach(ws, p); // alone: no tick will save it
     this.schedule(); // the timer doesn't survive hibernation
   }
 
   say(ws, p, raw, now) { // relayed to people nearby, kept nowhere
     const tell = code => { try { ws.send(JSON.stringify({ t: 'err', code })); } catch {} };
-    if (!p.v) return tell('stanford');
+    if (!p.v && !OPEN_CHAT) return tell('stanford');
     if (typeof raw !== 'string') return;
     if (now - p.sayAt >= 1000) { p.sayAt = now; p.sayN = 0; }
     if (now - p.minAt >= 60000) { p.minAt = now; p.minN = 0; }
@@ -363,7 +366,7 @@ export class Room extends DurableObject {
   // ---- campus chat: one conversation across every shard. Stanford sign-ins only; 1 line / 1.5 s, 12 a minute.
   gsay(ws, p, raw, now) {
     const tell = code => { try { ws.send(JSON.stringify({ t: 'err', code, chat: 'g' })); } catch {} };
-    if (!p.v) return tell('stanford');
+    if (!p.v && !OPEN_CHAT) return tell('stanford');
     if (typeof raw !== 'string') return;
     let text = clean(raw, G_MAX); if (!text) return;
     if (now - p.gMinAt >= 60000) { p.gMinAt = now; p.gMinN = 0; }
@@ -487,7 +490,7 @@ export class Room extends DurableObject {
     }
     if (this.games.size) this.tagTick(Date.now());
     let moved = 0; for (const p of this.players.values()) if (p.dirty && p.has) moved++;
-    if (!moved) { if (++this.idle >= IDLE_TICKS && !this.games.size) this.rest(); return; }
+    if (!moved && !(filtered && this.owed)) { if (++this.idle >= IDLE_TICKS && !this.games.size) this.rest(); return; }
     this.idle = 0;
     const d = this.scratch; d.setUint8(0, 2); d.setUint8(1, 0);
     if (!filtered) { // a small room: one buffer for all
@@ -495,24 +498,33 @@ export class Room extends DurableObject {
       for (const p of this.players.values()) if (p.dirty && p.has) this.entry(d, 4 + n++ * ENTRY_BYTES, p, false);
       d.setUint16(2, n, true);
       this.broadcast(d.buffer.slice(0, 4 + n * ENTRY_BYTES));
-    } else { // a crowd: each player hears only about those within range, plus one "gone" when somebody leaves it
-      const all = [...this.players], inR = VIEW_IN * VIEW_IN, outR = VIEW_OUT * VIEW_OUT;
+    } else { // a crowd: each player hears only about those within range, plus one "gone" when somebody leaves it.
+      // Within range, how often depends on how close: every tick inside NEAR_M, every 2nd out to MID_M, every 4th beyond
+      // (staggered by id, so the load is even). A player always ends up with everyone's latest position: `owed` keeps the
+      // tick going until nothing is waiting.
+      const all = [...this.players], inR = VIEW_IN * VIEW_IN, outR = VIEW_OUT * VIEW_OUT, T = this.tickN = (this.tickN + 1) | 0;
+      let owed = 0;
       for (const [ws, r] of all) {
         if (!r.has) continue; // hasn't entered the world yet (title screen)
         let n = 0;
         for (const [, q] of all) {
           if (q === r || !q.has) continue;
-          const d2 = (q.x - r.x) ** 2 + (q.z - r.z) ** 2, seen = r.view.has(q.id);
-          if (d2 <= (seen ? outR : inR)) { if (q.dirty || !seen) { this.entry(d, 4 + n++ * ENTRY_BYTES, q, false); if (!seen) r.view.add(q.id); } }
-          else if (seen) { r.view.delete(q.id); this.entry(d, 4 + n++ * ENTRY_BYTES, q, true); }
+          const d2 = (q.x - r.x) ** 2 + (q.z - r.z) ** 2, last = r.view.get(q.id);
+          if (d2 <= (last !== undefined ? outR : inR)) {
+            if (last === q.rev) continue;
+            if (last !== undefined && d2 > NEAR2 && ((T + q.id) & (d2 > MID2 ? 3 : 1))) { owed++; continue; }
+            this.entry(d, 4 + n++ * ENTRY_BYTES, q, false); r.view.set(q.id, q.rev);
+          } else if (last !== undefined) { r.view.delete(q.id); this.entry(d, 4 + n++ * ENTRY_BYTES, q, true); }
         }
         if (!n) continue;
         d.setUint16(2, n, true);
         try { ws.send(d.buffer.slice(0, 4 + n * ENTRY_BYTES)); } catch {}
       }
+      this.owed = owed;
     }
     for (const p of this.players.values()) p.dirty = false;
   }
+
 }
 
 // Sign-in codes and notes. One object for the whole site; it wakes for a sign-in or a note write and for one notes read

@@ -1399,3 +1399,36 @@ The first pass listed photos as viewed when the image reads had returned "media 
   (it was 10/s whenever anyone else was in the room). Receivers draw each player 1.3 x that player's own send interval behind
   (never less than the old 160 ms), so the slower streams still interpolate. Measured in two tabs over 3 s of walking:
   21 / 12 / 2 messages at 0 / 200 / 500 m. `mp_smoke` all passed.
+
+## map 2026-11-18: full map from the minimap, marker, teleport
+- `src/minimap.js`: a click / tap on the minimap or the new `map` key (M) opens the full map: a centred `.glass` panel with the
+  already-painted campus canvas, north-up (no second paint). Player arrow, other players as dots (`triton.net.others`), the marker pin.
+  Wheel / pinch zoom (1-8x), drag pans, a tap (< 6 px of movement, one finger) drops the marker; the place name shows under the map.
+  Teleport button or Enter goes there; Esc, M, Close or a click outside closes. `triton.title = 'map'` while open.
+- Teleport never lands in a building: if the spot is inside a footprint or `stanford.collide` pushes it, the nearest clear spot on
+  rings round it (2 m steps) is used. 400 random teleports: 43 started inside buildings, 0 ended inside one or in a wall; 0.08 ms each.
+  On the bike, the bike comes along. The marker clears on teleport, or within 15 m; until then it is a pin on the minimap (rim-pinned).
+- `src/settings.js` ACTIONS: `map` (KeyM) added; `minimap` north-up default is now KeyY. Players with saved keys still have north-up
+  on M: when both are on one key the map wins and north-up stays on its Settings toggle.
+- Cost: nothing new per frame closed (minimap draw 0.007 ms, same with a pin). Open: a 10 Hz timer that repaints only on change.
+- Gaps: the Browser pane was hidden, so DOM screenshots were stale; layout checked by element rects (1024x768, 375x812, 812x375) and
+  canvas snaps (`.snaps/map-big-desktop.png`, `map-big-phone.png`, `map-mini-pin.png`), not by eye. Real pinch not tried on a phone.
+
+## main 2026-11-18 (night): no sign-in, crossfades, spawn, crowds
+- Sign-in is off (`ui.js` ACCOUNTS = false: no button, no panel, no `triton.account`). Chat (nearby `/` and campus chat) is open
+  to everyone (`worker` OPEN_CHAT); notes still need a Stanford sign-in server-side, so they are locked (`net.js` says so).
+- `ui.js`: a cut is now a crossfade: the frame on screen is frozen onto a canvas (drawImage in a microtask of the frame), the
+  change happens behind it, 0.4 s for detail to arrive, 1.2 s fade. No black. `areas.js` stands still while `triton.title` is
+  truthy, so the flyover's landmarks are never announced or left as the current place when you spawn.
+- Spawn: the Main Quad end of the Oval (100 m toward the church from the Oval's centre), facing the Quad.
+- Crowds. `worker` tick, rooms above 24: per recipient, positions go every tick inside 60 m, every 2nd to 150 m, every 4th to
+  300 m (per-recipient revision map, `owed` keeps the tick alive until everyone has the latest). `net.js`: movement mode in
+  flags bits 1-3 (air / web / glide / wall / hang), cubic interpolation through sample velocities, up to 24 students drawn
+  (12 on touch; `triton.net.maxShown`), posed every other frame past 70 m and not at all off screen, near send rate x1.5 when the room has > 60.
+  `player.js` remoteStudent poses from the mode (swing, flight, glide + glider, hang) with an eased change.
+- `tools/mp_bots.mjs`: N swinging bots + what one receives. Local, 100 bots at 10/s: 987 positions/s in, one player got 9.5
+  updates/s, 525 positions/s (was 990), 8.8 KB/s; gaps median 104 ms, p99 115, worst 135; 100/100 stayed connected.
+  Browser, same session with the bots running (High 2048x1536, pane hidden), by students drawn: 0 -> 20.3 ms, 12 -> 20.4,
+  24 -> 23.5, 40 -> 25.0 (about 0.12 ms a student), hence 24. `mp_smoke` all passed.
+- Map (minimap.js, by the map agent): click the minimap or M for the full map, tap drops a marker, Teleport / Enter goes
+  there (nearest clear spot outside buildings). North-up moved to Y (saved key sets are migrated in settings.js).

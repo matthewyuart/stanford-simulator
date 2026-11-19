@@ -71,7 +71,7 @@ export function campusChat(stanford, triton) {
     unread.textContent = unseen ? String(Math.min(unseen, 99)) : '';
     const can = net.stanford;
     input.style.display = open && can ? '' : 'none'; signIn.style.display = open && !can ? '' : 'none';
-    help.textContent = `${label('chat')} talk nearby · ${label('note')} leave a note here · ${label('tag')} challenge someone to tag`;
+    help.textContent = `${label('chat')} talk nearby · ${label('tag')} challenge someone to tag`;
   };
 
   function line(m, peek) {
@@ -116,7 +116,6 @@ export function campusChat(stanford, triton) {
     const text = input.value.replace(/\s+/g, ' ').trim();
     if (!text) return show(false);
     if (!net.open) return sys('Not connected. Trying again…');
-    if (!net.verified) { net.reconnect(); sys('Connecting your sign-in, try again in a moment'); return; } // signed in after joining
     net.send({ t: 'g', text: text.slice(0, G_MAX) }); input.value = '';
   }
   input.addEventListener('keydown', e => {

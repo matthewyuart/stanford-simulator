@@ -40,7 +40,7 @@
   /* transform-only, so the bar keeps creeping on the compositor while the main thread builds the world */
   .title-bar b { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; transform: scaleX(0); transition: transform .25s linear; }
   .title-bar b.build { transition: transform 6s cubic-bezier(.15, .7, .3, 1); }
-  .title-slot { display: grid; justify-items: center; min-height: 172px; align-content: start; }
+  .title-slot { display: grid; justify-items: center; min-height: 112px; align-content: start; }
   .title-slot > * { grid-area: 1 / 1; }
   .title-menu { display: grid; gap: 10px; width: min(300px, 78vw); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .7s ease .15s, transform .8s var(--ease) .15s; }
   .title-menu .btn { width: 100%; min-height: 50px; }
@@ -51,7 +51,7 @@
   .title.live:not(.sub) .title-foot { opacity: .78; }
   .title-foot span { transition: opacity .5s ease; text-shadow: 0 1px 10px rgb(4 5 14 / .6); } .title-foot span.out { opacity: 0; }
   .title-foot i { font-style: normal; opacity: .6; }
-  @media (max-height: 460px) { .title-mid { gap: 14px; } .title-slot { min-height: 0; } .title-menu { grid-template-columns: repeat(3, 1fr); width: min(620px, 92vw); } .title-menu .btn { padding: 0 8px; letter-spacing: .18em; text-indent: .18em; } .title-foot { bottom: calc(10px + var(--sb)); } }
+  @media (max-height: 460px) { .title-mid { gap: 14px; } .title-slot { min-height: 0; } .title-menu { grid-template-columns: repeat(2, 1fr); width: min(620px, 92vw); } .title-menu .btn { padding: 0 8px; letter-spacing: .18em; text-indent: .18em; } .title-foot { bottom: calc(10px + var(--sb)); } }
 </style>
 </head><body>
 <div class="boot" id="boot"></div>
@@ -64,7 +64,6 @@
       <nav class="title-menu" id="title-menu">
         <button class="btn solid" data-act="play">Play</button>
         <button class="btn" data-act="look">Customize character</button>
-        <button class="btn" data-act="account">Sign in</button>
       </nav>
     </div>
   </div>

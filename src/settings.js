@@ -24,7 +24,8 @@ const ACTIONS = [
   { id: 'view', group: 'Camera', name: 'Next view', def: 'KeyF' },
   { id: 'shoulder', group: 'Camera', name: 'Swap shoulder', def: 'KeyQ' },
   { id: 'firstperson', group: 'Camera', name: 'First person', def: 'KeyV' },
-  { id: 'minimap', group: 'World', name: 'Minimap north-up', def: 'KeyM' },
+  { id: 'map', group: 'World', name: 'Open map', def: 'KeyM' },
+  { id: 'minimap', group: 'World', name: 'Minimap north-up', def: 'KeyY' },
   { id: 'fps', group: 'World', name: 'Show FPS', def: 'Backquote' },
   { id: 'web', group: 'Abilities', name: 'Web swing', def: 'KeyR' },
   { id: 'wallrun', group: 'Abilities', name: 'Wall run', def: 'ShiftLeft' },
@@ -121,6 +122,7 @@ export function createSettings({ pauseMenu = false, resume = () => {} } = {}) {
     camMotion: Number.isFinite(saved.camMotion) ? saved.camMotion : null, // how much the camera moves like an operated one (1 = default); null: not chosen
   };
   // until the player chooses, the system's "reduce motion" preference decides (off for those who asked for less)
+  if (!saved.keys?.map && S.keys.minimap === 'KeyM') S.keys.minimap = 'KeyY'; // M opens the map now: key sets saved before that move north-up off it
   const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)');
   const save = () => store.set(S);
   const ALT = Object.fromEntries(ACTIONS.filter(a => a.alt).map(a => [a.id, a.alt]));
