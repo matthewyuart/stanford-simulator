@@ -101,7 +101,7 @@ export function mergeLoTiles({ THREE, scene, material, tiles, size, B = 4 }) {
       t.block = b; t.loOn = true; t.lo.dispose(); t.lo = null;
     });
     const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setIndex(new THREE.BufferAttribute(I, 1));
+    g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(N, 3)); g.setIndex(new THREE.BufferAttribute(I, 1).setUsage(THREE.DynamicDrawUsage)); // rewritten by flush() as tiles come and go
     g.computeBoundingSphere();
     b.mesh = new THREE.Mesh(g, material); scene.add(b.mesh); meshes.push(b.mesh);
   }

@@ -42,6 +42,8 @@
   .title-bar b.build { transition: transform 6s cubic-bezier(.15, .7, .3, 1); }
   .title-slot { display: grid; justify-items: center; min-height: 112px; align-content: start; }
   .title-slot > * { grid-area: 1 / 1; }
+  .title-note { margin: 22px 0 0; max-width: min(320px, 80vw); font-size: 13px; line-height: 1.5; text-align: center; opacity: 0; transition: opacity .6s ease; }
+  .title-note.on { opacity: .8; } .title.live .title-note { display: none; }
   .title-menu { display: grid; gap: 10px; width: min(300px, 78vw); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .7s ease .15s, transform .8s var(--ease) .15s; }
   .title-menu .btn { width: 100%; min-height: 50px; }
   .title.live .title-menu { opacity: 1; transform: none; pointer-events: auto; }
@@ -61,6 +63,7 @@
     <h1><span>Stanford</span><span>Simulator</span></h1>
     <div class="title-slot">
       <div class="title-bar" role="progressbar" aria-label="Loading"><b id="bar"></b></div>
+      <p class="title-note" id="title-note" role="status"></p>
       <nav class="title-menu" id="title-menu">
         <button class="btn solid" data-act="play">Play</button>
         <button class="btn" data-act="look">Customize character</button>
@@ -90,7 +93,15 @@
       } else requestAnimationFrame(wait);
     };
     requestAnimationFrame(wait);
-    addEventListener('error', skip, { once: true });
+    // Before the world is up, a failure is said on the loading screen (a silent, stuck bar tells nobody anything); a slow
+    // phone gets a line saying it is still working. After that, an error only makes sure the title never hides the game.
+    const note = document.getElementById('title-note'), up = () => !!window.triton?.bench;
+    const say = (m, keep) => { if (!up() || keep) { note.textContent = m; note.classList.add('on'); } };
+    const failed = m => { if (up()) return skip(); say('Could not start the game: ' + String(m || 'unknown error').slice(0, 140) + '. Try reloading, or a newer browser.'); };
+    addEventListener('error', e => { if (!e.message && e.target !== window) return; failed(e.message); });
+    addEventListener('unhandledrejection', e => failed(e.reason?.message ?? e.reason));
+    setTimeout(() => { if (!up() && !note.textContent) say('Building the campus. On a phone this can take up to a minute.'); }, 12000);
+    try { if (!document.createElement('canvas').getContext('webgl2')) say('This browser has no WebGL 2, which the game needs.'); } catch {}
   })();
 </script>
 <div id="reticle" class="reticle"></div>

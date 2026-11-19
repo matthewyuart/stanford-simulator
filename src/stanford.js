@@ -18,6 +18,7 @@ const V3 = THREE.Vector3, V2 = THREE.Vector2;
 // structures the raw files gave (`?rawdata` loads the raw files). PACK.ROOFS / PACK.STYLES are the roof bake and
 // research styles. window.__tritonLoad (stanford.html) is the loading bar.
 import { loadWorld } from './loader.js';
+import { isMobile } from './touch.js';
 import { createWater, addWaterQuad } from './water.js'; // every fountain basin, pool and pond: surfaces, jets, splashes
 import { swimPose } from './swim.js';
 import { stadGround, stadInside, STAD_PAVED, STAD_PAINT, stadShrubs } from './stadium.js';
@@ -1310,10 +1311,13 @@ const addChannel = (k, src, R) => { k.save(); k.globalCompositeOperation = 'ligh
 // travel for the fine paving patterns underfoot, and a 1 km window at 25 cm/px carries paint and mask out to the
 // middle distance. The 1 km window is repainted in strips over several frames (a whole 4096 px canvas in one frame is
 // a visible hitch) and swapped in at once.
-const GMASK_N = 4096, LOCAL_N = 2048, MID_N = 4096, MID_MN = 4096, MID_STRIPS = 4; // texture sizes (px)
+// Phones (SMALL): every painted layer at half the size in each direction. Four 4096 px canvases and their textures are
+// ~600 MB between them, more than a phone browser gives one page (iOS Safari reloads it: "a problem repeatedly occurred").
+const SMALL = isMobile(), PAINT_N = SMALL ? 2048 : 4096, HARD_N = SMALL ? 1024 : 2048;
+const GMASK_N = PAINT_N, LOCAL_N = SMALL ? 1024 : 2048, MID_N = PAINT_N, MID_MN = PAINT_N, MID_STRIPS = 4; // texture sizes (px)
 function groundPaint() {
   splitLitter();
-  const [gc, g] = canvas(4096); paintGroundInto(g, GLOBAL);
+  const [gc, g] = canvas(PAINT_N); paintGroundInto(g, GLOBAL);
   const gTex = new THREE.CanvasTexture(gc); gTex.colorSpace = THREE.SRGBColorSpace; gTex.flipY = false; gTex.anisotropy = 8;
   const MN = GMASK_N, [mkc, mk] = canvas(MN), [, mp] = canvas(MN / 2), LUN = 512, [, ml] = canvas(LUN); // 5 m/px: the lawn-to-dry gradient
   paintLushInto(ml, GLOBAL);
@@ -1322,7 +1326,7 @@ function groundPaint() {
   const packGlobal = () => { paintClassInto(mk, GLOBAL); addChannel(mk, mp, GLOBAL); addChannel(mk, ml, GLOBAL); mTex.needsUpdate = true; };
   paintPresenceInto(mp, GLOBAL); tintCanvas(mp, '#f00'); packGlobal();
   // hard surfaces (buildings, roads, paving, water) for placing shrubs: 1.3 m/px is plenty
-  const HN = 2048, [, hc] = canvas(HN); hc.fillStyle = '#fff'; hc.fillRect(GX0, GZ0, GS, GS); hc.fillStyle = hc.strokeStyle = '#000'; hc.lineWidth = 1.5;
+  const HN = HARD_N, [, hc] = canvas(HN); hc.fillStyle = '#fff'; hc.fillRect(GX0, GZ0, GS, GS); hc.fillStyle = hc.strokeStyle = '#000'; hc.lineWidth = 1.5;
   fillAreas(hc, AREAS.water, '#000'); fillAreas(hc, AREAS.pitch, '#000');
   for (const { b } of BLD) { trace(hc, b.rings); hc.fill('evenodd'); hc.stroke(); }
   hc.fillStyle = '#000'; for (const { r } of [...PAVED, ...LOTS]) { trace(hc, [r]); hc.fill(); }
@@ -2494,7 +2498,7 @@ const LOD = { full: 220, imp: 650, far: 1500, bush: 130, props: 1 }, PALM_K = 1.
 const MAX_INST = 2500, MAX_IMP = 40000, MAX_FAR = 18000, MAX_BUSH = 6000;
 
 // ---- impostor atlas: each prototype rendered from 8 azimuths (horizontal, orthographic) into one row
-const IMP_VIEWS = 8, IMP_CELL = 256;
+const IMP_VIEWS = 8, IMP_CELL = SMALL ? 128 : 256; // (phones: a quarter of the atlas; far trees are a few pixels tall there)
 // Trees whose materials can write a G-buffer (trees.js crownMaterial / barkMaterial: uBake) are baked unlit: albedo
 // into the colour atlas, the soft crown normal (its length carries the ambient occlusion) and a leaf/bark flag into a
 // half-size second atlas. Their impostors are lit when drawn, with the same light model as the full trees, so they
@@ -3569,6 +3573,35 @@ window.triton.onFrame((dt, t) => { const T = window.triton, w = window.stanford.
 import('./minimap.js').then(m => m.minimap(window.stanford, window.triton)).catch(e => console.warn('minimap failed', e));
 // areas (areas.js): every spot has a name; entering an important place shows a title banner. Console: stanford.area
 import('./areas.js').then(m => m.areas(window.stanford, window.triton)).catch(e => console.warn('areas failed', e));
+// Phones: once the world is drawn and the collision index is built, the copies of the static geometry kept on the JS side
+// (~190 MB) are let go: the GPU has them. Kept: what is still read later (camera-collision proxies in world.solids, skinned
+// and dynamic meshes, per-instance data).
+if (SMALL) {
+  // three.js runs an attribute's onUpload after it puts the data on the GPU; asking for one more upload (a few geometries
+  // a tick, so no frame carries them all) is how an already-drawn mesh gets there. Never-drawn meshes drop theirs when first drawn.
+  const drop = function () { this.array = null; };
+  const free = () => {
+    const T = window.triton, keep = new Set(), todo = [];
+    for (const m of T.world.solids) m.traverse?.(o => { if (o.geometry) keep.add(o.geometry); });
+    T.scene.traverse(o => {
+      const g = o.geometry; if (!g || keep.has(g) || o.isSkinnedMesh || o.isPoints || o.isLine || g.userData.keep || g.morphAttributes?.position) return;
+      keep.add(g);
+      if (!g.boundingSphere) g.computeBoundingSphere(); if (!g.boundingBox) g.computeBoundingBox();
+      const list = [...Object.values(g.attributes), g.index].filter(a => a && a.array && a.array.byteLength >= 200e3 && !a.isInterleavedBufferAttribute && !a.isInstancedBufferAttribute && a.usage === THREE.StaticDrawUsage); // big and static only: small pools (splashes, bands) are rewritten as they go
+      if (list.length) todo.push(list);
+    });
+    let bytes = 0;
+    const step = setInterval(() => {
+      for (const list of todo.splice(0, 12)) for (const a of list) { if (!a.array) continue; bytes += a.array.byteLength; a.onUpload(drop); a.needsUpdate = true; }
+      if (!todo.length) { clearInterval(step); window.stanford.freedMB = Math.round(bytes / 1048576); }
+    }, 120);
+  };
+  let tries = 0;
+  const wait = setInterval(() => {
+    const ready = window.triton?.bench && performance.getEntriesByName('load:solidReady').length;
+    if (ready || ++tries > 60) { clearInterval(wait); if (ready) setTimeout(free, 4000); }
+  }, 2000);
+}
 // the title screen, character editor and account panel (ui.js); if it cannot load, index.html drops the title after a few seconds and the game plays
 import('./ui.js').then(m => m.ui(window.stanford, window.triton)).catch(e => console.warn('ui failed', e));
 // online players (net.js): stays silent unless the page is served with the Cloudflare worker (see README)

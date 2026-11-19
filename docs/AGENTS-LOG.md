@@ -1432,3 +1432,15 @@ The first pass listed photos as viewed when the image reads had returned "media 
   24 -> 23.5, 40 -> 25.0 (about 0.12 ms a student), hence 24. `mp_smoke` all passed.
 - Map (minimap.js, by the map agent): click the minimap or M for the full map, tap drops a marker, Teleport / Enter goes
   there (nearest clear spot outside buildings). North-up moved to Y (saved key sets are migrated in settings.js).
+
+## main 2026-11-18 (late): phones: about 700 MB less, and a loading screen that says what is happening
+- A real iPhone reloaded the page during the build ("a problem repeatedly occurred"). Measured in phone emulation: textures
+  507 MB (four 4096 px ground canvases at 85 MB each with mips, plus ~256 MB for the canvases themselves), 188 MB of geometry
+  copies on the JS side, a 59 MB half-float impostor atlas, JS heap ~340-370 MB.
+- `stanford.js` SMALL (touch.js isMobile): painted ground layers at half size each way (4096 -> 2048, local 2048 -> 1024, hard-surface
+  buffer 2048 -> 1024), impostor cells 256 -> 128. After the collision index is ready, static attributes of 200 KB or more outside
+  `world.solids` are dropped from JS after upload (`onUpload`, a dozen geometries a tick): 124 MB freed, 69 MB left.
+  `far-lod.js`: the merged far-terrain index is DynamicDrawUsage (it is rewritten as tiles come and go), so it is kept.
+- After: textures ~165 MB, canvases ~80 MB. 14 teleports across the map in emulation: no errors, GL 0, 14.8 ms a frame.
+  Desktop is unchanged. Not verified on a physical phone; the JS heap is untouched and is now the largest part.
+- `index.html`: the loading screen names a failure (error / unhandled rejection / no WebGL 2) and, after 12 s, says it is still building.
