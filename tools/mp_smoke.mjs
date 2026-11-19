@@ -246,4 +246,15 @@ check('walking out of range sends one "gone"', q.snaps.filter(s => s.id === idOf
 b.ws.close(); await wait(300);
 check('leave announced', a.got('leave').length >= 1);
 for (const c of [a, ...fill]) c.ws.close();
+
+// ---- fountain hop board (no sign-in; names checked)
+const hopDev = [...crypto.getRandomValues(new Uint8Array(16))].map(v => v.toString(16).padStart(2, '0')).join(''), hopName = 'Smoke ' + run;
+const hopPost = body => api('/api/hop?mode=regular', { method: 'POST', body });
+check('hop board lists', Array.isArray((await api('/api/hop?mode=regular')).json?.times));
+check('hop: swearing in a name refused', (await hopPost({ ms: 90000, name: 'sh1thead', dev: hopDev })).json?.error === 'name');
+check('hop: slur in a name refused', (await hopPost({ ms: 90000, name: 'r3tard', dev: hopDev })).json?.error === 'name');
+check('hop: impossible time refused', (await hopPost({ ms: 3000, name: hopName, dev: hopDev })).json?.error === 'time');
+check('hop: post from another site refused', (await api('/api/hop?mode=regular', { method: 'POST', body: { ms: 90000, name: hopName, dev: hopDev }, origin: 'https://evil.example' })).status === 403);
+const hopOk = await hopPost({ ms: 7199000, name: hopName, dev: hopDev }); // (a slow time: it never crowds a real board)
+check('hop: a clean name and time accepted', hopOk.status === 200 && Array.isArray(hopOk.json?.times), JSON.stringify(hopOk.json));
 console.log(failed ? `${failed} failed` : 'all passed'); process.exit(failed ? 1 : 0);

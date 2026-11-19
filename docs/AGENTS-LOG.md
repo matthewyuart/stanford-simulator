@@ -1456,3 +1456,10 @@ The first pass listed photos as viewed when the image reads had returned "media 
 - `src/hop.js`: the results board has a name field and "Post time"; refused names say so and keep the draft; the posted row is marked. Local board kept as a copy.
 - Checked on wrangler dev: good post, profane/slur/empty names refused, too-fast time refused, best-per-device, separate fun board, other origin 403, 11th post in a minute 429; in the page: empty -> bad -> good name flow, row shown as rank 1.
 - Gaps: times are trusted from the client (devtools can post a fake time above the floor); the word list is the chat one (short); no admin delete yet. Not in `tools/mp_smoke.mjs`.
+
+## main 2026-11-19: push to main deploys, with checks and rollback; START.md for new contributors
+- `npm run check` (`tools/check.mjs`): sources parse, build complete (linked files, data pack, no labs), worker on a free local port + `mp_smoke.mjs` (now with fountain hop board checks), and `tools/boot_check.mjs`: the built game in headless Chromium on software WebGL must reach the menu, enter the game, no script errors, no missing files. 143 s on this Mac (the browser start is 110 s of it). `npm run check:fast` = the first two only.
+- `.github/workflows/deploy.yml`: push to main (not docs/labs-only) -> check -> `wrangler deploy` -> `tools/live_check.mjs` on stanfordsimulator.com -> `wrangler rollback` to the version that was live if that fails. `check.yml`: the same checks on branches and pull requests.
+- `START.md`: the paste-to-your-agent prompt, setup, how to ship, rules. Linked from README and AGENTS.md.
+- New dev dependency: `playwright` (CI installs Chromium).
+- Gaps: needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repo secrets (owner adds them); the workflows have not run on GitHub yet; the rollback path and a deliberately broken build were not exercised; the live check joins the campus room for a moment as "Deploy check".

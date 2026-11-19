@@ -1,0 +1,20 @@
+# Runs the safety checks on every pull request and every branch that is not main (main runs them in deploy.yml).
+name: Check
+on:
+  pull_request:
+  push:
+    branches-ignore: [main]
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npm run check

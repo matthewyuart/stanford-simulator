@@ -7,10 +7,14 @@
     "build": "node tools/build.mjs",
     "mp": "npm run build && wrangler dev --port 8787 --host localhost:8787 --upstream-protocol http",
     "mp:test": "node tools/mp_smoke.mjs",
-    "deploy": "npm run build && wrangler deploy"
+    "deploy": "npm run build && wrangler deploy",
+    "check": "node tools/check.mjs",
+    "check:fast": "node tools/check.mjs --fast",
+    "check:live": "node tools/live_check.mjs"
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
+    "playwright": "^1.65.1",
     "wrangler": "^4.158.0"
   }
 }

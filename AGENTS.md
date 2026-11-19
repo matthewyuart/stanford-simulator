@@ -76,6 +76,10 @@ exact replacements, and re-Read right before editing: others edit those files to
 - Reference third-party 3D models, Minecraft maps, Google Earth etc. **only visually**. Do not import their files
   into the project (licences, and they wouldn't match the style). Model it yourself.
 
+## Shipping
+A push to `main` deploys to stanfordsimulator.com if `npm run check` passes on GitHub (`.github/workflows/deploy.yml`), and rolls
+back by itself if the live site is unhealthy afterwards. Run `npm run check` before you push. Setup and the rules: `START.md`.
+
 ## Done means
 Your feature works in a snapshot, adds no console errors, shows no regression at the spawn view (`triton.bench`
 before and after, reported), and you leave a short note in `docs/AGENTS-LOG.md`

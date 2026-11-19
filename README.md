@@ -5,6 +5,10 @@ and OpenStreetMap. Three.js r160 and plain ES modules: the source runs as-is in 
 
 Split out of [Triton](https://github.com/matthewyuart/triton), the exploration engine it grew up in.
 
+## Contributing
+
+New here, or pointing a coding agent at this repo? Read [START.md](START.md): setup, the checks, and how a push to `main` goes live.
+
 ## Run it
 
 ```bash
@@ -35,7 +39,8 @@ Debug snapshots (`triton.snap(name)`) are written to `.snaps/`, which is git-ign
 | `src/nature.js`, `trees.js`, `sky.js`, `clouds.js`, `minimap.js`, `areas.js` | grass and trees, sky and time of day, minimap, place names |
 | `src/net.js`, `worker/` | multiplayer: the browser client and the Cloudflare room |
 | `labs/` | local-only tuning tools. Never in the public build |
-| `tools/` | `serve.py` (dev server), `build.mjs` (public build), `mp_smoke.mjs` (multiplayer test), data builders |
+| `tools/` | `serve.py` (dev server), `build.mjs` (public build), `check.mjs` (`npm run check`: everything that must pass before a deploy), `mp_smoke.mjs`, `boot_check.mjs`, `live_check.mjs`, data builders |
+| `.github/workflows/` | `check.yml` (branches and pull requests), `deploy.yml` (push to `main` deploys, with rollback) |
 | `data/` | baked data; `data/pack/` is what the page loads |
 | `AGENTS.md`, `docs/` | rules for agents (read first), change log, requests |
 
