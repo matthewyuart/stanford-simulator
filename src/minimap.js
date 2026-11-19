@@ -230,9 +230,11 @@ export function minimap(stanford, triton) {
       for (const o of triton.net?.others?.values?.() ?? []) if (o.samples?.length) s += Math.round(o.x) * 3 + Math.round(o.z) * 5 + 1;
       if (s !== sig || dirty) { sig = s; paintMap(); }
     };
+    const locked = () => !!triton.hop?.state?.run;
     const showName = () => {
       const n = marker && (stanford.area?.at?.(marker.x, marker.z)?.name || 'Marker');
-      nameEl.textContent = n || HINT; nameEl.classList.toggle('hint', !n); goBtn.disabled = !marker;
+      const lock = locked(); // a fountain hop run is on foot: no teleporting until it ends
+      nameEl.textContent = lock ? 'No teleporting during a fountain hop' : n || HINT; nameEl.classList.toggle('hint', lock || !n); goBtn.disabled = lock || !marker;
     };
     const mark = (cx, cy) => { // a tap at canvas CSS px -> world metres
       const lim = v => Math.min(LIMIT, Math.max(-LIMIT, v));
@@ -268,7 +270,7 @@ export function minimap(stanford, triton) {
       p.x = x; p.z = zz; return false;
     };
     const teleport = () => {
-      const pos = stanford.pos, pl = triton.player; if (!marker || !pos) return;
+      const pos = stanford.pos, pl = triton.player; if (!marker || !pos || locked()) return;
       const p = pos.clone(); p.set(marker.x, 0, marker.z);
       findSpot(p); // (pushed out of buildings, walls, posts and trunks)
       const dx = p.x - pos.x, dz = p.z - pos.z, bike = pl?.bike;
@@ -304,7 +306,7 @@ export function minimap(stanford, triton) {
         if (!enter && e.code !== 'Escape' && !triton.settings.is('map', e.code)) return;
         e.preventDefault(); e.stopPropagation(); // (not also the chat's Enter, the pause panel's Esc)
         if (e.repeat) return;
-        if (enter) { if (!marker) return; teleport(); }
+        if (enter) { if (!marker || locked()) return; teleport(); }
         closeMap();
         return;
       }
@@ -316,7 +318,7 @@ export function minimap(stanford, triton) {
     back.addEventListener('click', e => {
       if (e.target === back && downOn === back) closeMap();
       else if (e.target.closest?.('[data-close]')) closeMap();
-      else if (e.target.closest?.('[data-go]') && marker) { teleport(); closeMap(); }
+      else if (e.target.closest?.('[data-go]') && marker && !locked()) { teleport(); closeMap(); }
     });
     for (const ev of ['mousedown', 'touchstart', 'wheel']) back.addEventListener(ev, e => e.stopPropagation(), { passive: true });
     back.addEventListener('contextmenu', e => e.preventDefault());

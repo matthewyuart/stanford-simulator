@@ -35,7 +35,7 @@ void main(){
   float cap = age < 0.0 || age > 3.2 ? 0.0 : min(age / 0.12, 1.0) * (1.0 - smoothstep(1.4, 3.2, age));
   float burst = age < 0.0 || age > 1.2 ? 0.0 : sin(min(age / 1.2, 1.0) * 3.14159);
   vec3 p = position;
-  if (aA.z < 0.5) p.y += aA.y * (1.3 + 0.9 * cap + 1.6 * burst);
+  if (aA.z < 0.5) p.y += aA.y * (0.7 + 0.7 * cap + 1.2 * burst);
   else { float r = aA.w * (1.0 + 1.6 * (1.0 - exp(-age * 2.4))) + aA.y * (0.35 + 0.5 * cap); p.xz += aDir * r; }
   vT = aA.y; vKind = aA.z; vCap = cap; vLvl = uLvl[id]; vRing = age < 0.0 || age > 1.8 ? 0.0 : 1.0 - age / 1.8;
   vWorld = p; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
@@ -47,10 +47,10 @@ void main(){
   float fade = 1.0 - smoothstep(240.0, 420.0, distance(cameraPosition, vWorld));
   float a;
   if (vKind < 0.5) {
-    float band = pow(1.0 - vT, 1.6) * (0.62 + 0.08 * sin(vT * 18.0 - uTime * 2.6)), foot = 1.0 - smoothstep(0.03, 0.09, vT);
-    a = min(1.0, (band + foot * 0.95) * max(vLvl, vCap * 1.3));
-  } else a = (1.0 - abs(vT * 2.0 - 1.0)) * vRing * 0.9;
-  gl_FragColor = vec4(col * (1.15 + 0.5 * vCap + 0.35 * (1.0 - vT) * (1.0 - vKind)), a * fade); // a touch over 1 at the foot: the bloom pass gives it a soft halo
+    float band = pow(1.0 - vT, 2.0) * (0.34 + 0.05 * sin(vT * 18.0 - uTime * 2.6)), foot = 1.0 - smoothstep(0.03, 0.09, vT);
+    a = min(1.0, (band + foot * 0.7) * max(vLvl, vCap * 1.3));
+  } else a = (1.0 - abs(vT * 2.0 - 1.0)) * vRing * 0.7;
+  gl_FragColor = vec4(col * (0.95 + 0.45 * vCap), a * fade); // under 1 at rest, so the bloom pass leaves it alone; only the capture flash blooms
 }`;
 
 function outlineMesh(fountains) {
@@ -298,7 +298,7 @@ export function fountainHop(stanford, triton) {
     // plain fountains until you hop one: the course lights up (gold) while the start prompt is up and through a run.
     // (Your own client draws it: other players never see your outlines or flashes.)
     let lit = false; const k = 1 - Math.exp(-5 * dt);
-    for (const f of fountains) { const L = U.uLvl.value, want = R ? (R.done.has(f.key) ? 0.28 : S.nearest === f ? 1.25 : 0.85) : S.prompt ? 0.8 : 0;
+    for (const f of fountains) { const L = U.uLvl.value, want = R ? (R.done.has(f.key) ? 0.15 : S.nearest === f ? 1 : 0.5) : S.prompt ? 0.5 : 0;
       L[f.i] += (want - L[f.i]) * k; if (L[f.i] > 0.01 || U.uTime.value - U.uCap.value[f.i] < 3.3) lit = true; }
     mesh.visible = lit;
     if (triton.title || !pl?.pos) { S.inside = null; return; }

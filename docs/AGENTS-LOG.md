@@ -1444,3 +1444,8 @@ The first pass listed photos as viewed when the image reads had returned "media 
 - After: textures ~165 MB, canvases ~80 MB. 14 teleports across the map in emulation: no errors, GL 0, 14.8 ms a frame.
   Desktop is unchanged. Not verified on a physical phone; the JS heap is untouched and is now the largest part.
 - `index.html`: the loading screen names a failure (error / unhandled rejection / no WebGL 2) and, after 12 s, says it is still building.
+
+## main 2026-11-18 late: no teleport during a fountain hop, softer fountain glow
+- `src/minimap.js`: while `triton.hop.state.run` is set, the full map's Teleport button is disabled, Enter does nothing and the footer reads "No teleporting during a fountain hop"; `teleport()` itself refuses too. Checked in the browser: 0 m moved during a run, teleports again after giving up.
+- `src/hop.js`: outline band 1.3 m -> 0.7 m tall, about half the opacity, colour kept under 1 so the bloom pass no longer halos it at rest (the green capture flash still blooms); levels nearest 1.25 -> 1, others 0.85 -> 0.5, done 0.28 -> 0.15, start prompt 0.8 -> 0.5.
+- Same mesh and material, one draw call: no frame cost change. Not deployed yet. Console `stanford.pos.set` still moves you mid-run (anyone with devtools can cheat the local board).
