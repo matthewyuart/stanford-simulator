@@ -7,9 +7,9 @@
 //     fountain already checked off. Outlines are drawn by your own client only: nobody else sees them. A list of the five sits under the minimap with the clock; arcs round the middle of
 //     the screen point at the fountains still to hop (the nearest one strongest, with its distance), and a marker sits
 //     over it once it is in view.
-//   - Hop all five and the clock stops: the leaderboard opens. Signed in (ui.js account), the time is posted under
-//     your name to /api/hop when the worker has it (see docs/AGENTS-REQUESTS.md); otherwise, and always as a copy, the
-//     board on this device (localStorage) keeps your best runs.
+//   - Hop all five and the clock stops: the leaderboard opens and asks for a name. Post time sends it to /api/hop
+//     (worker/index.js: no sign-in, one best time per device, names with swearing or slurs are refused). Always as a
+//     copy, and when the server is not there, the board on this device (localStorage) keeps your best runs.
 //   - Two boards: Regular, and Fun (a run is Fun if fun mode was on at any moment of it, triton.settings.on).
 //   - Hold H (or the x on the list) to give up a run.
 // Console: triton.hop = { start(k), cancel(), hop(k), state, fountains }.
@@ -126,6 +126,7 @@ const CSS = `
 .hop-board li b { font-weight: 300; opacity: .6; font-variant-numeric: tabular-nums; } .hop-board li em { font-style: normal; font-variant-numeric: tabular-nums; }
 .hop-board li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hop-board .note { font-size: 11px; opacity: .55; margin: -6px 0 14px; }
+.hop-name { margin: 0 0 14px; } .hop-name-row { display: flex; gap: 8px; margin-bottom: 8px; } .hop-name .field { flex: 1 1 0; min-width: 0; } .hop-name .btn { flex: none; } .hop-name .note { margin: 0; }
 .hop-tabs { display: flex; gap: 6px; justify-content: center; margin: 0 0 12px; } .hop-tabs .btn { min-height: 34px; padding: 0 14px; font-size: 10px; }
 .hop-board .btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
 body:not(.in-game) :is(.hop-list, .hop-prompt, .hop-flash, .hop-arrows, .hop-board) { visibility: hidden !important; }
@@ -216,7 +217,8 @@ export function fountainHop(stanford, triton) {
   async function remote(method, body, mode) {
     if (!online) return null;
     try { const r = await fetch(`/api/hop?mode=${mode}`, method === 'GET' ? { headers: { accept: 'application/json' } } : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      if (!r.ok) return null; const j = await r.json(); return Array.isArray(j?.times) ? j.times : null; } catch { return null; }
+      if (!r.ok) { if (method !== 'GET') { const j = await r.json().catch(() => null); return { error: j?.error || 'failed' }; } return null; }
+      const j = await r.json(); return Array.isArray(j?.times) ? j.times : null; } catch { return method === 'GET' ? null : { error: 'offline' }; }
   }
   async function finish(ms) {
     const R = S.run; S.run = null; list.classList.add('off'); hideArrows();
@@ -227,17 +229,28 @@ export function fountainHop(stanford, triton) {
     showFlash('All fountains hopped', fmt(ms));
     openBoard();
   }
-  async function post() {
-    const L = S.last; if (!L || S.posted || !triton.account?.user) return null;
-    S.posted = true; L.name = myName() || L.name;
-    return remote('POST', { ms: L.ms, name: L.name, route: L.route, mode: L.mode }, L.mode);
+  const device = () => { let d = store.get('triton.hop.dev'); // a random id for this browser: the board keeps one best time per device
+    if (!/^[0-9a-f]{32}$/.test(d ?? '')) { d = [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join(''); store.set('triton.hop.dev', d); } return d; };
+  const NAME_ERR = { name: 'That name is not allowed. Pick another.', time: 'That time could not be posted.', 'slow down': 'Too many tries. Wait a minute.', offline: 'Could not reach the board. Try again.' };
+  async function post(name) { // the name typed on the board; the server checks it for swearing and slurs before it is listed
+    const L = S.last; if (!L || S.posted || S.posting) return;
+    name = String(name ?? '').replace(/\s+/g, ' ').trim().slice(0, 24);
+    if (!name) { S.nameErr = 'Enter a name to post your time.'; return renderBoard(S.times, false); }
+    S.posting = true; S.nameErr = ''; renderBoard(S.times, false);
+    const r = await remote('POST', { ms: L.ms, name, dev: device(), mode: L.mode }, L.mode);
+    S.posting = false;
+    if (!Array.isArray(r)) { S.nameErr = NAME_ERR[r?.error] ?? 'Could not post. Try again.'; S.draft = name; if (S.boardOpen) renderBoard(S.times, false); return; }
+    S.posted = true; L.name = name; S.draft = null;
+    if (!(store.get('triton.name') ?? '').trim()) store.set('triton.name', name);
+    const mine = local(L.mode), e = mine.find(e => e.at === L.at); if (e) { e.name = name; store.set(LOCAL(L.mode), JSON.stringify(mine)); }
+    if (S.boardOpen) { S.view = L.mode; renderBoard(r, false); }
   }
   async function openBoard() {
     S.boardOpen = true; S.prompt = null; prompt.classList.remove('on');
     if (document.pointerLockElement) document.exitPointerLock();
     const view = S.view ??= 'regular';
     renderBoard(null, true);
-    const times = (S.last?.mode === view ? await post() : null) ?? (await remote('GET', null, view));
+    const times = await remote('GET', null, view);
     if (S.boardOpen && S.view === view) renderBoard(times, false);
   }
   function closeBoard() {
@@ -245,7 +258,7 @@ export function fountainHop(stanford, triton) {
     if (!triton.title) triton.requestLock?.();
   }
   function renderBoard(times, loading) {
-    const L = S.last; board.textContent = '';
+    const L = S.last; board.textContent = ''; S.times = times;
     const V = S.view, lab = el('div', 'label', 'Fountain hop');
     const tabs = el('div', 'hop-tabs');
     for (const [m, t] of [['regular', 'Regular'], ['fun', 'Fun mode']]) { const b = el('button', 'btn' + (m === V ? ' solid' : ' quiet'), t); b.onclick = () => { if (S.view !== m) { S.view = m; openBoard(); } }; tabs.append(b); }
@@ -259,18 +272,25 @@ export function fountainHop(stanford, triton) {
       li.append(el('b', '', String(i + 1)), el('span', '', e.name), el('em', '', fmt(e.ms))); ol.append(li); });
     if (L && !shownMe) { const rank = rowsData.findIndex(e => e.me); if (rank >= 0) { const li = el('li', 'me'); li.append(el('b', '', String(rank + 1)), el('span', '', rowsData[rank].name), el('em', '', fmt(rowsData[rank].ms))); ol.append(li); } }
     const btns = el('div', 'btns');
-    const acct = triton.account;
-    if (acct?.available && !acct.user) { const b = el('button', 'btn', 'Sign in to post'); b.onclick = () => { closeBoard(); S.awaitSignIn = true; acct.open(); }; btns.append(b); }
+    let form = null;
+    if (online && L && !S.posted && L.mode === V) { // name your run: it goes on the campus board once the server accepts the name
+      form = el('form', 'hop-name'); const inp = el('input', 'field'), go = el('button', 'btn solid', S.posting ? 'Posting' : 'Post time'), msg = el('div', 'note', S.nameErr || 'Enter a name to put this run on the campus board.');
+      inp.type = 'text'; inp.maxLength = 24; inp.placeholder = 'Your name'; inp.autocomplete = 'off'; inp.spellcheck = false; inp.value = S.draft ?? myName(); inp.disabled = go.disabled = !!S.posting;
+      inp.oninput = () => { S.draft = inp.value; }; go.type = 'submit';
+      form.onsubmit = e => { e.preventDefault(); post(inp.value); };
+      const line = el('div', 'hop-name-row'); line.append(inp, go); form.append(line, msg);
+      if (!loading && !S.posting) setTimeout(() => { if (S.boardOpen && document.activeElement?.tagName !== 'INPUT') inp.focus({ preventScroll: true }); }, 60);
+    }
     const done = el('button', 'btn solid', 'Done'); done.onclick = closeBoard; btns.append(done);
     if (!rowsData.length && !loading) ol.append(el('li', '', 'No runs yet'));
-    board.append(lab, big, tabs, ol, btns);
+    board.append(lab, big, ...(form ? [form] : []), tabs, ol, btns);
     board.classList.add('on');
   }
 
   // ---- input: H starts from the prompt; held during a run, gives up
   const typing = e => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName ?? '') || e.target?.isContentEditable;
   addEventListener('keydown', e => {
-    if (typing(e)) return;
+    if (typing(e) && !(S.boardOpen && e.code === 'Escape')) return;
     if (S.boardOpen && (e.code === 'Escape' || e.code === 'Enter')) { e.preventDefault(); e.stopImmediatePropagation(); closeBoard(); return; }
     if (e.code !== KEY || e.repeat || triton.title) return;
     if (!S.run) { start(); return; }
@@ -307,7 +327,6 @@ export function fountainHop(stanford, triton) {
     if (f && f !== S.inside) hop(f);
     S.inside = f;
     if (S.prompt && !f) { S.prompt = null; prompt.classList.remove('on'); } // out of the water: no start (H only counts in a fountain)
-    if (S.awaitSignIn && triton.account?.user && !triton.title && S.last) { S.awaitSignIn = false; openBoard(); }
     if (!R) return;
     if (!R.fun && triton.settings?.on) { R.fun = true; modeTag.textContent = 'Fountain hop · fun'; }
     // the clock, the hold-to-give-up bar

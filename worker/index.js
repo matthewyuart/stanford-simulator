@@ -26,6 +26,8 @@
 //   POST   /api/auth/start          {email} -> {ok}            (mails a 6-digit code; DEV_AUTH adds dev_code)
 //   POST   /api/auth/verify         {email, code} -> {user}    (sets the ss cookie)
 //   POST   /api/auth/logout         -> {ok}
+//   GET    /api/hop?mode=regular|fun {times:[{name,ms}]}  top 10 fountain hop times (cached ~10 s)
+//   POST   /api/hop?mode=           {ms,name,dev} -> {times}   (no sign-in; name refused if profane: 400 {error:'name'})
 //   GET    /api/notes               {notes:[{id,x,y,z,text,name,place,at}]}   (cached ~20 s)
 //   POST   /api/notes               {text,x,y,z,place,name} -> {note}         (Stanford only)
 //   DELETE /api/notes/<id>          -> {ok}                                   (author only)
@@ -47,6 +49,7 @@ const DEFAULT_LOOK = 'mh2a1f199a1a1f', LOOK = /^[mf][ht][0-9a-f]{12}$/;
 const OTP_MS = 10 * 60e3, OTP_SENDS = 3, OTP_TRIES = 5, SESSION_S = 30 * 86400;
 const NOTE_TTL = 14 * 86400e3, NOTE_GAP = 30e3, NOTES_PER_USER = 20, NOTES_MAX = 400, NOTE_SPACING = 4, NOTE_BOUND = 2500, REPORTS_TO_HIDE = 3;
 const NOTES_CACHE_S = 20;
+const HOP_MIN = { regular: 20e3, fun: 8e3 }, HOP_MAX = 2 * 3600e3, HOP_KEEP = 500, HOP_TOP = 10, HOP_CACHE_S = 10; // the shortest route is 830 m: under 20 s on foot or web is not a run
 const GLOG = 30, G_MAX = 160; // campus chat: the last 30 lines are handed to whoever joins
 const TAG_ASK_RANGE = 40, TAG_ASK_MS = 25e3, TAG_R = 2.2, TAG_DY = 2.5, TAG_MAX = 8, TAG_COUNT_MS = 5e3, TAG_MS = 180e3, TAG_IMMUNE = 3e3;
 
@@ -155,6 +158,24 @@ async function notesBody(env, url, ctx) {
   notesMemo = { at: now, body };
   return body;
 }
+// ---- fountain hop board (src/hop.js): top times per mode, remembered like the notes list
+const hopMemo = {};
+const hopKey = (url, mode) => new Request(`${url.origin}/api/hop?mode=${mode}`);
+async function hopBody(env, url, ctx, mode) {
+  const now = Date.now(), m = hopMemo[mode];
+  if (m && now - m.at < HOP_CACHE_S * 1000) return m.body;
+  const hit = await caches.default.match(hopKey(url, mode)).catch(() => null);
+  let body = hit && await hit.text();
+  if (!body) body = hopPut(url, ctx, mode, await campus(env).hopTop(mode));
+  hopMemo[mode] = { at: now, body };
+  return body;
+}
+function hopPut(url, ctx, mode, times) {
+  const body = JSON.stringify({ times });
+  hopMemo[mode] = { at: Date.now(), body };
+  ctx.waitUntil(caches.default.put(hopKey(url, mode), new Response(body, { headers: { 'content-type': 'application/json', 'cache-control': `public, max-age=${HOP_CACHE_S}` } })).catch(() => {}));
+  return body;
+}
 function notesChanged(env, url, ctx, push) { // drop the caches here and tell every room, so clients need no fast polling
   notesMemo.at = 0;
   ctx.waitUntil(caches.default.delete(notesKey(url)).catch(() => {}));
@@ -195,9 +216,21 @@ async function route(request, env, ctx) {
   const auth = path.startsWith('/api/auth/'), notes = path === '/api/notes' || path.startsWith('/api/notes/');
   const write = method !== 'GET' && method !== 'HEAD';
   if (write && !sameOrigin(request, url, env)) return json({ error: 'forbidden origin' }, 403);
-  if (await limited(env, auth ? 'RL_AUTH' : notes && write ? 'RL_WRITE' : 'RL_API', ip)) return busy();
+  const hop = path === '/api/hop';
+  if (await limited(env, auth ? 'RL_AUTH' : (notes || hop) && write ? 'RL_WRITE' : 'RL_API', ip)) return busy();
 
   if (path === '/api/mp/status') return json({ ok: true }); // costs no Durable Object request
+  if (hop) { // no sign-in: one best time per device per mode, under a name the word filter accepts
+    const mode = url.searchParams.get('mode') === 'fun' ? 'fun' : 'regular';
+    if (method === 'GET') return new Response(await hopBody(env, url, ctx, mode), { headers: HEADERS });
+    if (method !== 'POST') return json({ error: 'method' }, 405);
+    const b = await readJson(request); if (!b) return json({ error: 'bad request' }, 400);
+    const name = clean(b.name, 24), ms = Math.round(+b.ms), dev = typeof b.dev === 'string' && /^[0-9a-f]{16,64}$/.test(b.dev) ? b.dev : null;
+    if (typeof b.name !== 'string' || !name || foul(name) || profane(name)) return json({ error: 'name' }, 400);
+    if (!dev || !(ms >= HOP_MIN[mode] && ms <= HOP_MAX)) return json({ error: 'time' }, 400);
+    const k = hex(await crypto.subtle.digest('SHA-256', enc.encode('hop:' + dev))).slice(0, 24);
+    return new Response(hopPut(url, ctx, mode, await campus(env).hopAdd(mode, k, name, ms)), { headers: HEADERS });
+  }
   const key = await keyOf(env, url);
 
   if (path === '/api/me') {
@@ -537,6 +570,7 @@ export class Campus extends DurableObject {
     this.sql.exec(`CREATE TABLE IF NOT EXISTS otp (eh TEXT PRIMARY KEY, ch TEXT NOT NULL, expires INTEGER NOT NULL, tries INTEGER NOT NULL, sends INTEGER NOT NULL, win INTEGER NOT NULL)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS notes (id TEXT PRIMARY KEY, x REAL NOT NULL, y REAL NOT NULL, z REAL NOT NULL, text TEXT NOT NULL, name TEXT NOT NULL, place TEXT NOT NULL, created INTEGER NOT NULL, u TEXT NOT NULL, hidden INTEGER NOT NULL DEFAULT 0)`);
     this.sql.exec(`CREATE TABLE IF NOT EXISTS reports (id TEXT NOT NULL, u TEXT NOT NULL, PRIMARY KEY (id, u))`);
+    this.sql.exec(`CREATE TABLE IF NOT EXISTS hop (mode TEXT NOT NULL, k TEXT NOT NULL, name TEXT NOT NULL, ms INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (mode, k))`);
   }
   row(query, ...args) { return this.sql.exec(query, ...args).toArray()[0]; }
 
@@ -558,6 +592,16 @@ export class Campus extends DurableObject {
     if (r.tries + 1 >= OTP_TRIES) this.sql.exec(`UPDATE otp SET ch = '' WHERE eh = ?`, eh); // burned
     else this.sql.exec('UPDATE otp SET tries = tries + 1 WHERE eh = ?', eh);
     return false;
+  }
+
+  hopTop(mode) { return this.sql.exec('SELECT name, ms FROM hop WHERE mode = ? ORDER BY ms, at LIMIT ?', mode, HOP_TOP).toArray(); }
+  hopAdd(mode, k, name, ms) { // a device keeps its best time; the name follows its latest post
+    const now = Date.now(), old = this.row('SELECT ms FROM hop WHERE mode = ? AND k = ?', mode, k);
+    if (!old) this.sql.exec('INSERT INTO hop (mode, k, name, ms, at) VALUES (?, ?, ?, ?, ?)', mode, k, name, ms, now);
+    else if (ms < old.ms) this.sql.exec('UPDATE hop SET name = ?, ms = ?, at = ? WHERE mode = ? AND k = ?', name, ms, now, mode, k);
+    else this.sql.exec('UPDATE hop SET name = ? WHERE mode = ? AND k = ?', name, mode, k);
+    this.sql.exec('DELETE FROM hop WHERE mode = ? AND k IN (SELECT k FROM hop WHERE mode = ? ORDER BY ms, at LIMIT -1 OFFSET ?)', mode, mode, HOP_KEEP);
+    return this.hopTop(mode);
   }
 
   noteList() {
