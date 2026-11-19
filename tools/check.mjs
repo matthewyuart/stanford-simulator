@@ -47,8 +47,9 @@ if (!fast && !failed) {
     const s = run(process.execPath, ['tools/mp_smoke.mjs', base], { timeout: 180000 });
     const fails = String(s.stdout).split('\n').filter(l => l.startsWith('FAIL'));
     step('multiplayer, chat, limits and leaderboard', s.status === 0, s.status === 0 ? '' : '\n' + (fails.join('\n') || tail(s.stdout + s.stderr)));
-    const g = run(process.execPath, ['tools/boot_check.mjs', base, '300'], { timeout: 400000 });
-    step('game starts in a browser', g.status === 0, '\n' + tail(g.stdout + g.stderr, 12));
+    const slow = !!process.env.CI; // GitHub's machines: two cores, no GPU. There the game is opened phone-sized (smaller textures), with more time
+    const g = run(process.execPath, ['tools/boot_check.mjs', base, slow ? '720' : '300', ...(slow ? ['--phone'] : [])], { timeout: slow ? 900000 : 400000, stdio: ['ignore', 'inherit', 'inherit'] });
+    step('game starts in a browser', g.status === 0, g.status === 0 ? '' : `(exit ${g.status ?? g.signal})`);
   }
   stop();
 }
