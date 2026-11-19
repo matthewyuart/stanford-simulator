@@ -23,8 +23,9 @@
   //   Cloudflare Email Service: onboard the domain for sending, then uncomment the next line.
   //   Resend: `npx wrangler secret put RESEND_API_KEY`.
   // "send_email": [{ "name": "EMAIL" }],
-  // The public address: uncomment once the zone is on this Cloudflare account.
-  // "routes": [{ "pattern": "stanfordsimulator.com", "custom_domain": true }, { "pattern": "www.stanfordsimulator.com", "custom_domain": true }],
+  // The public address (the zone is on this Cloudflare account). workers.dev stays on as a fallback address.
+  "routes": [{ "pattern": "stanfordsimulator.com", "custom_domain": true }, { "pattern": "www.stanfordsimulator.com", "custom_domain": true }],
+  "workers_dev": true,
   // Secrets are not here: `npx wrangler secret put SESSION_SECRET`. DEV_AUTH lives only in .dev.vars.
   "vars": { "ALLOWED_ORIGINS": "", "MAIL_FROM": "Stanford Simulator <login@stanfordsimulator.com>" }
 }
