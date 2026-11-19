@@ -9,7 +9,8 @@
 // Everything drawn here is DOM built with textContent: no remote string is ever parsed as markup.
 import { remoteStudent } from './player.js';
 
-const SEND_MS = 100, DELAY_MS = 160, MAX_SHOWN = 12, SHOW_RANGE = 260, RECONNECT_MAX = 30000;
+const SEND_MS = 100, SEND_MID_MS = 200, SEND_FAR_MS = 1000, NEAR_M = 90, MID_M = 300, DELAY_MS = 160, // positions go out 10 times a second with someone close, 5 with someone in view range, once a second otherwise (incoming messages are what the room bills)
+   MAX_SHOWN = 12, SHOW_RANGE = 260, RECONNECT_MAX = 30000;
 const SHARDS = ['campus', 'campus-2', 'campus-3', 'campus-4', 'campus-5', 'campus-6', 'campus-7', 'campus-8'];
 const DEFAULT_LOOK = 'mh2a1f199a1a1f', LOOK = /^[mf][ht][0-9a-f]{12}$/;
 const SAY_MAX = 120, NOTE_MAX = 140, BUBBLE_MS = 6000, HINT_MS = 3000, FADE_MS = 400;
@@ -138,6 +139,8 @@ export async function multiplayer(stanford, triton) {
       const b = 4 + i * 17, o = others.get(d.getUint16(b, true)); if (!o) continue;
       const flags = d.getUint8(b + 4);
       if (flags & 0x80) { o.samples.length = 0; hide(o); continue; } // walked out of our range
+      const last = o.samples[o.samples.length - 1]; // how often this player's positions arrive (they send less often when far from everyone): sets how far behind we draw them
+      if (last && at - last.at < 1500) o.iv = (o.iv ?? SEND_MS) + (Math.min(SEND_FAR_MS, Math.max(SEND_MS, at - last.at)) - (o.iv ?? SEND_MS)) * 0.3;
       o.samples.push({ at, yaw: d.getUint16(b + 2, true) / YAW, flags, x: d.getFloat32(b + 5, true), y: d.getFloat32(b + 9, true), z: d.getFloat32(b + 13, true) });
       if (o.samples.length > 8) o.samples.shift();
     }
@@ -145,9 +148,10 @@ export async function multiplayer(stanford, triton) {
 
   // ---- sending: only in the world (not on the title screen), only with someone to see it, only when something changed
   const out = new DataView(new ArrayBuffer(16)); out.setUint8(0, 1);
-  let lastSent = 0, force = false, sentHere = false, lx = 1e9, ly = 0, lz = 0, lyaw = 0;
+  let lastSent = 0, force = false, sentHere = false, lx = 1e9, ly = 0, lz = 0, lyaw = 0, nearest = 0; // nearest: metres to the closest player we have a position for (0 until known)
   function send(now) {
-    if (ws?.readyState !== 1 || !myId || triton.title || (!others.size && !force) || now - lastSent < SEND_MS) return;
+    const every = force || nearest < NEAR_M ? SEND_MS : nearest < MID_M ? SEND_MID_MS : SEND_FAR_MS;
+    if (ws?.readyState !== 1 || !myId || triton.title || (!others.size && !force) || now - lastSent < every) return;
     const p = stanford.pos, pl = triton.player; if (!p || !pl) return;
     const yaw = pl.facing ?? 0;
     if (!force && Math.abs(p.x - lx) + Math.abs(p.y - ly) + Math.abs(p.z - lz) < 0.02 && Math.abs(yaw - lyaw) < 0.02) return;
@@ -312,9 +316,9 @@ export async function multiplayer(stanford, triton) {
     const now = performance.now(); send(now);
     const me = stanford.pos; if (!me) return;
     if (others.size) {
-      const when = now - DELAY_MS, ranked = [];
+      const ranked = []; let closest = Infinity;
       for (const o of others.values()) {
-        const S = o.samples;
+        const S = o.samples, when = now - Math.max(DELAY_MS, (o.iv ?? SEND_MS) * 1.3);
         if (!S.length) { if (o.bubble) o.bubble.style.display = 'none'; continue; }
         while (S.length > 2 && S[1].at <= when) S.shift();
         const a = S[0], b = S[1] ?? a, k = b === a ? 1 : Math.min(1, Math.max(0, (when - a.at) / (b.at - a.at)));
@@ -322,7 +326,7 @@ export async function multiplayer(stanford, triton) {
         const sp = dt > 0 ? Math.hypot(nx - o.x, nz - o.z) / dt : 0;
         o.speed += (Math.min(sp, 20) - o.speed) * Math.min(1, dt * 6);
         o.x = nx; o.y = ny; o.z = nz; o.yaw = angle(a.yaw, b.yaw, k);
-        o.dist = Math.hypot(nx - me.x, nz - me.z);
+        o.dist = Math.hypot(nx - me.x, nz - me.z); if (o.dist < closest) closest = o.dist;
         if (o.dist < SHOW_RANGE) ranked.push(o); else hide(o);
         if (o.bubble) { // what they are saying, above their name
           const age = now - o.sayAt;
@@ -334,6 +338,7 @@ export async function multiplayer(stanford, triton) {
           }
         }
       }
+      nearest = closest; // (Infinity: nobody within the room's view range has told us where they are)
       ranked.sort((p, q) => p.dist - q.dist);
       for (let i = 0; i < ranked.length; i++) if (i >= MAX_SHOWN) hide(ranked[i]); else show(ranked[i], dt, t);
     }

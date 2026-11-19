@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "python3 tools/serve.py 5190",
     "build": "node tools/build.mjs",
-    "mp": "npm run build && wrangler dev --port 8787",
+    "mp": "npm run build && wrangler dev --port 8787 --host localhost:8787 --upstream-protocol http",
     "mp:test": "node tools/mp_smoke.mjs",
     "deploy": "npm run build && wrangler deploy"
   },

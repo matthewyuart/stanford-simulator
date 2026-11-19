@@ -1390,3 +1390,12 @@ The first pass listed photos as viewed when the image reads had returned "media 
 - New keys in settings.js: Campus chat (Enter), Challenge to tag (T). net.js has `triton.net.on/send`.
 - `npm run mp:test`: all passed, including 13 new chat/tag checks. Checked cross-shard relay by hand. Only DOM was added, nothing in the 3D scene.
 - Gaps: touch layout and the results card not checked on a real phone. Games live in room memory and are lost if the room is evicted.
+
+## main 2026-11-18 (evening): live on stanfordsimulator.com; positions sent by need
+- Domain: zone on Cloudflare, `routes` (apex + www custom domains) on in `wrangler.jsonc`; workers.dev kept as a fallback.
+  With routes set, `wrangler dev` reports the route's host, so DEV_AUTH (localhost only) went off and `mp_smoke` failed on every
+  per-address check: `npm run mp` and the `cloudflare` launch config now pass `--host localhost:8787 --upstream-protocol http`.
+- `net.js`: the send rate follows the nearest player we have a position for: 10/s within 90 m, 5/s within 300 m, 1/s otherwise
+  (it was 10/s whenever anyone else was in the room). Receivers draw each player 1.3 x that player's own send interval behind
+  (never less than the old 160 ms), so the slower streams still interpolate. Measured in two tabs over 3 s of walking:
+  21 / 12 / 2 messages at 0 / 200 / 500 m. `mp_smoke` all passed.
