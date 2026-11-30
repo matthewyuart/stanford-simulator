@@ -5,7 +5,8 @@
 // single failed request. To try it locally: npm run mp, then http://localhost:8787.
 //
 // Console / other modules: triton.net  { status, count, verified, room, others, notes, setLook(look), setName(name),
-//   chat(), note(), reconnect() }. Chat and notes need a Stanford sign-in (triton.account, ui.js).
+//   chat(), note(), reconnect() }. Chat needs a sign-in (X or a Stanford email; the room says which in welcome.can),
+//   notes a Stanford one (triton.account, ui.js).
 // Everything drawn here is DOM built with textContent: no remote string is ever parsed as markup.
 import { remoteStudent } from './player.js';
 
@@ -65,7 +66,7 @@ export async function multiplayer(stanford, triton) {
   const pool = []; // student meshes are built once and reused
   let enabled = store.get('triton.mp') !== '0', name = store.get('triton.name') ?? '';
   let look = LOOK.test(store.get('triton.look') ?? '') ? store.get('triton.look') : DEFAULT_LOOK;
-  let ws = null, myId = 0, myV = false, shard = 0, room = '', retry = 1000, retryTimer = 0, pingTimer = 0, status = 'Connecting…', again = false;
+  let ws = null, myId = 0, myV = false, myCan = false, shard = 0, room = '', retry = 1000, retryTimer = 0, pingTimer = 0, status = 'Connecting…', again = false;
   const set = triton.settings;
   const handlers = new Map(); // message type -> [fn]: chat.js (campus chat) and tag.js listen here
   const emit = (t, m) => { for (const f of handlers.get(t) ?? []) { try { f(m); } catch (e) { console.warn(e); } } };
@@ -93,7 +94,7 @@ export async function multiplayer(stanford, triton) {
   function closed(sock, hop) { // hop: this room would not take us
     if (sock !== ws) return;
     sock.onclose = sock.onmessage = null; try { sock.close(); } catch {}
-    ws = null; myId = 0; myV = false; clearInterval(pingTimer); clear(); emit('close', {});
+    ws = null; myId = 0; myV = false; myCan = false; clearInterval(pingTimer); clear(); emit('close', {});
     if (!enabled) return tell('Offline');
     if (again) { again = false; return connect(); }
     if (hop && ++shard < SHARDS.length) { retryTimer = setTimeout(connect, 200); return; }
@@ -113,12 +114,12 @@ export async function multiplayer(stanford, triton) {
     if (m.t === 'err' && m.chat) return emit('err', m);
     if (m.t === 'err') {
       if (m.code === 'ip') return closed(ws, true); // too many from this network in that room: try the next
-      if (m.code === 'stanford') hint('Sign in with a Stanford email to chat');
+      if (m.code === 'signin' || m.code === 'stanford') hint('Sign in with X to chat');
       else if (m.code === 'blocked') hint('That was not sent');
       return;
     }
     if (m.t === 'welcome') {
-      myId = m.id; myV = !!m.v; room = m.room || SHARDS[shard];
+      myId = m.id; myV = !!m.v; myCan = !!m.can; room = m.room || SHARDS[shard];
       for (const p of m.players ?? []) add(p);
       lastSent = 0; force = true; sentHere = false;
       if (performance.now() - notesAt > 20000) notesAt = 0; // pushes were missed while away
@@ -238,13 +239,13 @@ export async function multiplayer(stanford, triton) {
     if (!o.bubble) { o.bubble = el('div', 'mp-bubble'); layer.append(o.bubble); }
     o.bubble.textContent = text; o.bubble.classList.remove('out'); o.bubble.style.display = ''; o.bubble._dirty = true;
   }
-  const isStanford = () => true; // chat is open to everyone (worker OPEN_CHAT); notes are locked while sign-in is off
-  const CHAT_OFF = true; // Nov 2026: chat switched off (worker CHAT_OFF too)
+  const isStanford = () => myCan; // may chat: signed in with X or a Stanford email (the room decides, worker OPEN_CHAT)
+  const CHAT_OFF = true; // the kill switch (worker CHAT_OFF too)
   function chat() {
     if (triton.title || CHAT_OFF) return;
     if (mode === 'chat') return input.focus({ preventScroll: true });
     if (mode) cancel();
-    if (!isStanford()) { hint('Sign in with a Stanford email to chat'); triton.account?.open?.(); return; }
+    if (!isStanford()) { hint('Sign in with X to chat'); triton.account?.open?.(); return; }
     if (!enabled) return hint('Turn on "Show other players" in Settings to chat');
     if (ws?.readyState !== 1) return hint('Connecting…');
     lastSaid = '';

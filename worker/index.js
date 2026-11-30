@@ -18,7 +18,8 @@
 //                        {"t":"tag","g":{id,fun,it,start,left,players:[{id,name}]}} (start/left: ms from now) {"t":"tagged","by","it"}
 //                        {"t":"tagend","it","results":[{id,name,ms}]} (ms: time spent "it", least first)
 //   Swearing is starred out (mask), slurs are refused (foul). Tags are judged here, from the positions the room already has.
-//   v = signed in with a Stanford address (read from the session cookie on the upgrade). Only they can "say".
+//   v = signed in with a Stanford address, h = signed in with X (the handle), both read from the session cookie on the
+//   upgrade. Only they can chat; campus chat lines from X sign-ins carry the @handle, not the chosen name.
 //
 // ---- HTTP: all JSON, no-store. POST/DELETE need a same-host Origin; POST needs content-type application/json, body <= 1 KB.
 //   GET    /api/mp/status           {ok}
@@ -26,6 +27,8 @@
 //   POST   /api/auth/start          {email} -> {ok}            (mails a 6-digit code; DEV_AUTH adds dev_code)
 //   POST   /api/auth/verify         {email, code} -> {user}    (sets the ss cookie)
 //   POST   /api/auth/logout         -> {ok}
+//   GET    /api/auth/x              -> 302 to X (OAuth 2.0 + PKCE; needs X_CLIENT_ID / X_CLIENT_SECRET). DEV_AUTH: ?dev=<handle> signs in locally
+//   GET    /api/auth/x/callback     -> 302 to /?signin=x (sets the ss cookie with the X handle; the X token is used once and dropped)
 //   GET    /api/hop?mode=regular|fun {times:[{name,ms}]}  top 10 fountain hop times (cached ~10 s)
 //   POST   /api/hop?mode=           {ms,name,dev} -> {times}   (no sign-in; name refused if profane: 400 {error:'name'})
 //   GET    /api/notes               {notes:[{id,x,y,z,text,name,place,at}]}   (cached ~20 s)
@@ -39,8 +42,9 @@
 // cookie, codes are kept as HMACs, and a note's author is an HMAC id.
 import { DurableObject } from 'cloudflare:workers';
 
-const CHAT_OFF = true; // Nov 2026: chat is switched off entirely (hate posts, impersonation). Nothing is relayed or kept.
-const OPEN_CHAT = false; // nearby talk and campus chat need a Stanford sign-in (open chat was flooded with hate posts, Nov 2026)
+const CHAT_OFF = true; // the kill switch: true drops all chat, hands out no log, relays nothing (used Nov 2026)
+const OPEN_NAMES = false; // false: no chosen names. Signed in with X: the @handle; otherwise "Student <id>" (Nov 2026: people were naming themselves after others and worse)
+const OPEN_CHAT = false; // chat needs a sign-in: X or a Stanford address (open chat was flooded with hate posts and impersonation, Nov 2026)
 const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 8; // per room; shared networks (dorm NAT) put several real players behind one address
 const NEAR2 = 60 * 60, MID2 = 150 * 150; // m^2: full-rate updates inside 60 m, half out to 150 m, a quarter to the edge of view
 const TICK_MS = 100, IDLE_TICKS = 30, MAX_MSGS_PER_SEC = 40, STRIKES_TO_KICK = 200, MAX_TEXT_FRAME = 400;
@@ -76,7 +80,8 @@ const foul = s => { const f = fold(s); return SLURS.test(f) || SLURS.test(joinLe
 const PROFANE = /^(?:\w*f+u+c+k+\w*|f+c+k+\w*|f+u+k+(?:s|ing|er)?|\w*s+h+i+t+\w*|\w*b+i+t+c+h+\w*|c+u+n+t+\w*|d+i+c+k+(?:s|head|heads|hole)?|c+o+c+k+s?(?:sucker)?|p+u+s+s+(?:y|ies)|a+s+s+(?:hole|holes|hat|wipe)?|a+s+s+e+s|b+a+s+t+a+r+d+s?|s+l+u+t+s?|w+h+o+r+e+s?|m+o+t+h+e+r+f+\w*|w+a+n+k+\w*|t+w+a+t+s?|p+r+i+c+k+s?|s+t+f+u|w+t+f|d+i+l+d+o+s?|j+e+r+k+o+f+f|b+o+l+l+o+c+k+s|p+e+n+i+s+|v+a+g+i+n+a+|t+i+t+s|b+o+o+b+s?|n+u+d+e+s)$/;
 const mask = s => String(s).replace(/[\p{L}\p{N}@$!]+/gu, w => PROFANE.test(fold(w)) ? w[0] + '*'.repeat([...w].length - 1) : w);
 const profane = s => mask(s) !== String(s);
-const cleanName = (s, id) => { const n = clean(s, 24); return n && !foul(n) && !profane(n) ? n : `Student ${id}`; };
+// no chosen name may start with @: that is how X sign-ins are shown (their name is always their handle)
+const cleanName = (s, id) => { const n = clean(String(s ?? '').replace(/^[\s@＠]+/u, ''), 24); return n && !foul(n) && !profane(n) ? n : `Student ${id}`; };
 const isLocal = url => url.hostname === 'localhost' || url.hostname === '127.0.0.1';
 const devMode = (env, url) => env.DEV_AUTH === '1' && isLocal(url); // never on a public host, whatever the variables say
 
@@ -99,6 +104,49 @@ async function readUser(request, key) { // the verified cookie payload { e, s, u
   } catch { return null; }
 }
 const cookie = (url, value, maxAge) => `ss=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${url.protocol === 'http:' && isLocal(url) ? '' : '; Secure'}`;
+const session = async (key, p) => { const payload = b64u(enc.encode(JSON.stringify({ ...p, x: Math.floor(Date.now() / 1000) + SESSION_S }))); return `${payload}.${b64u(await mac(key, payload))}`; };
+
+// ---- Sign in with X: OAuth 2.0 authorization code + PKCE, confidential client. The state and verifier ride in a short
+// signed cookie (SameSite=Lax: it must come back on the redirect from x.com). Only the handle and an HMAC of the X id
+// are kept, in the session cookie. BANNED_X: comma-separated X handles or ids that may not sign in.
+const xReady = env => !!(env.X_CLIENT_ID && env.X_CLIENT_SECRET);
+const xCookie = (url, value, maxAge) => `sx=${value}; HttpOnly; SameSite=Lax; Path=/api/auth/x; Max-Age=${maxAge}${url.protocol === 'http:' && isLocal(url) ? '' : '; Secure'}`;
+const xBanned = (env, id, handle) => String(env.BANNED_X ?? '').toLowerCase().split(',').map(v => v.trim().replace(/^@/, '')).filter(Boolean).some(v => v === id || v === handle.toLowerCase());
+const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
+async function xSignIn(request, env, url, key, dev) {
+  const back = (to, setCookies = []) => { const h = new Headers({ location: to, 'cache-control': 'no-store' }); for (const c of setCookies) h.append('set-cookie', c); return new Response(null, { status: 302, headers: h }); };
+  const done = async (id, handle) => {
+    if (xBanned(env, id, handle)) return back('/?signin=banned', [xCookie(url, '', 0)]);
+    const u = hex(await mac(key, 'x:' + id)).slice(0, 16);
+    return back('/?signin=x', [xCookie(url, '', 0), cookie(url, await session(key, { e: '@' + handle, s: false, h: handle, u }), SESSION_S)]);
+  };
+  const redirect = `${url.origin}/api/auth/x/callback`;
+  if (url.pathname === '/api/auth/x') {
+    const d = url.searchParams.get('dev');
+    if (dev && d && HANDLE.test(d)) return done('dev-' + d.toLowerCase(), d); // local tests only: no X involved
+    if (!xReady(env)) return back('/?signin=off');
+    const state = b64u(crypto.getRandomValues(new Uint8Array(16))), verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
+    const challenge = b64u(await crypto.subtle.digest('SHA-256', enc.encode(verifier)));
+    const v = `${state}.${verifier}`, sig = b64u(await mac(key, 'sx:' + v));
+    const q = new URLSearchParams({ response_type: 'code', client_id: env.X_CLIENT_ID, redirect_uri: redirect, scope: 'users.read tweet.read', state, code_challenge: challenge, code_challenge_method: 'S256' });
+    return back(`https://x.com/i/oauth2/authorize?${q}`, [xCookie(url, `${v}.${sig}`, 600)]);
+  }
+  // callback
+  const fail = why => back(`/?signin=${why}`, [xCookie(url, '', 0)]);
+  if (!xReady(env)) return fail('off');
+  const m = /(?:^|;\s*)sx=([\w-]{10,40})\.([\w-]{40,60})\.([\w-]{20,60})(?:;|$)/.exec(request.headers.get('cookie') ?? '');
+  const code = url.searchParams.get('code'), state = url.searchParams.get('state');
+  if (!m || !code || state !== m[1]) return fail('failed');
+  if (!await crypto.subtle.verify('HMAC', key, unb64u(m[3]), enc.encode(`sx:${m[1]}.${m[2]}`))) return fail('failed');
+  const tok = await fetch('https://api.x.com/2/oauth2/token', { method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'Basic ' + btoa(`${env.X_CLIENT_ID}:${env.X_CLIENT_SECRET}`) },
+    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: m[2] }) }).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!tok?.access_token) return fail('failed');
+  const me = await fetch('https://api.x.com/2/users/me', { headers: { authorization: `Bearer ${tok.access_token}` } }).then(r => r.ok ? r.json() : null).catch(() => null);
+  const id = String(me?.data?.id ?? ''), handle = String(me?.data?.username ?? '');
+  if (!/^\d{1,25}$/.test(id) || !HANDLE.test(handle)) return fail('failed');
+  return done(id, handle);
+}
 
 // ---- request guards
 async function limited(env, binding, key) { // Workers Rate Limiting; no binding (plain local runs) means no limit
@@ -189,7 +237,7 @@ function notesChanged(env, url, ctx, push) { // drop the caches here and tell ev
 const campus = env => env.CAMPUS.get(env.CAMPUS.idFromName('main'));
 // room instances by name. The suffix moves every room to a fresh instance (bumped when a deploy must not reach old ones:
 // Nov 2026, an old instance kept relaying open chat to the new shards)
-const roomStub = (env, name) => env.ROOMS.get(env.ROOMS.idFromName(name + '#2'));
+const roomStub = (env, name) => env.ROOMS.get(env.ROOMS.idFromName(name + '#3'));
 
 export default {
   async fetch(request, env, ctx) {
@@ -213,8 +261,9 @@ async function route(request, env, ctx) {
     const room = SHARDS.includes(asked) || (dev && /^smoke-[a-z0-9-]{1,24}$/.test(asked)) ? asked : 'campus';
     // what the room may trust is set here; anything the client sent under these names is dropped first
     const headers = new Headers(request.headers);
-    for (const h of ['cookie', 'x-ss-v', 'x-ss-ip', 'x-ss-room']) headers.delete(h);
+    for (const h of ['cookie', 'x-ss-v', 'x-ss-h', 'x-ss-ip', 'x-ss-room']) headers.delete(h);
     if (user?.s) headers.set('x-ss-v', '1');
+    if (typeof user?.h === 'string' && HANDLE.test(user.h) && !xBanned(env, '', user.h)) headers.set('x-ss-h', user.h);
     headers.set('x-ss-ip', hex(key ? await mac(key, 'ip:' + ip) : await crypto.subtle.digest('SHA-256', enc.encode(ip))).slice(0, 16));
     headers.set('x-ss-room', room);
     return roomStub(env, room).fetch(new Request(request, { headers }));
@@ -240,10 +289,16 @@ async function route(request, env, ctx) {
   }
   const key = await keyOf(env, url);
 
+  if (path === '/api/auth/x' || path === '/api/auth/x/callback') {
+    if (method !== 'GET') return json({ error: 'method' }, 405);
+    if (!key) return json({ error: 'auth not configured' }, 503);
+    return xSignIn(request, env, url, key, dev);
+  }
+
   if (path === '/api/me') {
     if (method !== 'GET') return json({ error: 'method' }, 405);
     const u = await readUser(request, key);
-    return json({ user: u ? { email: u.e, stanford: !!u.s } : null, auth: !!key && (dev || canMail(env)) });
+    return json({ user: u ? { email: u.e, stanford: !!u.s, x: typeof u.h === 'string' ? u.h : null } : null, auth: !!key && (dev || canMail(env)), x: !!key && (dev || xReady(env)) });
   }
 
   if (auth) {
@@ -265,8 +320,7 @@ async function route(request, env, ctx) {
       const code = typeof body.code === 'string' ? body.code.trim() : '';
       if (!/^\d{6}$/.test(code) || !await campus(env).otpVerify(eh, hex(await mac(key, `code:${eh}:${code}`)))) return json({ error: 'code' }, 401);
       const stanford = isStanford(email);
-      const payload = b64u(enc.encode(JSON.stringify({ e: email, s: stanford, u: eh.slice(0, 16), x: Math.floor(Date.now() / 1000) + SESSION_S })));
-      return json({ user: { email, stanford } }, 200, { 'set-cookie': cookie(url, `${payload}.${b64u(await mac(key, payload))}`, SESSION_S) });
+      return json({ user: { email, stanford, x: null } }, 200, { 'set-cookie': cookie(url, await session(key, { e: email, s: stanford, u: eh.slice(0, 16) }), SESSION_S) });
     }
     return json({ error: 'not found' }, 404);
   }
@@ -325,11 +379,11 @@ export class Room extends DurableObject {
 
   record(a) {
     const s = a.p;
-    return { id: a.id, name: a.name, look: a.look, v: !!a.v, ip: a.ip, room: a.r ?? '', game: null, asks: new Map(), askAt: 0, gAt: 0, gMinAt: 0, gMinN: 0, has: !!s, x: s?.[0] ?? 0, y: s?.[1] ?? 0, z: s?.[2] ?? 0, yaw: s?.[3] ?? 0, flags: s?.[4] ?? 0,
+    return { id: a.id, name: a.name, look: a.look, v: !!a.v, h: typeof a.h === 'string' ? a.h : '', ip: a.ip, room: a.r ?? '', game: null, asks: new Map(), askAt: 0, gAt: 0, gMinAt: 0, gMinN: 0, has: !!s, x: s?.[0] ?? 0, y: s?.[1] ?? 0, z: s?.[2] ?? 0, yaw: s?.[3] ?? 0, flags: s?.[4] ?? 0,
       dirty: false, rev: 1, saved: !!s, view: new Map(), // view: who this player has been told about -> the revision of their position last sent
       window: 0, count: 0, strikes: 0, sayAt: 0, sayN: 0, minAt: 0, minN: 0 };
   }
-  attach(ws, p) { p.saved = true; try { ws.serializeAttachment({ id: p.id, name: p.name, look: p.look, v: p.v, ip: p.ip, r: p.room, p: p.has ? [p.x, p.y, p.z, p.yaw, p.flags] : null }); } catch {} }
+  attach(ws, p) { p.saved = true; try { ws.serializeAttachment({ id: p.id, name: p.name, look: p.look, v: p.v, h: p.h, ip: p.ip, r: p.room, p: p.has ? [p.x, p.y, p.z, p.yaw, p.flags] : null }); } catch {} }
 
   async fetch(request) {
     const { 0: client, 1: server } = new WebSocketPair(), accept = () => new Response(null, { status: 101, webSocket: client });
@@ -342,11 +396,12 @@ export class Room extends DurableObject {
     let id = 1; while (used.has(id)) id++;
     const q = new URL(request.url).searchParams, look = LOOK.test(q.get('look') ?? '') ? q.get('look') : DEFAULT_LOOK;
     const room = request.headers.get('x-ss-room') ?? '';
-    const p = this.record({ id, name: cleanName(q.get('name'), id), look, v: request.headers.get('x-ss-v') === '1', ip, r: room, p: null });
+    const xh = request.headers.get('x-ss-h') ?? '';
+    const p = this.record({ id, name: xh ? '@' + xh : OPEN_NAMES ? cleanName(q.get('name'), id) : `Student ${id}`, look, v: request.headers.get('x-ss-v') === '1', h: xh, ip, r: room, p: null });
     const roster = []; for (const o of this.players.values()) roster.push({ id: o.id, name: o.name, look: o.look, v: o.v });
     this.attach(server, p);
     this.players.set(server, p);
-    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, room, players: roster, chat: CHAT_OFF ? [] : this.glog.filter(l => !foul(l.text) && !foul(l.name)) }));
+    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, can: !CHAT_OFF && (OPEN_CHAT || p.v || !!p.h), h: p.h || null, room, players: roster, chat: CHAT_OFF ? [] : this.glog.filter(l => !foul(l.text) && !foul(l.name)) }));
     this.broadcast(JSON.stringify({ t: 'join', id, name: p.name, look, v: p.v }), server);
     if (!this.filtered) for (const o of this.players.values()) if (o.has) o.dirty = true; // the newcomer needs everyone's position
     this.schedule();
@@ -362,7 +417,7 @@ export class Room extends DurableObject {
       if (msg.length > MAX_TEXT_FRAME) return;
       let m; try { m = JSON.parse(msg); } catch { return; }
       if (m?.t === 'name') {
-        p.name = cleanName(m.name, p.id); this.attach(ws, p);
+        p.name = p.h ? '@' + p.h : OPEN_NAMES ? cleanName(m.name, p.id) : `Student ${p.id}`; this.attach(ws, p);
         this.broadcast(JSON.stringify({ t: 'name', id: p.id, name: p.name }));
       } else if (m?.t === 'look') {
         if (typeof m.look !== 'string' || !LOOK.test(m.look) || m.look === p.look) return;
@@ -385,7 +440,7 @@ export class Room extends DurableObject {
 
   say(ws, p, raw, now) { // relayed to people nearby, kept nowhere
     const tell = code => { try { ws.send(JSON.stringify({ t: 'err', code })); } catch {} };
-    if (!p.v && !OPEN_CHAT) return tell('stanford');
+    if (!p.v && !p.h && !OPEN_CHAT) return tell('signin');
     if (typeof raw !== 'string') return;
     if (now - p.sayAt >= 1000) { p.sayAt = now; p.sayN = 0; }
     if (now - p.minAt >= 60000) { p.minAt = now; p.minN = 0; }
@@ -406,7 +461,7 @@ export class Room extends DurableObject {
   // ---- campus chat: one conversation across every shard. Stanford sign-ins only; 1 line / 1.5 s, 12 a minute.
   gsay(ws, p, raw, now) {
     const tell = code => { try { ws.send(JSON.stringify({ t: 'err', code, chat: 'g' })); } catch {} };
-    if (!p.v && !OPEN_CHAT) return tell('stanford');
+    if (!p.v && !p.h && !OPEN_CHAT) return tell('signin');
     if (typeof raw !== 'string') return;
     let text = clean(raw, G_MAX); if (!text) return;
     if (now - p.gMinAt >= 60000) { p.gMinAt = now; p.gMinN = 0; }
