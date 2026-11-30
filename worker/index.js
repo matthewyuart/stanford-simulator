@@ -63,10 +63,13 @@ const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')
 // user text: no control or markup characters, single spaces, cut by code point so no half emoji
 const clean = (s, max) => [...String(s ?? '').replace(/[\p{C}<>&"]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
 // a short list of severe slurs and "kill yourself"; matched after folding accents and common letter swaps
-const SLURS = /\bn+[i1]+gg+(?:er|a|uh)s?\b|\bfagg?(?:ot|it)s?\b|\bk[i1]kes?\b|\bch[i1]nks?\b|\bsp[i1]cs?\b|\bwetbacks?\b|\btrann(?:y|ies)\b|\bretards?\b|\bcoons?\b|\bkys\b|\bkill (?:yo)?ur ?sel(?:f|ves)\b/;
+// (plus Nazi / Hitler / genocide talk, which live chat was full of)
+const SLURS = /\bn+[i1]+gg+(?:er|a|uh|ez)s?\b|\bfags?\b|\bfagg?(?:ot|it)s?\b|\bhitler|\bnazi|\bneo ?nazi|\bheil\b|\bsieg\b|\bkkk\b|\b1488\b|\bwhite (?:power|pride|supremacy)\b|\bgas (?:the|all|them)\b|\bgas chambers?\b|\bin the chambers?\b|\bholocaust\b|\bgenocide\b|\bthird reich\b|\bswastikas?\b|\b(?:death|die|kill|gas|burn) (?:to )?(?:all )?(?:the )?(?:jews|blacks|gays|fags|muslims|asians|mexicans|trans)\b|\b(?:jews|blacks|gays|muslims|asians|mexicans|trans) (?:must|should) die\b|\bk[i1]kes?\b|\bch[i1]nks?\b|\bsp[i1]cs?\b|\bwetbacks?\b|\btrann(?:y|ies)\b|\bretards?\b|\bcoons?\b|\bkys\b|\bkill (?:yo)?ur ?sel(?:f|ves)\b/;
 const SWAPS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i' };
 const fold = s => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[013457@$!]/g, c => SWAPS[c]);
-const foul = s => SLURS.test(fold(s));
+// spelled out one letter at a time ("n i g g e r", "h.i.t.l.e.r"): runs of single letters are joined and checked too
+const joinLetters = f => f.replace(/\b([a-z])[^a-z\n]{1,3}(?=[a-z]\b)/g, '$1');
+const foul = s => { const f = fold(s); return SLURS.test(f) || SLURS.test(joinLetters(f)); };
 // everyday swearing: not blocked, starred out word by word (chat, notes, names). Whole words after folding, so "class" and
 // "Scunthorpe" survive; stretched letters ("fuuuck") and compounds ("bullshit") are caught.
 const PROFANE = /^(?:\w*f+u+c+k+\w*|f+c+k+\w*|f+u+k+(?:s|ing|er)?|\w*s+h+i+t+\w*|\w*b+i+t+c+h+\w*|c+u+n+t+\w*|d+i+c+k+(?:s|head|heads|hole)?|c+o+c+k+s?(?:sucker)?|p+u+s+s+(?:y|ies)|a+s+s+(?:hole|holes|hat|wipe)?|a+s+s+e+s|b+a+s+t+a+r+d+s?|s+l+u+t+s?|w+h+o+r+e+s?|m+o+t+h+e+r+f+\w*|w+a+n+k+\w*|t+w+a+t+s?|p+r+i+c+k+s?|s+t+f+u|w+t+f|d+i+l+d+o+s?|j+e+r+k+o+f+f|b+o+l+l+o+c+k+s|p+e+n+i+s+|v+a+g+i+n+a+|t+i+t+s|b+o+o+b+s?|n+u+d+e+s)$/;
@@ -339,7 +342,7 @@ export class Room extends DurableObject {
     const roster = []; for (const o of this.players.values()) roster.push({ id: o.id, name: o.name, look: o.look, v: o.v });
     this.attach(server, p);
     this.players.set(server, p);
-    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, room, players: roster, chat: this.glog }));
+    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, room, players: roster, chat: this.glog.filter(l => !foul(l.text) && !foul(l.name)) }));
     this.broadcast(JSON.stringify({ t: 'join', id, name: p.name, look, v: p.v }), server);
     if (!this.filtered) for (const o of this.players.values()) if (o.has) o.dirty = true; // the newcomer needs everyone's position
     this.schedule();
@@ -594,7 +597,7 @@ export class Campus extends DurableObject {
     return false;
   }
 
-  hopTop(mode) { return this.sql.exec('SELECT name, ms FROM hop WHERE mode = ? ORDER BY ms, at LIMIT ?', mode, HOP_TOP).toArray(); }
+  hopTop(mode) { return this.sql.exec('SELECT name, ms FROM hop WHERE mode = ? ORDER BY ms, at LIMIT ?', mode, HOP_TOP).toArray().map(r => foul(r.name) ? { ...r, name: 'Student' } : r); }
   hopAdd(mode, k, name, ms) { // a device keeps its best time; the name follows its latest post
     const now = Date.now(), old = this.row('SELECT ms FROM hop WHERE mode = ? AND k = ?', mode, k);
     if (!old) this.sql.exec('INSERT INTO hop (mode, k, name, ms, at) VALUES (?, ?, ?, ?, ?)', mode, k, name, ms, now);

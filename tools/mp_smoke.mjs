@@ -134,7 +134,7 @@ va.send({ t: 'say', text: '' }); await wait(200);
 check('empty say clears the bubble', nb.got('say').at(-1)?.text === '' && nb.got('say', m => m.id === va.text[0].id).length === 2);
 await wait(900);
 va.send({ t: 'say', text: 'go k y s now' }); va.send({ t: 'say', text: 'kys' }); va.send({ t: 'say', text: 'x'.repeat(300) }); await wait(250);
-check('slur list drops a say; long text cut to 120', va.got('err', m => m.code === 'blocked').length === 1 && nb.got('say', m => m.id === va.text[0].id).length === 4 && nb.got('say').at(-1).text.length === 120, JSON.stringify(nb.got('say').map(m => m.text.length)));
+check('slur list drops a say (spaced out too); long text cut to 120', va.got('err', m => m.code === 'blocked').length === 2 && nb.got('say', m => m.id === va.text[0].id).length === 3 && nb.got('say').at(-1).text.length === 120, JSON.stringify(nb.got('say').map(m => m.text.length)));
 va.send({ t: 'name', name: 'kys' }); await wait(200);
 check('slur list resets a name', nb.got('name').at(-1)?.name === `Student ${va.text[0].id}`);
 await wait(900);
