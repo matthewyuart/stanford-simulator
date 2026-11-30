@@ -126,7 +126,7 @@ check('forged cookie is not verified on the socket', forgedWs.text[0]?.v === fal
 forgedWs.ws.close();
 va.send(state(0, 30, 0)); nb.send(state(100, 30, 0)); fb.send(state(400, 30, 0)); gb.send(state(5, 30, 0)); await wait(300);
 nb.send({ t: 'say', text: 'hello' }); gb.send({ t: 'say', text: 'hello' }); await wait(250);
-check('say needs no sign-in (chat is open)', nb.got('err').length === 0 && gb.got('err').length === 0 && va.got('say').length === 2);
+check('say needs a Stanford sign-in', nb.got('err', m => m.code === 'stanford').length === 1 && gb.got('err', m => m.code === 'stanford').length === 1 && va.got('say').length === 0);
 va.send({ t: 'say', text: '  hi <b>there</b>\u0007   friends  ' }); await wait(250);
 check('say relayed nearby, cleaned', nb.got('say', m => m.text === 'hi bthere/b friends')[0]?.id === va.text[0].id && gb.got('say', m => m.text === 'hi bthere/b friends').length === 1);
 check('say not heard 400 m away, not echoed', fb.got('say').length === 0 && va.got('say', m => m.id === va.text[0].id).length === 0);
@@ -181,7 +181,7 @@ r1.ws.close();
   const room = `smoke-g-${run}`;
   const c1 = await connect('Gina', { room, cookie: stanCookie }), c2 = await connect('Hal', { room }); await wait(300);
   c2.send({ t: 'g', text: 'hello' }); await wait(200);
-  check('campus chat needs no sign-in', c2.got('err').length === 0 && c1.got('g', m => m.text === 'hello').length === 1);
+  check('campus chat needs a Stanford sign-in', c2.got('err', m => m.code === 'stanford' && m.chat === 'g').length === 1 && c1.got('g', m => m.text === 'hello').length === 0);
   c1.send({ t: 'g', text: 'what the fuck is this shit, so classy' }); await wait(300);
   const g = c2.got('g', m => m.text !== 'hello')[0];
   check('campus chat reaches the room, swearing starred', g?.text === 'what the f*** is this s***, so classy' && g.name === 'Gina' && typeof g.at === 'number', JSON.stringify(g));

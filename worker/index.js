@@ -39,7 +39,7 @@
 // cookie, codes are kept as HMACs, and a note's author is an HMAC id.
 import { DurableObject } from 'cloudflare:workers';
 
-const OPEN_CHAT = true; // nearby talk and campus chat need no sign-in (notes still do, so they are locked while sign-in is off)
+const OPEN_CHAT = false; // nearby talk and campus chat need a Stanford sign-in (open chat was flooded with hate posts, Nov 2026)
 const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 8; // per room; shared networks (dorm NAT) put several real players behind one address
 const NEAR2 = 60 * 60, MID2 = 150 * 150; // m^2: full-rate updates inside 60 m, half out to 150 m, a quarter to the edge of view
 const TICK_MS = 100, IDLE_TICKS = 30, MAX_MSGS_PER_SEC = 40, STRIKES_TO_KICK = 200, MAX_TEXT_FRAME = 400;
