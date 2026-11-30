@@ -1463,3 +1463,20 @@ The first pass listed photos as viewed when the image reads had returned "media 
 - `START.md`: the paste-to-your-agent prompt, setup, how to ship, rules. Linked from README and AGENTS.md.
 - New dev dependency: `playwright` (CI installs Chromium).
 - Gaps: needs the `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` repo secrets (owner adds them); the workflows have not run on GitHub yet; the rollback path and a deliberately broken build were not exercised; the live check joins the campus room for a moment as "Deploy check".
+
+## main 2026-11-30: chat moderation, locked names, Google / X sign-in
+- Live chat was flooded with Nazi posts, slurs and impersonation; players spelled a swastika with a crowd of tabs.
+- `worker/index.js`: slur list widened (Nazi/Hitler/genocide talk, n-word variants, letters typed one at a time).
+  `CHAT_OFF` kill switch. `OPEN_NAMES = false`: nobody picks a name (signed out "Student <id>", X sign-ins "@handle",
+  no other name may start with @). `MAX_PER_IP` 8 -> 2 per room. Rooms reached through `roomStub()` with a suffix
+  (now `#5`): bump it when a deploy must not reach old instances (a busy Durable Object keeps old code after a deploy).
+- Sign in with Google or X (`/api/auth/google|x`, OAuth 2.0 + PKCE). Secrets `GOOGLE_CLIENT_ID/SECRET`,
+  `X_CLIENT_ID/SECRET`; not set yet, so `/api/me` reports them off. Chat needs any sign-in (`p.u`). `BANNED` takes
+  account ids (`u`), X handles or emails. DEV_AUTH `?dev=` stands in for the provider locally.
+- Logging: `observability` on in `wrangler.jsonc`; every chat line said or refused is logged (`{"ev":"chat"}`, with u,
+  hashed address, the unstarred text), and sign-ins (`{"ev":"signin"}`).
+- Client: account panel has Continue with Google / X (ui.js `ACCOUNTS = true`), chat back on behind sign-in, the
+  leaderboard name no longer falls back to the sign-in email (hop.js).
+- `npm run check` passes (smoke test: sign-in gates, Google/X dev sign-ins, @ names, two per address).
+- Gaps: deployed with `npm run deploy` from a laptop (GitHub deploy lacks `CLOUDFLARE_API_TOKEN`); Google and X need
+  their apps and secrets; X bills per API call (one per sign-in); the leaderboard still takes free-text names.

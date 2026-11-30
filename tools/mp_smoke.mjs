@@ -6,8 +6,8 @@ import http from 'node:http';
 const base = (process.argv[2] ?? 'http://localhost:8787').replace(/\/$/, ''), run = Date.now().toString(36);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let failed = 0, ipN = 0;
-// chat is switched off (worker CHAT_OFF, Nov 2026): its checks are skipped, and one checks that nothing is relayed
-const CHAT_OFF = true, CHAT_CHECK = /\bsays?\b|campus chat|nearby chat|slur list drops|recent lines/;
+// set CHAT_OFF to match the worker's kill switch: chat checks are then skipped, and one checks that nothing is relayed
+const CHAT_OFF = false, CHAT_CHECK = /\bsays?\b|campus chat|nearby chat|slur list drops|recent lines/;
 const check = (name, ok, extra = '') => { if (CHAT_OFF && CHAT_CHECK.test(name)) return console.log(`skip ${name} (chat off)`); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${ok ? '' : extra}`); if (!ok) failed++; };
 const newIp = () => `ip-${run}-${++ipN}`;
 
@@ -130,7 +130,7 @@ forgedWs.ws.close();
 va.send(state(0, 30, 0)); nb.send(state(100, 30, 0)); fb.send(state(400, 30, 0)); gb.send(state(5, 30, 0)); await wait(300);
 nb.send({ t: 'say', text: 'hello' }); gb.send({ t: 'say', text: 'hello' }); await wait(250);
 if (CHAT_OFF) { console.log(`${va.got('say').length === 0 && nb.got('say').length === 0 ? 'ok  ' : 'FAIL'} chat off: nothing relayed`); if (va.got('say').length || nb.got('say').length) failed++; }
-check('say needs a Stanford sign-in', nb.got('err', m => m.code === 'stanford').length === 1 && gb.got('err', m => m.code === 'stanford').length === 1 && va.got('say').length === 0);
+check('say needs a sign-in (any address will do)', nb.got('err', m => m.code === 'signin').length === 1 && gb.got('err').length === 0 && va.got('say', m => m.id === gb.text[0].id).length === 1 && nb.text[0]?.can === false && gb.text[0]?.can === true);
 va.send({ t: 'say', text: '  hi <b>there</b>\u0007   friends  ' }); await wait(250);
 check('say relayed nearby, cleaned', nb.got('say', m => m.text === 'hi bthere/b friends')[0]?.id === va.text[0].id && gb.got('say', m => m.text === 'hi bthere/b friends').length === 1);
 check('say not heard 400 m away, not echoed', fb.got('say').length === 0 && va.got('say', m => m.id === va.text[0].id).length === 0);
@@ -185,7 +185,7 @@ r1.ws.close();
   const room = `smoke-g-${run}`;
   const c1 = await connect('Gina', { room, cookie: stanCookie }), c2 = await connect('Hal', { room }); await wait(300);
   c2.send({ t: 'g', text: 'hello' }); await wait(200);
-  check('campus chat needs a Stanford sign-in', c2.got('err', m => m.code === 'stanford' && m.chat === 'g').length === 1 && c1.got('g', m => m.text === 'hello').length === 0);
+  check('campus chat needs a sign-in', c2.got('err', m => m.code === 'signin' && m.chat === 'g').length === 1 && c1.got('g', m => m.text === 'hello').length === 0);
   c1.send({ t: 'g', text: 'what the fuck is this shit, so classy' }); await wait(300);
   const g = c2.got('g', m => m.text !== 'hello')[0];
   check('campus chat reaches the room, swearing starred', g?.text === 'what the f*** is this s***, so classy' && g.name === S(c1) && typeof g.at === 'number', JSON.stringify(g));
@@ -193,6 +193,21 @@ r1.ws.close();
   check('campus chat slowed to one line per 1.5 s', c1.got('err', m => m.code === 'slow' && m.chat === 'g').length === 1);
   await wait(1500); c1.send({ t: 'g', text: 'kys' }); await wait(200);
   check('campus chat refuses slurs', c1.got('err', m => m.code === 'blocked' && m.chat === 'g').length === 1);
+  // Sign in with Google / X (DEV_AUTH stands in for the provider: ?dev=)
+  const oauth = async q => { const r = await fetch(`${base}/api/auth/${q}&devip=${newIp()}`, { redirect: 'manual' }); return { status: r.status, to: r.headers.get('location'), cookie: (r.headers.getSetCookie?.() ?? []).map(c => c.split(';')[0]).find(c => c.startsWith('ss=')) }; };
+  const go = await oauth(`google?dev=${encodeURIComponent('player@gmail.com')}`), gx = await oauth('x?dev=Tester_1');
+  check('Google sign-in sets a session and comes home', go.status === 302 && go.to === '/?signin=google' && !!go.cookie, JSON.stringify(go));
+  const meG = await (await fetch(`${base}/api/me?devip=${newIp()}`, { headers: { cookie: go.cookie } })).json();
+  check('Google session is the verified email, not Stanford', meG.user?.email === 'player@gmail.com' && meG.user.stanford === false && meG.google === true, JSON.stringify(meG));
+  const cx = await connect('anything', { room, cookie: gx.cookie }), cg = await connect('anything', { room, cookie: go.cookie }); await wait(300);
+  check('X sign-in: named by the @handle, may chat', cx.text[0]?.can === true && c1.got('join', m => m.id === cx.text[0].id)[0]?.name === '@Tester_1', JSON.stringify(c1.got('join').map(m => m.name)));
+  check('Google sign-in: still a Student, may chat', cg.text[0]?.can === true && c1.got('join', m => m.id === cg.text[0].id)[0]?.name === S(cg));
+  cx.send({ t: 'g', text: 'hi from x' }); await wait(300);
+  check('campus chat line from X carries the handle', c2.got('g', m => m.text === 'hi from x')[0]?.name === '@Tester_1');
+  const fake = await connect('@Tester_1', { room }); await wait(300);
+  check('nobody else may take an @ name', c1.got('join', m => m.id === fake.text[0]?.id)[0]?.name === S(fake)); fake.ws.close();
+  check('a provider with no keys and no dev stand-in is off', (await fetch(`${base}/api/auth/google/callback?code=x&state=y&devip=${newIp()}`, { redirect: 'manual' })).headers.get('location') !== null);
+  cx.ws.close(); cg.ws.close();
   const c3 = await connect('Ivy', { room }); await wait(300);
   check('newcomers get the recent lines', c3.text[0]?.chat?.some(m => m.text.startsWith('what the f***')), JSON.stringify(c3.text[0]?.chat));
   c1.send({ t: 'say', text: 'bitch please' }); await wait(200);

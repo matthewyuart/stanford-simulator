@@ -23,12 +23,12 @@
 //
 // ---- HTTP: all JSON, no-store. POST/DELETE need a same-host Origin; POST needs content-type application/json, body <= 1 KB.
 //   GET    /api/mp/status           {ok}
-//   GET    /api/me                  {user: null | {email, stanford}, auth: configured?}
+//   GET    /api/me                  {user: null | {email, stanford, x}, auth: email codes?, google: ?, x: ?}
 //   POST   /api/auth/start          {email} -> {ok}            (mails a 6-digit code; DEV_AUTH adds dev_code)
 //   POST   /api/auth/verify         {email, code} -> {user}    (sets the ss cookie)
 //   POST   /api/auth/logout         -> {ok}
-//   GET    /api/auth/x              -> 302 to X (OAuth 2.0 + PKCE; needs X_CLIENT_ID / X_CLIENT_SECRET). DEV_AUTH: ?dev=<handle> signs in locally
-//   GET    /api/auth/x/callback     -> 302 to /?signin=x (sets the ss cookie with the X handle; the X token is used once and dropped)
+//   GET    /api/auth/google|x       -> 302 to Google / X (OAuth 2.0 + PKCE; keys GOOGLE_* / X_*). DEV_AUTH: ?dev=<email|handle> signs in locally
+//   GET    /api/auth/<p>/callback   -> 302 to /?signin=<p> (sets the ss cookie; the provider's token is used once and dropped)
 //   GET    /api/hop?mode=regular|fun {times:[{name,ms}]}  top 10 fountain hop times (cached ~10 s)
 //   POST   /api/hop?mode=           {ms,name,dev} -> {times}   (no sign-in; name refused if profane: 400 {error:'name'})
 //   GET    /api/notes               {notes:[{id,x,y,z,text,name,place,at}]}   (cached ~20 s)
@@ -42,7 +42,7 @@
 // cookie, codes are kept as HMACs, and a note's author is an HMAC id.
 import { DurableObject } from 'cloudflare:workers';
 
-const CHAT_OFF = true; // the kill switch: true drops all chat, hands out no log, relays nothing (used Nov 2026)
+const CHAT_OFF = false; // the kill switch: true drops all chat, hands out no log, relays nothing (used Nov 2026)
 const OPEN_NAMES = false; // false: no chosen names. Signed in with X: the @handle; otherwise "Student <id>" (Nov 2026: people were naming themselves after others and worse)
 const OPEN_CHAT = false; // chat needs a sign-in: X or a Stanford address (open chat was flooded with hate posts and impersonation, Nov 2026)
 const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 2; // per room (was 8 for dorm NAT; cut Nov 2026: one person ran a crowd of tabs to spell out a swastika)
@@ -82,6 +82,9 @@ const mask = s => String(s).replace(/[\p{L}\p{N}@$!]+/gu, w => PROFANE.test(fold
 const profane = s => mask(s) !== String(s);
 // no chosen name may start with @: that is how X sign-ins are shown (their name is always their handle)
 const cleanName = (s, id) => { const n = clean(String(s ?? '').replace(/^[\s@＠]+/u, ''), 24); return n && !foul(n) && !profane(n) ? n : `Student ${id}`; };
+// chat log (Workers Logs, wrangler.jsonc observability): every line said or refused, with the account id (u, for BANNED)
+// and the hashed address. Written as it is typed (before stars), so moderation sees what was meant.
+const chatLog = (kind, p, text, result) => console.log(JSON.stringify({ ev: 'chat', kind, result, room: p.room, id: p.id, name: p.name, u: p.u || null, ip: p.ip, text }));
 const isLocal = url => url.hostname === 'localhost' || url.hostname === '127.0.0.1';
 const devMode = (env, url) => env.DEV_AUTH === '1' && isLocal(url); // never on a public host, whatever the variables say
 
@@ -106,46 +109,64 @@ async function readUser(request, key) { // the verified cookie payload { e, s, u
 const cookie = (url, value, maxAge) => `ss=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${maxAge}${url.protocol === 'http:' && isLocal(url) ? '' : '; Secure'}`;
 const session = async (key, p) => { const payload = b64u(enc.encode(JSON.stringify({ ...p, x: Math.floor(Date.now() / 1000) + SESSION_S }))); return `${payload}.${b64u(await mac(key, payload))}`; };
 
-// ---- Sign in with X: OAuth 2.0 authorization code + PKCE, confidential client. The state and verifier ride in a short
-// signed cookie (SameSite=Lax: it must come back on the redirect from x.com). Only the handle and an HMAC of the X id
-// are kept, in the session cookie. BANNED_X: comma-separated X handles or ids that may not sign in.
-const xReady = env => !!(env.X_CLIENT_ID && env.X_CLIENT_SECRET);
-const xCookie = (url, value, maxAge) => `sx=${value}; HttpOnly; SameSite=Lax; Path=/api/auth/x; Max-Age=${maxAge}${url.protocol === 'http:' && isLocal(url) ? '' : '; Secure'}`;
-const xBanned = (env, id, handle) => String(env.BANNED_X ?? '').toLowerCase().split(',').map(v => v.trim().replace(/^@/, '')).filter(Boolean).some(v => v === id || v === handle.toLowerCase());
+// ---- Sign in with Google or X: OAuth 2.0 authorization code + PKCE, confidential clients. The state and verifier ride
+// in a short signed cookie (SameSite=Lax: it must come back on the redirect from the provider). The session keeps only
+// an HMAC id (u) and, for Google, the verified email (so a Stanford address unlocks notes), for X the handle; the
+// provider's token is used once and dropped. Keys: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET, X_CLIENT_ID / X_CLIENT_SECRET.
+// BANNED: comma-separated account ids (u, as logged with each chat line), X handles or emails that may not sign in.
 const HANDLE = /^[A-Za-z0-9_]{1,15}$/;
-async function xSignIn(request, env, url, key, dev) {
+const PROVIDERS = {
+  google: { id: 'GOOGLE_CLIENT_ID', secret: 'GOOGLE_CLIENT_SECRET', authorize: 'https://accounts.google.com/o/oauth2/v2/auth', scope: 'openid email',
+    token: 'https://oauth2.googleapis.com/token', extra: { prompt: 'select_account' },
+    who: async tok => { // the id_token comes straight from Google's token endpoint over TLS, so its claims can be read as they are
+      let c; try { c = JSON.parse(new TextDecoder().decode(unb64u(String(tok.id_token).split('.')[1]))); } catch { return null; }
+      const email = parseEmail(c?.email);
+      return c?.email_verified === true && email && typeof c.sub === 'string' ? { id: 'g:' + c.sub, email } : null;
+    } },
+  x: { id: 'X_CLIENT_ID', secret: 'X_CLIENT_SECRET', authorize: 'https://x.com/i/oauth2/authorize', scope: 'users.read tweet.read',
+    token: 'https://api.x.com/2/oauth2/token', basic: true,
+    who: async tok => { // one paid X API call per sign-in
+      const me = await fetch('https://api.x.com/2/users/me', { headers: { authorization: `Bearer ${tok.access_token}` } }).then(r => r.ok ? r.json() : null).catch(() => null);
+      const id = String(me?.data?.id ?? ''), handle = String(me?.data?.username ?? '');
+      return /^\d{1,25}$/.test(id) && HANDLE.test(handle) ? { id: 'x:' + id, handle } : null;
+    } },
+};
+const ready = (env, prov) => !!(env[PROVIDERS[prov].id] && env[PROVIDERS[prov].secret]);
+const oCookie = (url, prov, value, maxAge) => `so=${value}; HttpOnly; SameSite=Lax; Path=/api/auth/${prov}; Max-Age=${maxAge}${url.protocol === 'http:' && isLocal(url) ? '' : '; Secure'}`;
+const banned = (env, ...keys) => { const list = String(env.BANNED ?? '').toLowerCase().split(',').map(v => v.trim().replace(/^@/, '')).filter(Boolean); return keys.some(k => k && list.includes(String(k).toLowerCase())); };
+async function oauthSignIn(request, env, url, key, dev, prov, step) {
+  const P = PROVIDERS[prov];
   const back = (to, setCookies = []) => { const h = new Headers({ location: to, 'cache-control': 'no-store' }); for (const c of setCookies) h.append('set-cookie', c); return new Response(null, { status: 302, headers: h }); };
-  const done = async (id, handle) => {
-    if (xBanned(env, id, handle)) return back('/?signin=banned', [xCookie(url, '', 0)]);
-    const u = hex(await mac(key, 'x:' + id)).slice(0, 16);
-    return back('/?signin=x', [xCookie(url, '', 0), cookie(url, await session(key, { e: '@' + handle, s: false, h: handle, u }), SESSION_S)]);
+  const fail = why => back(`/?signin=${why}`, [oCookie(url, prov, '', 0)]);
+  const done = async who => {
+    const u = hex(await mac(key, who.id)).slice(0, 16);
+    if (banned(env, u, who.handle, who.email)) return fail('banned');
+    const sess = who.handle ? { e: '@' + who.handle, s: false, h: who.handle, u } : { e: who.email, s: isStanford(who.email), u };
+    console.log(JSON.stringify({ ev: 'signin', via: prov, u, h: who.handle ?? null }));
+    return back(`/?signin=${prov}`, [oCookie(url, prov, '', 0), cookie(url, await session(key, sess), SESSION_S)]);
   };
-  const redirect = `${url.origin}/api/auth/x/callback`;
-  if (url.pathname === '/api/auth/x') {
-    const d = url.searchParams.get('dev');
-    if (dev && d && HANDLE.test(d)) return done('dev-' + d.toLowerCase(), d); // local tests only: no X involved
-    if (!xReady(env)) return back('/?signin=off');
+  const redirect = `${url.origin}/api/auth/${prov}/callback`;
+  if (step === 'start') {
+    const d = url.searchParams.get('dev'); // local tests only: no provider involved
+    if (dev && d) return prov === 'x' ? (HANDLE.test(d) ? done({ id: 'x:dev-' + d.toLowerCase(), handle: d }) : fail('failed')) : (parseEmail(d) ? done({ id: 'g:dev-' + d, email: parseEmail(d) }) : fail('failed'));
+    if (!ready(env, prov)) return fail('off');
     const state = b64u(crypto.getRandomValues(new Uint8Array(16))), verifier = b64u(crypto.getRandomValues(new Uint8Array(32)));
     const challenge = b64u(await crypto.subtle.digest('SHA-256', enc.encode(verifier)));
-    const v = `${state}.${verifier}`, sig = b64u(await mac(key, 'sx:' + v));
-    const q = new URLSearchParams({ response_type: 'code', client_id: env.X_CLIENT_ID, redirect_uri: redirect, scope: 'users.read tweet.read', state, code_challenge: challenge, code_challenge_method: 'S256' });
-    return back(`https://x.com/i/oauth2/authorize?${q}`, [xCookie(url, `${v}.${sig}`, 600)]);
+    const v = `${state}.${verifier}`, sig = b64u(await mac(key, `so:${prov}:${v}`));
+    const q = new URLSearchParams({ response_type: 'code', client_id: env[P.id], redirect_uri: redirect, scope: P.scope, state, code_challenge: challenge, code_challenge_method: 'S256', ...(P.extra ?? {}) });
+    return back(`${P.authorize}?${q}`, [oCookie(url, prov, `${v}.${sig}`, 600)]);
   }
-  // callback
-  const fail = why => back(`/?signin=${why}`, [xCookie(url, '', 0)]);
-  if (!xReady(env)) return fail('off');
-  const m = /(?:^|;\s*)sx=([\w-]{10,40})\.([\w-]{40,60})\.([\w-]{20,60})(?:;|$)/.exec(request.headers.get('cookie') ?? '');
+  if (!ready(env, prov)) return fail('off');
+  const m = /(?:^|;\s*)so=([\w-]{10,40})\.([\w-]{40,60})\.([\w-]{20,60})(?:;|$)/.exec(request.headers.get('cookie') ?? '');
   const code = url.searchParams.get('code'), state = url.searchParams.get('state');
   if (!m || !code || state !== m[1]) return fail('failed');
-  if (!await crypto.subtle.verify('HMAC', key, unb64u(m[3]), enc.encode(`sx:${m[1]}.${m[2]}`))) return fail('failed');
-  const tok = await fetch('https://api.x.com/2/oauth2/token', { method: 'POST',
-    headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: 'Basic ' + btoa(`${env.X_CLIENT_ID}:${env.X_CLIENT_SECRET}`) },
-    body: new URLSearchParams({ grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: m[2] }) }).then(r => r.ok ? r.json() : null).catch(() => null);
+  if (!await crypto.subtle.verify('HMAC', key, unb64u(m[3]), enc.encode(`so:${prov}:${m[1]}.${m[2]}`))) return fail('failed');
+  const form = { grant_type: 'authorization_code', code, redirect_uri: redirect, code_verifier: m[2], ...(P.basic ? {} : { client_id: env[P.id], client_secret: env[P.secret] }) };
+  const headers = { 'content-type': 'application/x-www-form-urlencoded', ...(P.basic ? { authorization: 'Basic ' + btoa(`${env[P.id]}:${env[P.secret]}`) } : {}) };
+  const tok = await fetch(P.token, { method: 'POST', headers, body: new URLSearchParams(form) }).then(r => r.ok ? r.json() : null).catch(() => null);
   if (!tok?.access_token) return fail('failed');
-  const me = await fetch('https://api.x.com/2/users/me', { headers: { authorization: `Bearer ${tok.access_token}` } }).then(r => r.ok ? r.json() : null).catch(() => null);
-  const id = String(me?.data?.id ?? ''), handle = String(me?.data?.username ?? '');
-  if (!/^\d{1,25}$/.test(id) || !HANDLE.test(handle)) return fail('failed');
-  return done(id, handle);
+  const who = await P.who(tok);
+  return who ? done(who) : fail('failed');
 }
 
 // ---- request guards
@@ -237,7 +258,7 @@ function notesChanged(env, url, ctx, push) { // drop the caches here and tell ev
 const campus = env => env.CAMPUS.get(env.CAMPUS.idFromName('main'));
 // room instances by name. The suffix moves every room to a fresh instance (bumped when a deploy must not reach old ones:
 // Nov 2026, an old instance kept relaying open chat to the new shards)
-const roomStub = (env, name) => env.ROOMS.get(env.ROOMS.idFromName(name + '#4'));
+const roomStub = (env, name) => env.ROOMS.get(env.ROOMS.idFromName(name + '#5'));
 
 export default {
   async fetch(request, env, ctx) {
@@ -261,9 +282,11 @@ async function route(request, env, ctx) {
     const room = SHARDS.includes(asked) || (dev && /^smoke-[a-z0-9-]{1,24}$/.test(asked)) ? asked : 'campus';
     // what the room may trust is set here; anything the client sent under these names is dropped first
     const headers = new Headers(request.headers);
-    for (const h of ['cookie', 'x-ss-v', 'x-ss-h', 'x-ss-ip', 'x-ss-room']) headers.delete(h);
-    if (user?.s) headers.set('x-ss-v', '1');
-    if (typeof user?.h === 'string' && HANDLE.test(user.h) && !xBanned(env, '', user.h)) headers.set('x-ss-h', user.h);
+    for (const h of ['cookie', 'x-ss-v', 'x-ss-h', 'x-ss-u', 'x-ss-ip', 'x-ss-room']) headers.delete(h);
+    const signed = user && /^[0-9a-f]{16}$/.test(user.u) && !banned(env, user.u, user.h, user.e) ? user : null; // a ban also ends sessions already handed out
+    if (signed?.s) headers.set('x-ss-v', '1');
+    if (signed) headers.set('x-ss-u', signed.u);
+    if (typeof signed?.h === 'string' && HANDLE.test(signed.h)) headers.set('x-ss-h', signed.h);
     headers.set('x-ss-ip', hex(key ? await mac(key, 'ip:' + ip) : await crypto.subtle.digest('SHA-256', enc.encode(ip))).slice(0, 16));
     headers.set('x-ss-room', room);
     return roomStub(env, room).fetch(new Request(request, { headers }));
@@ -289,16 +312,17 @@ async function route(request, env, ctx) {
   }
   const key = await keyOf(env, url);
 
-  if (path === '/api/auth/x' || path === '/api/auth/x/callback') {
+  const om = /^\/api\/auth\/(google|x)(\/callback)?$/.exec(path);
+  if (om) {
     if (method !== 'GET') return json({ error: 'method' }, 405);
     if (!key) return json({ error: 'auth not configured' }, 503);
-    return xSignIn(request, env, url, key, dev);
+    return oauthSignIn(request, env, url, key, dev, om[1], om[2] ? 'callback' : 'start');
   }
 
   if (path === '/api/me') {
     if (method !== 'GET') return json({ error: 'method' }, 405);
     const u = await readUser(request, key);
-    return json({ user: u ? { email: u.e, stanford: !!u.s, x: typeof u.h === 'string' ? u.h : null } : null, auth: !!key && (dev || canMail(env)), x: !!key && (dev || xReady(env)) });
+    return json({ user: u ? { email: u.e, stanford: !!u.s, x: typeof u.h === 'string' ? u.h : null } : null, auth: !!key && (dev || canMail(env)), google: !!key && (dev || ready(env, 'google')), x: !!key && (dev || ready(env, 'x')) });
   }
 
   if (auth) {
@@ -379,11 +403,11 @@ export class Room extends DurableObject {
 
   record(a) {
     const s = a.p;
-    return { id: a.id, name: a.name, look: a.look, v: !!a.v, h: typeof a.h === 'string' ? a.h : '', ip: a.ip, room: a.r ?? '', game: null, asks: new Map(), askAt: 0, gAt: 0, gMinAt: 0, gMinN: 0, has: !!s, x: s?.[0] ?? 0, y: s?.[1] ?? 0, z: s?.[2] ?? 0, yaw: s?.[3] ?? 0, flags: s?.[4] ?? 0,
+    return { id: a.id, name: a.name, look: a.look, v: !!a.v, h: typeof a.h === 'string' ? a.h : '', u: typeof a.u === 'string' ? a.u : '', ip: a.ip, room: a.r ?? '', game: null, asks: new Map(), askAt: 0, gAt: 0, gMinAt: 0, gMinN: 0, has: !!s, x: s?.[0] ?? 0, y: s?.[1] ?? 0, z: s?.[2] ?? 0, yaw: s?.[3] ?? 0, flags: s?.[4] ?? 0,
       dirty: false, rev: 1, saved: !!s, view: new Map(), // view: who this player has been told about -> the revision of their position last sent
       window: 0, count: 0, strikes: 0, sayAt: 0, sayN: 0, minAt: 0, minN: 0 };
   }
-  attach(ws, p) { p.saved = true; try { ws.serializeAttachment({ id: p.id, name: p.name, look: p.look, v: p.v, h: p.h, ip: p.ip, r: p.room, p: p.has ? [p.x, p.y, p.z, p.yaw, p.flags] : null }); } catch {} }
+  attach(ws, p) { p.saved = true; try { ws.serializeAttachment({ id: p.id, name: p.name, look: p.look, v: p.v, h: p.h, u: p.u, ip: p.ip, r: p.room, p: p.has ? [p.x, p.y, p.z, p.yaw, p.flags] : null }); } catch {} }
 
   async fetch(request) {
     const { 0: client, 1: server } = new WebSocketPair(), accept = () => new Response(null, { status: 101, webSocket: client });
@@ -397,11 +421,11 @@ export class Room extends DurableObject {
     const q = new URL(request.url).searchParams, look = LOOK.test(q.get('look') ?? '') ? q.get('look') : DEFAULT_LOOK;
     const room = request.headers.get('x-ss-room') ?? '';
     const xh = request.headers.get('x-ss-h') ?? '';
-    const p = this.record({ id, name: xh ? '@' + xh : OPEN_NAMES ? cleanName(q.get('name'), id) : `Student ${id}`, look, v: request.headers.get('x-ss-v') === '1', h: xh, ip, r: room, p: null });
+    const p = this.record({ id, name: xh ? '@' + xh : OPEN_NAMES ? cleanName(q.get('name'), id) : `Student ${id}`, look, v: request.headers.get('x-ss-v') === '1', h: xh, u: request.headers.get('x-ss-u') ?? '', ip, r: room, p: null });
     const roster = []; for (const o of this.players.values()) roster.push({ id: o.id, name: o.name, look: o.look, v: o.v });
     this.attach(server, p);
     this.players.set(server, p);
-    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, can: !CHAT_OFF && (OPEN_CHAT || p.v || !!p.h), h: p.h || null, room, players: roster, chat: CHAT_OFF ? [] : this.glog.filter(l => !foul(l.text) && !foul(l.name)) }));
+    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, can: !CHAT_OFF && (OPEN_CHAT || !!p.u), h: p.h || null, room, players: roster, chat: CHAT_OFF ? [] : this.glog.filter(l => !foul(l.text) && !foul(l.name)) }));
     this.broadcast(JSON.stringify({ t: 'join', id, name: p.name, look, v: p.v }), server);
     if (!this.filtered) for (const o of this.players.values()) if (o.has) o.dirty = true; // the newcomer needs everyone's position
     this.schedule();
@@ -440,14 +464,15 @@ export class Room extends DurableObject {
 
   say(ws, p, raw, now) { // relayed to people nearby, kept nowhere
     const tell = code => { try { ws.send(JSON.stringify({ t: 'err', code })); } catch {} };
-    if (!p.v && !p.h && !OPEN_CHAT) return tell('signin');
+    if (!p.u && !OPEN_CHAT) return tell('signin');
     if (typeof raw !== 'string') return;
     if (now - p.sayAt >= 1000) { p.sayAt = now; p.sayN = 0; }
     if (now - p.minAt >= 60000) { p.minAt = now; p.minN = 0; }
     if (p.sayN >= 4 || p.minN >= 30) return tell('slow');
     p.sayN++; p.minN++;
     let text = clean(raw, 120);
-    if (text && foul(text)) return tell('blocked');
+    if (text && foul(text)) { chatLog('say', p, text, 'blocked'); return tell('blocked'); }
+    if (text) chatLog('say', p, text, 'sent');
     text = mask(text);
     const out = JSON.stringify({ t: 'say', id: p.id, text }), r2 = SAY_RANGE * SAY_RANGE;
     for (const [to, q] of this.players) {
@@ -461,12 +486,13 @@ export class Room extends DurableObject {
   // ---- campus chat: one conversation across every shard. Stanford sign-ins only; 1 line / 1.5 s, 12 a minute.
   gsay(ws, p, raw, now) {
     const tell = code => { try { ws.send(JSON.stringify({ t: 'err', code, chat: 'g' })); } catch {} };
-    if (!p.v && !p.h && !OPEN_CHAT) return tell('signin');
+    if (!p.u && !OPEN_CHAT) return tell('signin');
     if (typeof raw !== 'string') return;
     let text = clean(raw, G_MAX); if (!text) return;
     if (now - p.gMinAt >= 60000) { p.gMinAt = now; p.gMinN = 0; }
     if (now - p.gAt < 1500 || p.gMinN >= 12) return tell('slow');
-    if (foul(text)) return tell('blocked');
+    if (foul(text)) { chatLog('g', p, text, 'blocked'); return tell('blocked'); }
+    chatLog('g', p, text, 'sent');
     p.gAt = now; p.gMinN++; text = mask(text);
     const line = JSON.stringify({ t: 'g', id: p.id, room: p.room, name: p.name, text, at: Date.now(), ok: 2 });
     this.gpush(line);

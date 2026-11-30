@@ -42,6 +42,7 @@ const CSS = `
 .acct-sheet.hidden { transform: translate(-50%, calc(-50% + 12px)); }
 .acct-sheet .code { text-align: center; font-size: 22px; letter-spacing: .5em; text-indent: .5em; font-variant-numeric: tabular-nums; }
 .acct-sheet .who { font-size: 17px; overflow-wrap: anywhere; }
+.acct-sheet .wide { width: 100%; justify-content: center; }
 .acct-sheet .msg { min-height: 18px; font-size: 13px; font-style: italic; opacity: .8; }
 .look-drag { position: fixed; inset: 0; z-index: 11; cursor: grab; touch-action: none; } .look-drag.hidden { display: none; } .look-drag:active { cursor: grabbing; }
 @media (max-width: 700px), (max-height: 520px) and (orientation: portrait) { /* phones upright: the editor is a bottom sheet, the character stands above it */
@@ -203,8 +204,8 @@ export function ui(stanford, triton) {
   drag.addEventListener('wheel', e => { orbit.d = Math.min(5.5, Math.max(2.2, orbit.d * (1 + e.deltaY * 0.001))); }, { passive: true });
 
   // ------------------------------------------------------------------ account
-  const ACCOUNTS = false; // sign-in is switched off: no button, no panel, no /api/me call, and no triton.account (net.js, chat.js and hop.js read that as "no accounts")
-  const acct = triton.account = { user: null, available: online, ready: true, open: openAccount }; // ready: the worker has its signing key and can send mail (/api/me auth)
+  const ACCOUNTS = true; // false: no button, no panel, no /api/me call, and no triton.account (net.js, chat.js and hop.js read that as "no accounts")
+  const acct = triton.account = { user: null, available: online, ready: true, open: openAccount, via: { email: false, google: false, x: false } }; // ready: some way to sign in is switched on (/api/me)
   const acctSheet = el('div', 'sheet glass acct-sheet hidden'); acctSheet.setAttribute('role', 'dialog'); acctSheet.setAttribute('aria-label', 'Account');
   let step = 'email', email = '', msg = '', busy = false;
   const api = async (path, data) => {
@@ -214,7 +215,7 @@ export function ui(stanford, triton) {
     return { ok: r.ok, status: r.status, ...(j && typeof j === 'object' ? j : {}) };
   };
   const setUser = u => {
-    acct.user = u && typeof u.email === 'string' ? { email: u.email, stanford: u.stanford === true } : null;
+    acct.user = u && typeof u.email === 'string' ? { email: u.email, stanford: u.stanford === true, x: typeof u.x === 'string' ? u.x : null } : null;
     if (menuAccount) menuAccount.textContent = acct.user ? 'Account' : 'Sign in'; set.refresh?.();
   };
   const menuAccount = title.querySelector('[data-act=account]');
@@ -252,14 +253,26 @@ export function ui(stanford, triton) {
       const out = el('button', 'btn', 'Sign out'); out.dataset.out = ''; out.disabled = busy; foot.append(out, Object.assign(close, { className: 'btn solid' }));
       acctSheet.append(el('h2', '', 'Account'), el('div', 'who', acct.user.email),
         el('p', '', acct.user.stanford ? 'Stanford verified. Chat and notes are on: Enter for campus chat, / to talk to people nearby, N to leave a note where you stand.'
-          : 'Signed in. Live chat and notes are for Stanford addresses (stanford.edu or alumni.stanford.edu).'), m, foot);
+          : acct.user.x ? 'Signed in with X. Chat is on, under your @handle: Enter for campus chat, / to talk to people nearby.'
+          : 'Signed in. Chat is on: Enter for campus chat, / to talk to people nearby. Notes are for Stanford addresses.'), m, foot);
       return;
+    }
+    const oauth = () => { // Continue with Google / X: off to the provider, back at /?signin=<provider>
+      const out = [];
+      if (acct.via.google) { const g = el('button', 'btn solid wide', busy ? 'Opening Google' : 'Continue with Google'); g.dataset.oauth = 'google'; g.disabled = busy; out.push(g); }
+      if (acct.via.x) { const x = el('button', 'btn wide', busy ? 'Opening X' : 'Continue with X'); x.dataset.oauth = 'x'; x.disabled = busy; out.push(x); }
+      return out;
+    };
+    if (step === 'email' && !acct.via.email) { // no mail sender: Google and X only
+      acctSheet.append(el('h2', '', 'Sign in'), el('p', '', 'Sign in to chat. Chat is logged with your account so abuse can be banned.'), ...oauth());
+      foot.append(close); acctSheet.append(m, foot); return;
     }
     if (step === 'email') {
       const f = Object.assign(el('input', 'field'), { type: 'email', name: 'email', value: email, placeholder: 'you@stanford.edu', autocomplete: 'email', spellcheck: false, maxLength: 254, enterKeyHint: 'send' });
       f.setAttribute('aria-label', 'Email'); f.setAttribute('autocapitalize', 'off'); f.dataset.f = 'email';
       const go = el('button', 'btn solid', busy ? 'Sending' : 'Send code'); go.dataset.send = ''; go.disabled = busy; foot.append(close, go);
-      acctSheet.append(el('h2', '', 'Sign in'), el('p', '', 'Enter your email and we will send a six-digit code. No password.'), f,
+      const quick = oauth();
+      acctSheet.append(el('h2', '', 'Sign in'), ...quick, el('p', '', quick.length ? 'Or enter your email and we will send a six-digit code.' : 'Enter your email and we will send a six-digit code. No password.'), f,
         el('p', 'small', 'Sign in with your Stanford email for live chat, notes and more.'), m, foot);
     } else {
       const f = Object.assign(el('input', 'field code'), { type: 'text', name: 'code', inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 6, placeholder: '000000', enterKeyHint: 'done' });
@@ -279,6 +292,7 @@ export function ui(stanford, triton) {
   });
   acctSheet.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || busy) return;
+    if (b.dataset.oauth) { busy = true; renderAccount(); location.assign(`/api/auth/${b.dataset.oauth === 'x' ? 'x' : 'google'}`); return; } // back at /?signin=<provider>
     if (b.dataset.send !== undefined) sendCode();
     else if (b.dataset.verify !== undefined) { const c = acctSheet.querySelector('[data-f=code]').value; if (c.length === 6) verify(c); else { msg = 'Enter all six digits.'; renderAccount(); } }
     else if (b.dataset.back !== undefined) { step = 'email'; msg = ''; renderAccount(); acctSheet.querySelector('input')?.focus({ preventScroll: true }); }
@@ -286,7 +300,13 @@ export function ui(stanford, triton) {
     else if (b.dataset.close !== undefined) closeAccount();
   });
   if (!ACCOUNTS) delete triton.account;
-  if (online && ACCOUNTS) api('/api/me').then(r => { if (r.ok) { acct.ready = r.auth !== false; setUser(r.user); renderAccount(); } }).catch(() => {});
+  if (online && ACCOUNTS) api('/api/me').then(r => { if (r.ok) { acct.via = { email: r.auth === true, google: r.google === true, x: r.x === true }; acct.ready = acct.via.email || acct.via.google || acct.via.x; setUser(r.user); renderAccount(); } }).catch(() => {});
+  { // back from Google / X: say how it went, and drop ?signin= from the address bar
+    const q = new URLSearchParams(location.search), how = q.get('signin');
+    if (how) { q.delete('signin'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '') + location.hash);
+      msg = how === 'google' || how === 'x' ? '' : how === 'banned' ? 'This account may not sign in.' : how === 'off' ? 'That sign-in is not switched on yet.' : 'Sign-in did not finish. Try again.';
+      if (msg) setTimeout(openAccount, 300); }
+  }
 
   // ------------------------------------------------------------------ wiring
   cut?.remove(); body.append(still, drag, lookSheet, acctSheet); renderLook(); renderAccount();

@@ -2,7 +2,7 @@
 //   - Closed, the corner shows the last few lines for a few seconds as they arrive, and a small "Campus chat" pill with
 //     an unread count. Enter (rebindable in Settings > Controls) or a click / tap on the pill opens it.
 //   - Open: the recent lines (the room hands over the last 30 on joining), a line to type in, Enter sends, Esc or an
-//     empty Enter closes. Reading is for everyone; writing needs a sign-in with X (or a Stanford email; ui.js account),
+//     empty Enter closes. Reading is for everyone; writing needs a sign-in (Google, X or an email code; ui.js account),
 //     checked again by the room, which shows X sign-ins by their @handle. The server stars out swearing and refuses slurs (worker/index.js mask / foul).
 // Everything is DOM built with textContent: no remote string is ever parsed as markup.
 // Console: triton.campusChat { open(), close(), lines }.
@@ -60,7 +60,7 @@ export function campusChat(stanford, triton) {
   pill.type = x.type = 'button'; pill.append(pillName, key, unread); head.append(pill, x);
   const input = el('input', 'gc-in'); input.type = 'text'; input.maxLength = G_MAX; input.placeholder = 'Say something to all of campus'; input.autocomplete = 'off'; input.spellcheck = false; input.enterKeyHint = 'send';
   input.setAttribute('aria-label', 'Campus chat message');
-  const signIn = el('button', 'gc-in', 'Sign in with X to chat'); signIn.type = 'button';
+  const signIn = el('button', 'gc-in', 'Sign in to chat'); signIn.type = 'button';
   box.append(log, head, input, signIn, help); document.body.append(box);
   for (const ev of ['mousedown', 'pointerdown', 'touchstart', 'click', 'wheel']) box.addEventListener(ev, e => e.stopPropagation(), { passive: true });
 

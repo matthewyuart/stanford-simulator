@@ -212,7 +212,7 @@ export function fountainHop(stanford, triton) {
 
   // ---- the leaderboard
   const online = !!document.querySelector('meta[name=mp]');
-  const myName = () => (store.get('triton.name') ?? '').trim() || triton.account?.user?.email?.split('@')[0] || '';
+  const myName = () => (store.get('triton.name') ?? '').trim(); // never the sign-in email: a leaderboard name is public
   const local = m => { try { const a = JSON.parse(store.get(LOCAL(m)) ?? '[]'); return Array.isArray(a) ? a.filter(e => Number.isFinite(e?.ms)) : []; } catch { return []; } };
   async function remote(method, body, mode) {
     if (!online) return null;

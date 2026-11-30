@@ -26,6 +26,9 @@
   // The public address (the zone is on this Cloudflare account). workers.dev stays on as a fallback address.
   "routes": [{ "pattern": "stanfordsimulator.com", "custom_domain": true }, { "pattern": "www.stanfordsimulator.com", "custom_domain": true }],
   "workers_dev": true,
+  // Workers Logs: console output kept a few days, searchable in the dashboard (Workers > stanford-simulator > Logs). The chat
+  // log lines ({"ev":"chat"}) and sign-ins ({"ev":"signin"}) are what moderation reads; BANNED takes the u ids found there.
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
   // Secrets are not here: `npx wrangler secret put SESSION_SECRET`. DEV_AUTH lives only in .dev.vars.
   "vars": { "ALLOWED_ORIGINS": "", "MAIL_FROM": "Stanford Simulator <login@stanfordsimulator.com>" }
 }

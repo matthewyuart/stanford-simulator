@@ -5,7 +5,7 @@
 // single failed request. To try it locally: npm run mp, then http://localhost:8787.
 //
 // Console / other modules: triton.net  { status, count, verified, room, others, notes, setLook(look), setName(name),
-//   chat(), note(), reconnect() }. Chat needs a sign-in (X or a Stanford email; the room says which in welcome.can),
+//   chat(), note(), reconnect() }. Chat needs a sign-in (Google, X or an email code; the room says so in welcome.can),
 //   notes a Stanford one (triton.account, ui.js).
 // Everything drawn here is DOM built with textContent: no remote string is ever parsed as markup.
 import { remoteStudent } from './player.js';
@@ -114,7 +114,7 @@ export async function multiplayer(stanford, triton) {
     if (m.t === 'err' && m.chat) return emit('err', m);
     if (m.t === 'err') {
       if (m.code === 'ip') return closed(ws, true); // too many from this network in that room: try the next
-      if (m.code === 'signin' || m.code === 'stanford') hint('Sign in with X to chat');
+      if (m.code === 'signin' || m.code === 'stanford') hint('Sign in to chat');
       else if (m.code === 'blocked') hint('That was not sent');
       return;
     }
@@ -240,12 +240,12 @@ export async function multiplayer(stanford, triton) {
     o.bubble.textContent = text; o.bubble.classList.remove('out'); o.bubble.style.display = ''; o.bubble._dirty = true;
   }
   const isStanford = () => myCan; // may chat: signed in with X or a Stanford email (the room decides, worker OPEN_CHAT)
-  const CHAT_OFF = true; // the kill switch (worker CHAT_OFF too)
+  const CHAT_OFF = false; // the kill switch (worker CHAT_OFF too)
   function chat() {
     if (triton.title || CHAT_OFF) return;
     if (mode === 'chat') return input.focus({ preventScroll: true });
     if (mode) cancel();
-    if (!isStanford()) { hint('Sign in with X to chat'); triton.account?.open?.(); return; }
+    if (!isStanford()) { hint('Sign in to chat'); triton.account?.open?.(); return; }
     if (!enabled) return hint('Turn on "Show other players" in Settings to chat');
     if (ws?.readyState !== 1) return hint('Connecting…');
     lastSaid = '';
