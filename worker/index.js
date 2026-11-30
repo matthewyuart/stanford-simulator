@@ -39,6 +39,7 @@
 // cookie, codes are kept as HMACs, and a note's author is an HMAC id.
 import { DurableObject } from 'cloudflare:workers';
 
+const CHAT_OFF = true; // Nov 2026: chat is switched off entirely (hate posts, impersonation). Nothing is relayed or kept.
 const OPEN_CHAT = false; // nearby talk and campus chat need a Stanford sign-in (open chat was flooded with hate posts, Nov 2026)
 const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 8; // per room; shared networks (dorm NAT) put several real players behind one address
 const NEAR2 = 60 * 60, MID2 = 150 * 150; // m^2: full-rate updates inside 60 m, half out to 150 m, a quarter to the edge of view
@@ -64,7 +65,7 @@ const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')
 const clean = (s, max) => [...String(s ?? '').replace(/[\p{C}<>&"]/gu, '').replace(/\s+/g, ' ').trim()].slice(0, max).join('').trim();
 // a short list of severe slurs and "kill yourself"; matched after folding accents and common letter swaps
 // (plus Nazi / Hitler / genocide talk, which live chat was full of)
-const SLURS = /\bn+[i1]+gg+(?:er|a|uh|ez)s?\b|\bfags?\b|\bfagg?(?:ot|it)s?\b|\bhitler|\bnazi|\bneo ?nazi|\bheil\b|\bsieg\b|\bkkk\b|\b1488\b|\bwhite (?:power|pride|supremacy)\b|\bgas (?:the|all|them)\b|\bgas chambers?\b|\bin the chambers?\b|\bholocaust\b|\bgenocide\b|\bthird reich\b|\bswastikas?\b|\b(?:death|die|kill|gas|burn) (?:to )?(?:all )?(?:the )?(?:jews|blacks|gays|fags|muslims|asians|mexicans|trans)\b|\b(?:jews|blacks|gays|muslims|asians|mexicans|trans) (?:must|should) die\b|\bk[i1]kes?\b|\bch[i1]nks?\b|\bsp[i1]cs?\b|\bwetbacks?\b|\btrann(?:y|ies)\b|\bretards?\b|\bcoons?\b|\bkys\b|\bkill (?:yo)?ur ?sel(?:f|ves)\b/;
+const SLURS = /n+[i1]+gg+(?:er|a|ah|uh|ez|let)|\bn+[i1]+g+(?:a|ah|uh|let)|\bniglets?|\bdeport (?:all )?(?:the )?(?:blacks|jews|gays|muslims|asians|mexicans|indians|trans)\b|\bdot ?heads?\b|\bfags?\b|\bfagg?(?:ot|it)s?\b|\bhitler|\bnazi|\bneo ?nazi|\bheil\b|\bsieg\b|\bkkk\b|\b1488\b|\bwhite (?:power|pride|supremacy)\b|\bgas (?:the|all|them)\b|\bgas chambers?\b|\bin the chambers?\b|\bholocaust\b|\bgenocide\b|\bthird reich\b|\bswastikas?\b|\b(?:death|die|kill|gas|burn) (?:to )?(?:all )?(?:the )?(?:jews|blacks|gays|fags|muslims|asians|mexicans|trans)\b|\b(?:jews|blacks|gays|muslims|asians|mexicans|trans) (?:must|should) die\b|\bk[i1]kes?\b|\bch[i1]nks?\b|\bsp[i1]cs?\b|\bwetbacks?\b|\btrann(?:y|ies)\b|\bretards?\b|\bcoons?\b|\bkys\b|\bkill (?:yo)?ur ?sel(?:f|ves)\b/;
 const SWAPS = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', '@': 'a', $: 's', '!': 'i' };
 const fold = s => String(s).toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[013457@$!]/g, c => SWAPS[c]);
 // spelled out one letter at a time ("n i g g e r", "h.i.t.l.e.r"): runs of single letters are joined and checked too
@@ -183,9 +184,12 @@ function notesChanged(env, url, ctx, push) { // drop the caches here and tell ev
   notesMemo.at = 0;
   ctx.waitUntil(caches.default.delete(notesKey(url)).catch(() => {}));
   const text = JSON.stringify(push);
-  ctx.waitUntil(Promise.allSettled(SHARDS.map(name => env.ROOMS.get(env.ROOMS.idFromName(name)).poke(text))));
+  ctx.waitUntil(Promise.allSettled(SHARDS.map(name => roomStub(env, name).poke(text))));
 }
 const campus = env => env.CAMPUS.get(env.CAMPUS.idFromName('main'));
+// room instances by name. The suffix moves every room to a fresh instance (bumped when a deploy must not reach old ones:
+// Nov 2026, an old instance kept relaying open chat to the new shards)
+const roomStub = (env, name) => env.ROOMS.get(env.ROOMS.idFromName(name + '#2'));
 
 export default {
   async fetch(request, env, ctx) {
@@ -213,7 +217,7 @@ async function route(request, env, ctx) {
     if (user?.s) headers.set('x-ss-v', '1');
     headers.set('x-ss-ip', hex(key ? await mac(key, 'ip:' + ip) : await crypto.subtle.digest('SHA-256', enc.encode(ip))).slice(0, 16));
     headers.set('x-ss-room', room);
-    return env.ROOMS.get(env.ROOMS.idFromName(room)).fetch(new Request(request, { headers }));
+    return roomStub(env, room).fetch(new Request(request, { headers }));
   }
 
   const auth = path.startsWith('/api/auth/'), notes = path === '/api/notes' || path.startsWith('/api/notes/');
@@ -342,7 +346,7 @@ export class Room extends DurableObject {
     const roster = []; for (const o of this.players.values()) roster.push({ id: o.id, name: o.name, look: o.look, v: o.v });
     this.attach(server, p);
     this.players.set(server, p);
-    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, room, players: roster, chat: this.glog.filter(l => !foul(l.text) && !foul(l.name)) }));
+    server.send(JSON.stringify({ t: 'welcome', id, v: p.v, room, players: roster, chat: CHAT_OFF ? [] : this.glog.filter(l => !foul(l.text) && !foul(l.name)) }));
     this.broadcast(JSON.stringify({ t: 'join', id, name: p.name, look, v: p.v }), server);
     if (!this.filtered) for (const o of this.players.values()) if (o.has) o.dirty = true; // the newcomer needs everyone's position
     this.schedule();
@@ -364,8 +368,8 @@ export class Room extends DurableObject {
         if (typeof m.look !== 'string' || !LOOK.test(m.look) || m.look === p.look) return;
         p.look = m.look; this.attach(ws, p);
         this.broadcast(JSON.stringify({ t: 'look', id: p.id, look: p.look }));
-      } else if (m?.t === 'say') this.say(ws, p, m.text, now);
-      else if (m?.t === 'g') this.gsay(ws, p, m.text, now);
+      } else if (m?.t === 'say' && !CHAT_OFF) this.say(ws, p, m.text, now);
+      else if (m?.t === 'g' && !CHAT_OFF) this.gsay(ws, p, m.text, now);
       else if (typeof m?.t === 'string' && m.t.startsWith('tag')) this.tagMsg(p, m, now);
       return; // other types: ignored
     }
@@ -409,12 +413,13 @@ export class Room extends DurableObject {
     if (now - p.gAt < 1500 || p.gMinN >= 12) return tell('slow');
     if (foul(text)) return tell('blocked');
     p.gAt = now; p.gMinN++; text = mask(text);
-    const line = JSON.stringify({ t: 'g', id: p.id, room: p.room, name: p.name, text, at: Date.now() });
+    const line = JSON.stringify({ t: 'g', id: p.id, room: p.room, name: p.name, text, at: Date.now(), ok: 2 });
     this.gpush(line);
-    if (SHARDS.includes(p.room)) for (const s of SHARDS) if (s !== p.room) this.env.ROOMS.get(this.env.ROOMS.idFromName(s)).gpush(line).catch(() => {});
+    if (SHARDS.includes(p.room)) for (const s of SHARDS) if (s !== p.room) roomStub(this.env, s).gpush(line).catch(() => {});
   }
   gpush(line) { // from this room or another shard
     let m; try { m = JSON.parse(line); } catch { return; }
+    if (CHAT_OFF || m.ok !== 2 || foul(m.text) || foul(m.name)) return; // from an old instance, or fails the list
     this.glog.push(m); if (this.glog.length > GLOG) this.glog.shift();
     this.broadcast(line);
   }

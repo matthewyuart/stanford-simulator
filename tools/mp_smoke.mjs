@@ -6,7 +6,9 @@ import http from 'node:http';
 const base = (process.argv[2] ?? 'http://localhost:8787').replace(/\/$/, ''), run = Date.now().toString(36);
 const wait = ms => new Promise(r => setTimeout(r, ms));
 let failed = 0, ipN = 0;
-const check = (name, ok, extra = '') => { console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${ok ? '' : extra}`); if (!ok) failed++; };
+// chat is switched off (worker CHAT_OFF, Nov 2026): its checks are skipped, and one checks that nothing is relayed
+const CHAT_OFF = true, CHAT_CHECK = /\bsays?\b|campus chat|nearby chat|slur list drops|recent lines/;
+const check = (name, ok, extra = '') => { if (CHAT_OFF && CHAT_CHECK.test(name)) return console.log(`skip ${name} (chat off)`); console.log(`${ok ? 'ok  ' : 'FAIL'} ${name} ${ok ? '' : extra}`); if (!ok) failed++; };
 const newIp = () => `ip-${run}-${++ipN}`;
 
 const state = (x, y, z, yaw = 1000, flags = 0) => { const d = new DataView(new ArrayBuffer(16)); d.setUint8(0, 1); d.setUint8(1, flags); d.setUint16(2, yaw, true); d.setFloat32(4, x, true); d.setFloat32(8, y, true); d.setFloat32(12, z, true); return d.buffer; };
@@ -126,6 +128,7 @@ check('forged cookie is not verified on the socket', forgedWs.text[0]?.v === fal
 forgedWs.ws.close();
 va.send(state(0, 30, 0)); nb.send(state(100, 30, 0)); fb.send(state(400, 30, 0)); gb.send(state(5, 30, 0)); await wait(300);
 nb.send({ t: 'say', text: 'hello' }); gb.send({ t: 'say', text: 'hello' }); await wait(250);
+if (CHAT_OFF) { console.log(`${va.got('say').length === 0 && nb.got('say').length === 0 ? 'ok  ' : 'FAIL'} chat off: nothing relayed`); if (va.got('say').length || nb.got('say').length) failed++; }
 check('say needs a Stanford sign-in', nb.got('err', m => m.code === 'stanford').length === 1 && gb.got('err', m => m.code === 'stanford').length === 1 && va.got('say').length === 0);
 va.send({ t: 'say', text: '  hi <b>there</b>\u0007   friends  ' }); await wait(250);
 check('say relayed nearby, cleaned', nb.got('say', m => m.text === 'hi bthere/b friends')[0]?.id === va.text[0].id && gb.got('say', m => m.text === 'hi bthere/b friends').length === 1);

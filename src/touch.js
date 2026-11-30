@@ -113,6 +113,7 @@ export function createTouch(api) {
   const btnUp = e => { const k = e.target.closest?.('.touch-btn')?.dataset.k; if (k) release(k); };
   hud.addEventListener('pointerup', btnUp); hud.addEventListener('pointercancel', btnUp); hud.addEventListener('lostpointercapture', btnUp);
   btn.chat.addEventListener('click', () => { if (!api.blocked()) api.chat(); });
+  btn.chat.style.display = 'none'; // chat is switched off (net.js CHAT_OFF)
 
   // ---- when touch mode is on: from the start on a touch-first device, else at the first real touch (a hybrid laptop);
   // a mouse taking the pointer lock hands the screen back to the keyboard

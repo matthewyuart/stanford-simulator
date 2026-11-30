@@ -239,8 +239,9 @@ export async function multiplayer(stanford, triton) {
     o.bubble.textContent = text; o.bubble.classList.remove('out'); o.bubble.style.display = ''; o.bubble._dirty = true;
   }
   const isStanford = () => true; // chat is open to everyone (worker OPEN_CHAT); notes are locked while sign-in is off
+  const CHAT_OFF = true; // Nov 2026: chat switched off (worker CHAT_OFF too)
   function chat() {
-    if (triton.title) return;
+    if (triton.title || CHAT_OFF) return;
     if (mode === 'chat') return input.focus({ preventScroll: true });
     if (mode) cancel();
     if (!isStanford()) { hint('Sign in with a Stanford email to chat'); triton.account?.open?.(); return; }
@@ -422,6 +423,6 @@ export async function multiplayer(stanford, triton) {
     get stanford() { return isStanford(); },
   };
   connect();
-  import('./chat.js').then(m => m.campusChat(stanford, triton)).catch(e => console.warn('campus chat failed', e));
+  if (!CHAT_OFF) import('./chat.js').then(m => m.campusChat(stanford, triton)).catch(e => console.warn('campus chat failed', e));
   import('./tag.js').then(m => m.tagGame(stanford, triton)).catch(e => console.warn('tag failed', e));
 }
