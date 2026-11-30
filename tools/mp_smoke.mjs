@@ -78,10 +78,10 @@ check('unknown room names land in campus', r1.text[0]?.room === 'campus' && r3.t
 check('campus-3 is a shard', r2.text[0]?.room === 'campus-3');
 r2.ws.close(); r3.ws.close(); // r1 stays in campus to hear about notes
 
-// ---- one address, eight sockets
-const oneIp = newIp(), same = []; for (let i = 0; i < 8; i++) same.push(await connect('s' + i, { ip: oneIp, room: `smoke-ip-${run}` }));
-const fifth = await connect('s8', { ip: oneIp, room: `smoke-ip-${run}` }); await wait(300);
-check('ninth socket from one address refused', same.every(c => c.ws.readyState === 1) && fifth.text[0]?.code === 'ip' && fifth.ws.readyState >= 2, `state=${fifth.ws.readyState}`);
+// ---- one address, two sockets (worker MAX_PER_IP)
+const oneIp = newIp(), same = []; for (let i = 0; i < 2; i++) same.push(await connect('s' + i, { ip: oneIp, room: `smoke-ip-${run}` }));
+const fifth = await connect('s2', { ip: oneIp, room: `smoke-ip-${run}` }); await wait(300);
+check('third socket from one address refused', same.every(c => c.ws.readyState === 1) && fifth.text[0]?.code === 'ip' && fifth.ws.readyState >= 2, `state=${fifth.ws.readyState}`);
 for (const c of same) c.ws.close();
 
 // ---- accounts

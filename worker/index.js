@@ -45,7 +45,7 @@ import { DurableObject } from 'cloudflare:workers';
 const CHAT_OFF = true; // the kill switch: true drops all chat, hands out no log, relays nothing (used Nov 2026)
 const OPEN_NAMES = false; // false: no chosen names. Signed in with X: the @handle; otherwise "Student <id>" (Nov 2026: people were naming themselves after others and worse)
 const OPEN_CHAT = false; // chat needs a sign-in: X or a Stanford address (open chat was flooded with hate posts and impersonation, Nov 2026)
-const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 8; // per room; shared networks (dorm NAT) put several real players behind one address
+const MAX_PLAYERS = 120, FILTER_ABOVE = 24, VIEW_IN = 300, VIEW_OUT = 330, SAY_RANGE = 150, MAX_PER_IP = 2; // per room (was 8 for dorm NAT; cut Nov 2026: one person ran a crowd of tabs to spell out a swastika)
 const NEAR2 = 60 * 60, MID2 = 150 * 150; // m^2: full-rate updates inside 60 m, half out to 150 m, a quarter to the edge of view
 const TICK_MS = 100, IDLE_TICKS = 30, MAX_MSGS_PER_SEC = 40, STRIKES_TO_KICK = 200, MAX_TEXT_FRAME = 400;
 const STATE_BYTES = 16, ENTRY_BYTES = 17, BOUND = 3000; // the map is +-2400 m
@@ -237,7 +237,7 @@ function notesChanged(env, url, ctx, push) { // drop the caches here and tell ev
 const campus = env => env.CAMPUS.get(env.CAMPUS.idFromName('main'));
 // room instances by name. The suffix moves every room to a fresh instance (bumped when a deploy must not reach old ones:
 // Nov 2026, an old instance kept relaying open chat to the new shards)
-const roomStub = (env, name) => env.ROOMS.get(env.ROOMS.idFromName(name + '#3'));
+const roomStub = (env, name) => env.ROOMS.get(env.ROOMS.idFromName(name + '#4'));
 
 export default {
   async fetch(request, env, ctx) {
