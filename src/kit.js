@@ -1149,17 +1149,19 @@ export function createApp(cfg) {
   // ---- input
   // cfg.avatar === 'student': the Stanford student + bike (player.js); other scenes keep the robed figure
   const spotProbe = new V3(), spotRay = new THREE.Raycaster(), spotA = new V3(), spotD = new V3();
-  const spotFree = (x, z, from) => { // a bike-sized spot clear of colliders, and not behind a wall from `from`
-    spotProbe.set(x, 0, z); resolve(world.colliders, spotProbe, 0.3); world.collide?.(spotProbe, 0.3);
-    if (Math.hypot(spotProbe.x - x, spotProbe.z - z) > 1e-3) return false;
+  const spotFree = (x, z, from) => { // a bike-sized spot clear of colliders, deep water, and not behind a wall from `from`
+    if (world.water?.(x, z)?.deep) return false;
+    spotProbe.set(x, from ? from.y : heightAt(x, z), z); resolve(world.colliders, spotProbe, 0.3); world.collide?.(spotProbe, 0.3);
+    if (Math.hypot(spotProbe.x - x, spotProbe.z - z) > 1e-3 || world.water?.(spotProbe.x, spotProbe.z)?.deep) return false;
     if (!from || !world.solids.length) return true;
     spotA.set(from.x, from.y + 0.8, from.z); spotD.set(x - from.x, 0, z - from.z); const L = spotD.length();
     if (L < 1e-3) return true;
     spotRay.set(spotA, spotD.divideScalar(L)); spotRay.far = L + 0.6;
     return !spotRay.intersectObjects(world.solids, true).length;
   };
-  const avatar = cfg.avatar === 'student' ? createAvatar({ scene, seed: cfg.avatarSeed ?? 11, spotFree,
-    ground: (x, z, y) => Math.max(heightAt(x, z, y), groundAt(world.platforms, x, z)) }) : null;
+  const inWater = (x, z) => !!world.water?.(x, z)?.deep;
+  const avatar = cfg.avatar === 'student' ? createAvatar({ scene, seed: cfg.avatarSeed ?? 11, spotFree, inWater,
+    ground: (x, z, y) => { const w = world.water?.(x, z); return Math.max(heightAt(x, z, y), w?.deep ? w.y : -Infinity, groundAt(world.platforms, x, z)); } }) : null;
   const player = avatar ? avatar.body : figure(cfg.robe ?? ['#d8342c', '#f6ece6'], { hat: true });
   if (avatar) { world.noCast.push(avatar.blob); avatar.blob.visible = false; } // the student casts a real shadow now (sun.char); the painted blob under the feet read as a pale halo round it
   // // the contact shadow is not a thing that casts one
@@ -1212,8 +1214,8 @@ export function createApp(cfg) {
     if (e.repeat) return;
     if (fun.is('view', e.code)) setRig((rig + 1) % RIGS.length);
     if (fun.is('shoulder', e.code)) side = -side;
-    if (avatar && fun.is('ride', e.code)) avatar.toggle(); // mount / dismount (within 2 m)
-    if (avatar && fun.is('bike', e.code)) avatar.whistle(); // call the bike to your side
+    if (avatar && fun.is('ride', e.code) && (avatar.riding || (mv.mode !== 'swim' && !inWater(pos.x, pos.z)))) avatar.toggle(); // mount / dismount (within 2 m; never while swimming)
+    if (avatar && fun.is('bike', e.code) && mv.mode !== 'swim' && !inWater(pos.x, pos.z)) avatar.whistle(); // call the bike to your side (dry ground only)
     if (fun.is('jump', e.code)) jump();
     if (fun.is('firstperson', e.code)) firstPerson = !firstPerson;
     if (IS_LOCAL && e.code === 'KeyP') { // bug reports (local only): copy where you stand (x, feet y, z, ground there) to the clipboard
@@ -1232,7 +1234,7 @@ export function createApp(cfg) {
     canvas, fun, blocked: () => !!window.triton.title, poke: () => { lastInput = performance.now(); },
     look, zoomBy, jump, setMove: (x, y) => { stick.x = x; stick.y = y; stick.on = x !== 0 || y !== 0; },
     setHeld: (action, on) => { keys[fun.code(action)] = on; }, tap: action => taps.add(fun.code(action)),
-    bike: () => { if (avatar && !avatar.toggle()) avatar.whistle(); }, // beside it or on it: get on / off; else call it over
+    bike: () => { if (!avatar) return; if (avatar.riding) { avatar.toggle(); return; } if (mv.mode !== 'swim' && !inWater(pos.x, pos.z) && !avatar.toggle()) avatar.whistle(); }, // beside it or on it: get on / off; else call it over (dry ground only)
     chat: () => window.triton.net?.chat?.(),
   });
   window.triton.touch = touch;
@@ -1646,7 +1648,9 @@ export function createApp(cfg) {
         const sp = moving ? (fun.down('sprint', keys) ? 2.3 : 1.5) : 0, k = 1 - Math.exp(-2.4 * dt);
         vel.x += (wishDir.x * sp - vel.x) * k; vel.z += (wishDir.z * sp - vel.z) * k;
         vy += ((wq.y - SWIM_Y - pos.y) * 26 - vy * 5.5) * dt;
-        pos.x += vel.x * dt; pos.z += vel.z * dt; pos.y = Math.max(wq.bottom, pos.y + vy * dt);
+        const minY = Math.max(wq.bottom, wq.y - SWIM_Y - 0.45);
+        pos.x += vel.x * dt; pos.z += vel.z * dt; pos.y = Math.max(minY, pos.y + vy * dt);
+        if (pos.y <= minY && vy < 0) vy = 0;
         sweep(p0); unCross(p0);
         if (!world.water(pos.x, pos.z)?.deep) { pos.x = p0.x; pos.z = p0.z; vel.x *= 0.5; vel.z *= 0.5; } // the pool's wall
         air = false; fling = false; mv.jumps = 0;
@@ -1654,7 +1658,13 @@ export function createApp(cfg) {
           const dx = moving ? wishDir.x : Math.sin(facing), dz = moving ? wishDir.z : Math.cos(facing);
           for (let d = 0.4; d <= 1.61; d += 0.2) {
             const x = pos.x + dx * d, z = pos.z + dz * d, h = heightAt(x, z, wq.y + 0.9);
-            if (h > wq.y - 0.3 && h < wq.y + 1.0) { mv.from.copy(pos); mv.to.set(x + dx * 0.25, h, z + dz * 0.25); mv.ledgeY = h; mv.climb = 0; mv.wallN.set(-dx, 0, -dz); vel.set(0, 0, 0); vy = 0; setMode('climb'); break; }
+            const tx = x + dx * 0.25, tz = z + dz * 0.25;
+            if (h > wq.y - 0.3 && h < wq.y + 1.0 && !world.water?.(tx, tz)?.deep && world.ceiling?.(tx, tz, h + 0.05, h + 1.75) == null) {
+              spotProbe.set(tx, h, tz); resolve(world.colliders, spotProbe, 0.4); world.collide?.(spotProbe, 0.4);
+              if (Math.hypot(spotProbe.x - tx, spotProbe.z - tz) > 0.35 || world.water?.(spotProbe.x, spotProbe.z)?.deep) continue;
+              const th = Math.max(h, heightAt(spotProbe.x, spotProbe.z, wq.y + 0.9));
+              mv.from.copy(pos); mv.to.set(spotProbe.x, th, spotProbe.z); mv.ledgeY = th; mv.climb = 0; mv.wallN.set(-dx, 0, -dz); vel.set(0, 0, 0); vy = 0; setMode('climb'); break;
+            }
           }
         }
         return;
@@ -1827,9 +1837,12 @@ export function createApp(cfg) {
     } else if (pos.y - gy > 0.6) { setMode('air'); vy = 0; } // stepped off a ledge: fall, don't glide down
     else pos.y = Math.max(gy, damp(pos.y, gy, 14, dt)); // feet never lag into a slope
     air = mv.mode !== 'ground';
-    // -- into deep water (walked off the deck, jumped, fell): the water takes most of the speed, and you swim
-    if (!hook && pos.y < p0.y + 1e-4) { const wq = world.water?.(pos.x, pos.z);
-      if (wq?.deep && pos.y < wq.y - SWIM_Y + 0.12) { setMode('swim'); vy *= 0.45; vel.x *= 0.6; vel.z *= 0.6; fling = false; air = false; mv.jumps = 0; mv.super = 0; mv.flip = 0; mv.charge = 0; return; } }
+    // -- into deep water (walked off the deck, jumped, fell, or swung): the water takes most of the speed, and you swim
+    { const wq = world.water?.(pos.x, pos.z);
+      if (wq?.deep && pos.y < wq.y - SWIM_Y + 0.12 && (pos.y < p0.y + 1e-4 || pos.y < wq.y - SWIM_Y - 0.15)) {
+        if (hook) dropWeb();
+        setMode('swim'); pos.y = Math.max(pos.y, wq.bottom, wq.y - SWIM_Y - 0.45); vy *= 0.45; vel.x *= 0.6; vel.z *= 0.6; fling = false; air = false; mv.jumps = 0; mv.super = 0; mv.flip = 0; mv.charge = 0; return;
+      } }
     // -- wall run: in the air, holding the key, against a wall (head-on: run up it)
     if (has('wallrun') && mv.mode === 'air' && !hook && mv.contactT < 0.1 && fun.down('wallrun', keys) && mv.wallCD <= 0 && vy > -10) {
       const n = mv.contactN, ix = moving ? wishDir.x : Math.sin(facing), iz = moving ? wishDir.z : Math.cos(facing), into = -(ix * n.x + iz * n.z);
@@ -1903,9 +1916,12 @@ export function createApp(cfg) {
     mv.land = Math.max(0, mv.land - dt * 2.5); if (mv.flip > 0) mv.flip = mv.flip >= 1 ? 0 : Math.min(1, mv.flip + dt / 0.5);
     if (riding) { // the bike moves pos; collide it along the way, so it can't tunnel either
       vel.set(0, 0, 0); p0.copy(pos); sprint = avatar.ride(dt, held).sprint; prePos.copy(pos); sweep(p0);
-      if (world.water?.(pos.x, pos.z)?.deep) pos.copy(p0); // no riding into a pool: its edge stops the bike like a wall
+      if (world.water?.(pos.x, pos.z)?.deep) {
+        if (!world.water?.(p0.x, p0.z)?.deep) pos.copy(p0); // no riding into a pool: its edge stops the bike like a wall
+        else avatar.dismount();
+      }
       air = false; vy = 0; hook = null; fling = false; setMode('ground'); mv.charge = 0;
-    } else { stepFoot(dt, moving); prePos.copy(pos); avatar?.pushOut(pos); }
+    } else { stepFoot(dt, moving); prePos.copy(pos); if (mv.mode !== 'swim') avatar?.pushOut(pos); }
     taps.clear();
     const B = cfg.bounds ?? 140, rr = Math.hypot(pos.x, pos.z); if (rr > B) { pos.x *= B / rr; pos.z *= B / rr; }
 
@@ -1995,6 +2011,7 @@ export function createApp(cfg) {
       if (avatar) avatar.chest(eye).add(back.set(0, 0.47, 0)); else eye.set(pos.x, pos.y + 1.62, pos.z);
       back.set(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
       camera.position.copy(eye).addScaledVector(back, -0.12);
+      camera.position.y = Math.max(heightAt(camera.position.x, camera.position.z) + 0.3, camera.position.y);
       camera.lookAt(eye.x - back.x, eye.y - back.y, eye.z - back.z);
     }
     if (window.triton.freeCam) { const f = window.triton.freeCam; camera.position.set(...f.pos); camera.lookAt(...f.at); } // debug aerial
