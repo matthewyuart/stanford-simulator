@@ -39,6 +39,9 @@
     { "id": "mit-2", "university": "MIT", "url": "https://rivka.me/mitsimulator/", "creator": "Rivka Lipkovitz", "handle": "rivkalipko", "lat": 42.3601, "lon": -71.0942, "added": "2026-12-02", "school": "mit" },
     { "id": "gatech", "university": "Georgia Tech", "short": "Georgia Tech", "url": "https://ramblin-ten.vercel.app/", "creator": "Aniketh Cheluva", "handle": "anikethcheluva", "lat": 33.7756, "lon": -84.3963, "added": "2026-12-02" },
     { "id": "imperial-2", "university": "Imperial College London", "url": "https://imperial-sim-shubhxho.vercel.app/", "creator": "shubh gupta", "handle": "shubhgupta", "lat": 51.4988, "lon": -0.1749, "added": "2026-12-02", "school": "imperial", "short": "Imperial" },
-    { "id": "bits-pilani", "university": "BITS Pilani", "url": "https://pilani.space/", "creator": "sarthak", "handle": "_sarthak4", "lat": 28.364, "lon": 75.587, "added": "2026-12-02" }
+    { "id": "bits-pilani", "university": "BITS Pilani", "url": "https://pilani.space/", "creator": "sarthak", "handle": "_sarthak4", "lat": 28.364, "lon": 75.587, "added": "2026-12-02" },
+    { "id": "ut-austin", "university": "UT Austin", "url": "https://ut-austin-simulator.vercel.app/", "creator": "Palash Pawar", "handle": "palashpawar7", "lat": 30.2849, "lon": -97.7341, "added": "2026-12-02" },
+    { "id": "vt", "university": "Virginia Tech", "url": "https://hokiesimulator.com/", "creator": "nikhil Jivan", "handle": "nikhiljivan_", "lat": 37.2284, "lon": -80.4234, "added": "2026-12-02" },
+    { "id": "merrimack", "university": "Merrimack College", "short": "Merrimack", "url": "https://merrimack-college-campuswalk.netlify.app/", "creator": "Boosh", "handle": "", "lat": 42.668, "lon": -71.1225, "added": "2026-12-02" }
   ]
 }
