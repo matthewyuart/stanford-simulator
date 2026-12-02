@@ -71,6 +71,8 @@ html = html.replace(/<!-- dev:start[\s\S]*?<!-- dev:end -->/, [
 ].join('\n'));
 html = html.replace(/href="(data\/pack\/[^"]+)"/g, `href="$1?v=${dataV}"`);
 fs.writeFileSync(at('dist/index.html'), html);
+fs.mkdirSync(at('dist/og'), { recursive: true }); // link previews: og:image / og:video in index.html (cut from exports/title-shots)
+for (const f of ['preview.jpg', 'preview.mp4']) fs.copyFileSync(at('og', f), at('dist/og', f));
 
 // ---- the campus world (stanfordsimulator.com/world): its page, the land outlines, the campus registry, the downloadable skill
 const landB = fs.readFileSync(at('data/world/land-50m.json')), landV = hash(landB);
@@ -128,6 +130,8 @@ fs.writeFileSync(at('dist/_headers'), `/*
   Cache-Control: public, max-age=300
 /skill/*
   Cache-Control: public, max-age=300
+/og/*
+  Cache-Control: public, max-age=86400
 `);
 fs.writeFileSync(at('dist/_redirects'), [ // short links to share: stanfordsimulator.com/skill downloads the skill
   '/stanford.html / 301', '/skill /skill/campus-simulator.zip 302', '/skill/ /skill/campus-simulator.zip 302', '/landmarks /skill/campus-landmarks.zip 302', '',
@@ -136,7 +140,7 @@ fs.writeFileSync(at('dist/robots.txt'), 'User-agent: *\nAllow: /\n');
 
 // ---- nothing local-only leaves this machine
 const files = (d => { const walk = p => fs.readdirSync(p, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(p, e.name)) : [path.join(p, e.name)]); return walk(d).map(f => path.relative(d, f)); })(OUT);
-const ALLOWED = /^(index\.html|world\/index\.html|data\/world\/(land-50m|campuses)\.json|skill\/(campus-simulator\.zip|campus-landmarks\.zip|campus-landmarks\.md|SKILL\.md)|_headers|_redirects|robots\.txt|assets\/[\w.-]+-[\w]+\.(js|css)|data\/pack\/[\w.-]+)$/;
+const ALLOWED = /^(index\.html|world\/index\.html|data\/world\/(land-50m|campuses)\.json|skill\/(campus-simulator\.zip|campus-landmarks\.zip|campus-landmarks\.md|SKILL\.md)|_headers|_redirects|robots\.txt|og\/preview\.(jpg|mp4)|assets\/[\w.-]+-[\w]+\.(js|css)|data\/pack\/[\w.-]+)$/;
 const BANNED = /grasslab|treelab|fountainlab|GoogleCloudAuth|tiles3d|3d-tiles|__foliage|__fountains|skyPanel/;
 const bad = files.filter(f => !ALLOWED.test(f) || (/\.(js|css|html)$/.test(f) && BANNED.test(fs.readFileSync(path.join(OUT, f), 'utf8'))));
 if (bad.length) { console.error('LOCAL-ONLY CONTENT IN dist/:', bad); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(1); }
@@ -145,7 +149,7 @@ if (bad.length) { console.error('LOCAL-ONLY CONTENT IN dist/:', bad); fs.rmSync(
 let raw = 0, wire = 0; const rows = [];
 for (const f of files) {
   const b = fs.readFileSync(path.join(OUT, f)), text = /\.(js|css|html)$/.test(f), w = text ? brotliCompressSync(b).length : b.length;
-  raw += b.length; if (!f.startsWith('_') && f !== 'robots.txt') wire += w; rows.push([w, f]);
+  raw += b.length; if (!f.startsWith('_') && !f.startsWith('og/') && f !== 'robots.txt') wire += w; rows.push([w, f]);
 }
 rows.sort((a, b) => b[0] - a[0]);
 for (const [w, f] of rows.slice(0, 12)) console.log(`${(w / 1024).toFixed(0).padStart(7)} KB  ${f}`);
