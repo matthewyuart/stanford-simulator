@@ -18,6 +18,7 @@
     { "id": "cornell", "university": "Cornell University", "url": "https://gorgetown.vercel.app/", "creator": "Noah Farb", "handle": "nfarb1", "lat": 42.4534, "lon": -76.4735, "added": "2026-12-02" },
     { "id": "princeton", "university": "Princeton University", "url": "https://princetonsimulator.com/", "creator": "Lester Yu", "handle": "LesterYu0", "lat": 40.3431, "lon": -74.6551, "added": "2026-12-02" },
     { "id": "cmu", "university": "Carnegie Mellon University", "short": "CMU", "url": "https://cmu-simulator.vercel.app/", "creator": "Jonathan Gong", "handle": "randomuserforj", "lat": 40.4433, "lon": -79.9436, "added": "2026-12-02" },
-    { "id": "uw-madison", "university": "University of Wisconsin–Madison", "short": "UW–Madison", "url": "https://uwmadisonsimulator.com/", "creator": "Caden", "handle": "caden_mcmann", "lat": 43.0766, "lon": -89.4125, "added": "2026-12-02" }
+    { "id": "uw-madison", "university": "University of Wisconsin–Madison", "short": "UW–Madison", "url": "https://uwmadisonsimulator.com/", "creator": "Caden", "handle": "caden_mcmann", "lat": 43.0766, "lon": -89.4125, "added": "2026-12-02" },
+    { "id": "ucsb", "university": "UC Santa Barbara", "short": "UCSB", "url": "https://ucsb-simulator.netlify.app/", "creator": "Joe Sabado", "handle": "JoeSabado", "lat": 34.414, "lon": -119.8489, "added": "2026-12-02" }
   ]
 }
