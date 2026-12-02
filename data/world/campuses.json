@@ -33,9 +33,11 @@
     { "id": "uiuc-2", "university": "University of Illinois Urbana-Champaign", "short": "UIUC", "url": "https://victorliwentao.github.io/uiuc-simulator/", "creator": "Victor", "handle": "Is__Victor", "lat": 40.1074, "lon": -88.2272, "added": "2026-12-02", "school": "uiuc" },
     { "id": "manipal", "university": "Manipal Institute of Technology", "short": "Manipal", "url": "https://manipal-walk.vercel.app/", "creator": "Syed Suhaan", "handle": "suhaanxsyed", "lat": 13.3525, "lon": 74.7928, "added": "2026-12-02" },
     { "id": "colgate", "university": "Colgate University", "short": "Colgate", "url": "https://colgate.anthonybolivar.com/", "creator": "Anthony Bolivar", "handle": "DeathCow_01", "lat": 42.8178, "lon": -75.5378, "added": "2026-12-02" },
-    { "id": "imperial", "university": "Imperial College London", "short": "Imperial", "url": "https://imperial-simulator.pages.dev/", "creator": "Kailun Li", "handle": "Realkai7", "lat": 51.4988, "lon": -0.1749, "added": "2026-12-02" },
+    { "id": "imperial", "university": "Imperial College London", "short": "Imperial", "url": "https://imperial-simulator.pages.dev/", "creator": "Kailun Li", "handle": "Realkai7", "lat": 51.4988, "lon": -0.1749, "added": "2026-12-02", "school": "imperial" },
     { "id": "alabama", "university": "University of Alabama", "short": "Alabama", "url": "https://bama-sim.vercel.app/", "creator": "Vedanta", "handle": "thvdnta", "lat": 33.214, "lon": -87.5391, "added": "2026-12-02" },
     { "id": "ecu", "university": "East Carolina University", "short": "ECU", "url": "https://ecusimulator.live/", "creator": "Micah Seetoo", "handle": "Mikerseetoo", "lat": 35.6066, "lon": -77.3664, "added": "2026-12-02" },
-    { "id": "mit-2", "university": "MIT", "url": "https://rivka.me/mitsimulator/", "creator": "Rivka Lipkovitz", "handle": "rivkalipko", "lat": 42.3601, "lon": -71.0942, "added": "2026-12-02", "school": "mit" }
+    { "id": "mit-2", "university": "MIT", "url": "https://rivka.me/mitsimulator/", "creator": "Rivka Lipkovitz", "handle": "rivkalipko", "lat": 42.3601, "lon": -71.0942, "added": "2026-12-02", "school": "mit" },
+    { "id": "gatech", "university": "Georgia Tech", "short": "Georgia Tech", "url": "https://ramblin-ten.vercel.app/", "creator": "Aniketh Cheluva", "handle": "anikethcheluva", "lat": 33.7756, "lon": -84.3963, "added": "2026-12-02" },
+    { "id": "imperial-2", "university": "Imperial College London", "url": "https://imperial-sim-shubhxho.vercel.app/", "creator": "shubh gupta", "handle": "shubhgupta", "lat": 51.4988, "lon": -0.1749, "added": "2026-12-02", "school": "imperial", "short": "Imperial" }
   ]
 }
