@@ -108,9 +108,9 @@ void main() {
   float edge = min(fwidth(m.r) * 1.2, 0.2) + 0.02;
   float land = smoothstep(0.5 - edge, 0.5 + edge, m.r);
   float near = clamp(m.g * 1.15, 0.0, 1.0);
-  // ocean: deep indigo-blue, brighter teal shallows hugging the coast, a pale foam line
-  vec3 ocean = mix(vec3(0.10, 0.17, 0.48), vec3(0.15, 0.32, 0.66), smoothstep(0.0, 0.35, near) + n * 0.12);
-  ocean = mix(ocean, vec3(0.27, 0.64, 0.76), smoothstep(0.45, 0.95, near));
+  // ocean: sky blue, brighter teal shallows hugging the coast, a pale foam line
+  vec3 ocean = mix(vec3(0.14, 0.42, 0.76), vec3(0.24, 0.58, 0.88), smoothstep(0.0, 0.35, near) + n * 0.12);
+  ocean = mix(ocean, vec3(0.42, 0.80, 0.92), smoothstep(0.45, 0.95, near));
   ocean = mix(ocean, vec3(0.80, 0.86, 0.95), smoothstep(62.0, 80.0, alat) * 0.35);
   // land: coast live oak greens, golden dry grass in the subtropics, tundra, snow; noise breaks the bands up
   vec3 oak = vec3(0.30, 0.47, 0.26), meadow = vec3(0.49, 0.62, 0.32), gold = vec3(0.85, 0.70, 0.42), sand = vec3(0.91, 0.80, 0.58);
@@ -154,9 +154,9 @@ varying vec2 vQ;
 void main() {
   float r = length(vQ) / uRs;
   float side = 0.45 + 0.55 * max(dot(normalize(vQ), uSun2), 0.0);
-  float outer = r > 1.0 ? exp(-(r - 1.0) * 16.0) : 0.0;
-  float wide = r > 1.0 ? exp(-(r - 1.0) * 4.0) * 0.35 : 0.0;
-  float inner = r <= 1.0 ? pow(r, 10.0) * 0.5 : 0.0;
+  float outer = r > 1.0 ? exp(-(r - 1.0) * 26.0) * 0.55 : 0.0;
+  float wide = r > 1.0 ? exp(-(r - 1.0) * 6.0) * 0.12 : 0.0;
+  float inner = r <= 1.0 ? pow(r, 12.0) * 0.3 : 0.0;
   vec3 c = uInner * (outer + inner) * side + uOuter * wide * side;
   gl_FragColor = vec4(c, max(c.r, max(c.g, c.b)));
 }
@@ -175,8 +175,8 @@ const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(35, 1, 0.002, 200);
 
 const shared = {
-  uSun: { value: new THREE.Vector3(1, 0, 0) }, uShade: { value: new THREE.Color('#4a52a8') }, uWarm: { value: new THREE.Color('#ff9a6a') },
-  uHaze: { value: new THREE.Color('#b9c4ff') },
+  uSun: { value: new THREE.Vector3(1, 0, 0) }, uShade: { value: new THREE.Color('#3b5f9e') }, uWarm: { value: new THREE.Color('#ff9a6a') },
+  uHaze: { value: new THREE.Color('#c2e2ff') },
 };
 const globeMat = new THREE.ShaderMaterial({ vertexShader: GLOBE_VS, fragmentShader: GLOBE_FS, uniforms: { ...shared, uLand: { value: null }, uZoom: { value: 0 } } });
 globeMat.extensions = { derivatives: true };
@@ -407,7 +407,6 @@ globeMat.uniforms.uLand.value = landTexture(topo, renderer);
   m.count = campuses.length; m.renderOrder = 3; scene.add(m);
 }
 $('list-n').textContent = String(campuses.length);
-$('w-count').textContent = `${campuses.length} campuses and counting`;
 renderList();
 const start = campuses.find(c => c.id === new URLSearchParams(location.search).get('c'));
 cam.dist = MAX_D;
