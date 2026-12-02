@@ -10,6 +10,10 @@
     { "id": "utd", "university": "UT Dallas", "url": "http://utdsimulator.vercel.app", "creator": "", "handle": "abd4laTX", "lat": 32.9858, "lon": -96.7501, "added": "2026-12-01" },
     { "id": "harvard", "university": "Harvard University", "url": "https://dev1niscool.github.io/harvard-simulator/", "creator": "Devin", "handle": "dev1niscoool", "lat": 42.377, "lon": -71.1167, "added": "2026-12-01" },
     { "id": "uoft", "university": "University of Toronto", "url": "https://uoftsimulator.com", "creator": "Kabir", "handle": "fund_kabir", "lat": 43.6629, "lon": -79.3957, "added": "2026-12-01" },
-    { "id": "northwestern", "university": "Northwestern University", "url": "https://northwesternsimulator.com", "creator": "Ferdy Salmons", "handle": "FerdySalmons", "lat": 42.0565, "lon": -87.6753, "added": "2026-12-01" }
+    { "id": "northwestern", "university": "Northwestern University", "url": "https://northwesternsimulator.com", "creator": "Ferdy Salmons", "handle": "FerdySalmons", "lat": 42.0565, "lon": -87.6753, "added": "2026-12-01" },
+    { "id": "uchicago", "university": "University of Chicago", "short": "UChicago", "url": "https://uchicagosimulator.com/", "creator": "tech dude", "handle": "techdude42", "lat": 41.7886, "lon": -87.5987, "added": "2026-12-02" },
+    { "id": "georgetown", "university": "Georgetown University", "url": "https://georgetownsimulator.netlify.app/", "creator": "larper", "handle": "gtown80", "lat": 38.9076, "lon": -77.0723, "added": "2026-12-02" },
+    { "id": "penn", "university": "University of Pennsylvania", "short": "Penn", "url": "https://upennsim.com/", "creator": "Vedh Ramesh", "handle": "vedhramesh", "lat": 39.9522, "lon": -75.1932, "added": "2026-12-02" },
+    { "id": "northeastern", "university": "Northeastern University", "url": "https://nusimulator.keivalya.com/", "creator": "Keivalya Pandya", "handle": "KeivalyaP", "lat": 42.3398, "lon": -71.0892, "added": "2026-12-02" }
   ]
 }
