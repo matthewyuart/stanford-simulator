@@ -33,7 +33,8 @@ Never add a campus the user has not approved.
 ```bash
 node tools/add_campus.mjs --university "University of Toronto" --url https://uoftsimulator.com --creator "Kabir" --handle @fund_kabir --loc "43.6629, -79.3957"
 ```
-Same id or same link again updates the entry instead of duplicating it. `--dry` prints without writing.
+Same link again updates the entry. A new link for a school already on the map becomes another version of it (same
+pin; the card shows "Visit version 1", "Visit version 2" ... in the order added). `--dry` prints without writing.
 To remove a campus, delete its line from `data/world/campuses.json`.
 
 ## 4. Look, then ship

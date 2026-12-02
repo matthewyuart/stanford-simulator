@@ -303,9 +303,10 @@ function renderList(q = '') {
   ulEl.textContent = '';
   const f = q.trim().toLowerCase();
   for (const c of campuses) {
-    if (f && !`${c.university} ${short(c)} ${c.creator} ${c.handle}`.toLowerCase().includes(f)) continue;
+    if (f && !`${c.university} ${short(c)} ${c.versions.map(v => `${v.creator} ${v.handle}`).join(' ')}`.toLowerCase().includes(f)) continue;
     const li = el('li'), b = el('button'); b.dataset.id = c.id; if (picked === c) b.classList.add('on');
-    b.append(el('b', '', c.university), el('small', '', c.home ? 'You are here' : c.creator ? `${c.creator}${c.handle ? '  @' + c.handle : ''}` : c.handle ? '@' + c.handle : ''));
+    const who = v => v.creator ? `${v.creator}${v.handle ? '  @' + v.handle : ''}` : v.handle ? '@' + v.handle : '';
+    b.append(el('b', '', c.university), el('small', '', c.home ? 'You are here' : c.versions.length > 1 ? `${c.versions.length} versions · ${c.versions.map(v => v.creator || '@' + v.handle).join(', ')}` : who(c.versions[0])));
     li.append(b); ulEl.append(li);
   }
 }
@@ -316,17 +317,23 @@ function pick(c, { fly: doFly = true } = {}) {
   if (doFly) flyTo(c.lat - (innerWidth < 760 ? 1.2 : 0), c.lon, Math.min(cam.dist, innerWidth < 760 ? 2.1 : 1.55));
   history.replaceState(null, '', `${location.pathname}?c=${encodeURIComponent(c.id)}`);
   card.textContent = '';
-  const url = safeUrl(c.url), handle = safeHandle(c.handle);
-  const by = el('p'); by.append(c.home ? 'Where it started. ' : '', 'Made by ');
-  if (c.creator) by.append(c.creator + (handle ? ' ' : ''));
-  if (handle) { const a = el('a', '', '@' + handle); a.href = `https://x.com/${handle}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; by.append(a); }
-  if (!c.creator && !handle) by.append('someone');
-  by.append('.');
-  const go = el('a', 'btn solid', c.home ? 'Play' : 'Visit');
-  if (c.home) go.href = '/'; else if (url) { go.href = url; go.target = '_blank'; go.rel = 'noopener noreferrer'; }
+  // one school can have several simulators by different people: each is a version with its own credit and Visit button
+  const many = c.versions.length > 1, foot = el('div', 'foot' + (many ? ' stack' : '')), credits = [];
+  c.versions.forEach((v, i) => {
+    const url = safeUrl(v.url), handle = safeHandle(v.handle);
+    const by = el('p'); by.append(many ? `Version ${i + 1}. ` : '', v.home ? 'Where it started. ' : '', 'Made by ');
+    if (v.creator) by.append(v.creator + (handle ? ' ' : ''));
+    if (handle) { const a = el('a', '', '@' + handle); a.href = `https://x.com/${handle}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; by.append(a); }
+    if (!v.creator && !handle) by.append('someone');
+    by.append('.');
+    credits.push(by, el('div', 'host', url ? new URL(url).host + (new URL(url).pathname.length > 1 ? new URL(url).pathname.replace(/\/$/, '') : '') : ''));
+    const go = el('a', 'btn solid', v.home ? 'Play' : many ? `Visit version ${i + 1}` : 'Visit');
+    if (v.home) go.href = '/'; else if (url) { go.href = url; go.target = '_blank'; go.rel = 'noopener noreferrer'; }
+    foot.append(go);
+  });
   const close = el('button', 'btn', 'Close'); close.dataset.close = '';
-  const foot = el('div', 'foot'); foot.append(close, go);
-  card.append(el('div', 'label', 'Campus simulator'), el('h2', '', c.university), by, el('div', 'host', url ? new URL(url).host : ''), foot);
+  if (many) foot.append(close); else foot.prepend(close);
+  card.append(el('div', 'label', many ? `${c.versions.length} campus simulators` : 'Campus simulator'), el('h2', '', c.university), ...credits, foot);
   card.classList.remove('hidden');
 }
 ulEl.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(campuses.find(c => c.id === b.dataset.id)); });
@@ -448,7 +455,15 @@ const [topo, reg] = await Promise.all([
   fetch('/data/world/campuses.json', { cache: 'no-cache' }).then(r => r.json()),
 ]);
 void v;
-campuses = (reg.campuses ?? []).filter(c => c && c.id && c.university && Number.isFinite(c.lat) && Number.isFinite(c.lon))
+// entries that share `school` (or an id) are versions of one school: one pin, one list row, one card
+const entries = (reg.campuses ?? []).filter(c => c && c.id && c.university && Number.isFinite(c.lat) && Number.isFinite(c.lon));
+const bySchool = new Map();
+for (const e of entries) {
+  const k = e.school || e.id, s = bySchool.get(k);
+  if (s) { s.versions.push(e); if (e.home) s.home = true; }
+  else bySchool.set(k, { id: k, university: e.university, short: e.short, lat: e.lat, lon: e.lon, home: !!e.home, versions: [e] });
+}
+campuses = [...bySchool.values()]
   .sort((a, b) => (b.home ? 1 : 0) - (a.home ? 1 : 0) || a.university.localeCompare(b.university));
 globeMat.uniforms.uLand.value = landTexture(topo, renderer);
 {
@@ -458,8 +473,8 @@ globeMat.uniforms.uLand.value = landTexture(topo, renderer);
 }
 $('list-n').textContent = String(campuses.length);
 renderList();
-const start = campuses.find(c => c.id === new URLSearchParams(location.search).get('c'));
+const startId = new URLSearchParams(location.search).get('c'), start = campuses.find(c => c.id === startId || c.versions.some(v => v.id === startId));
 cam.dist = cam.zT = MAX_D;
-requestAnimationFrame(t => { t0 = t; frame(t); canvas.classList.add('on'); $('w-boot').classList.add('done'); setTimeout(() => $('w-boot').remove(), 1500);
+requestAnimationFrame(t => { t0 = t; frame(t); canvas.classList.add('on'); $('w-boot')?.classList.add('done'); setTimeout(() => $('w-boot')?.remove(), 1500);
   if (start) pick(start); else flyTo(39, -99, homeDist(), 2600); });
 globalThis.world = { campuses, pick: id => pick(campuses.find(c => c.id === id)), flyTo, cam, renderer }; // console handle

@@ -2,8 +2,11 @@
 // Put a campus simulator on the world map (stanfordsimulator.com/world): adds or updates one entry in data/world/campuses.json.
 //   node tools/add_campus.mjs --university "Harvard University" --url https://... --creator "Devin" --handle @dev1niscoool --loc "<where>"
 //   --loc takes "42.3744, -71.1169", or a Google Maps link (…/@42.37,-71.11,15z, …!3d42.37!4d-71.11, ?q=42.37,-71.11;
-//   maps.app.goo.gl short links are followed). Optional: --id harvard (default: from the name), --short "Harvard", --dry.
-// Same id or same link again = an update, not a duplicate. Then `npm run check` and push: a push to main deploys.
+//   maps.app.goo.gl short links are followed). Optional: --id harvard (default: from the name), --short "Harvard",
+//   --school <id> (make it a version of that school), --dry.
+// Same link again = an update, not a duplicate. A new link for a school that is already on the map becomes another
+// version of it (same pin; the card lists Version 1, Version 2 ... in the order they were added).
+// Then `npm run check` and push.
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -36,9 +39,16 @@ const entry = {
   id, university: String(args.university).trim(), ...(args.short ? { short: String(args.short).trim() } : {}), url: url.href,
   creator: String(args.creator ?? '').trim(), handle, lat: +lat.toFixed(4), lon: +lon.toFixed(4), added: new Date().toISOString().slice(0, 10),
 };
-const i = reg.campuses.findIndex(c => c.id === id || host(c.url) === host(entry.url));
+const i = reg.campuses.findIndex(c => host(c.url) === host(entry.url));
 const was = i >= 0 ? reg.campuses[i] : null;
-if (was) reg.campuses[i] = { ...was, ...entry, id: was.id, added: was.added ?? entry.added, ...(was.home ? { home: true } : {}) }; else reg.campuses.push(entry);
-console.log(`${was ? 'updated' : 'added'} ${JSON.stringify(was ? reg.campuses[i] : entry)}`);
-console.log(`${reg.campuses.length} campuses. Check it at /world/?c=${was ? was.id : id}`);
+const sib = !was && (reg.campuses.find(c => (c.school || c.id) === (args.school || id)) ?? reg.campuses.find(c => c.id === id));
+if (was) reg.campuses[i] = { ...was, ...entry, id: was.id, added: was.added ?? entry.added, ...(was.school ? { school: was.school } : {}), ...(was.home ? { home: true } : {}) };
+else if (sib) { // another simulator of a school that is already on the map: a new version on the same dot
+  const school = sib.school || sib.id; sib.school = school;
+  let n = 2; while (reg.campuses.some(c => c.id === `${school}-${n}`)) n++;
+  Object.assign(entry, { id: args.id && args.id !== id ? args.id : `${school}-${n}`, school, university: sib.university, lat: sib.lat, lon: sib.lon, ...(sib.short ? { short: sib.short } : {}) });
+  reg.campuses.push(entry);
+} else reg.campuses.push(entry);
+console.log(`${was ? 'updated' : sib ? `added as another version of ${entry.school}:` : 'added'} ${JSON.stringify(was ? reg.campuses[i] : entry)}`);
+console.log(`${reg.campuses.length} simulators. Check it at /world/?c=${was ? was.id : entry.id}`);
 if (!args.dry) fs.writeFileSync(FILE, JSON.stringify(reg, null, 2).replace(/\{\n\s+("id"[^}]*?)\n\s+\}/g, (_, b) => '{ ' + b.replace(/,\n\s+/g, ', ') + ' }') + '\n');

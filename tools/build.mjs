@@ -129,7 +129,9 @@ fs.writeFileSync(at('dist/_headers'), `/*
 /skill/*
   Cache-Control: public, max-age=300
 `);
-fs.writeFileSync(at('dist/_redirects'), '/stanford.html / 301\n');
+fs.writeFileSync(at('dist/_redirects'), [ // short links to share: stanfordsimulator.com/skill downloads the skill
+  '/stanford.html / 301', '/skill /skill/campus-simulator.zip 302', '/skill/ /skill/campus-simulator.zip 302', '/landmarks /skill/campus-landmarks.zip 302', '',
+].join('\n'));
 fs.writeFileSync(at('dist/robots.txt'), 'User-agent: *\nAllow: /\n');
 
 // ---- nothing local-only leaves this machine
