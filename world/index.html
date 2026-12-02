@@ -80,6 +80,7 @@
   .w-sheet code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important; font-size: 12px; padding: 1px 5px; border-radius: 5px; background: rgb(246 238 242 / .08); -webkit-user-select: all; user-select: all; }
   .w-sheet .small { font-size: 12px; opacity: .6; }
   @media (max-width: 760px) {
+    .w-top, .w-top .right { gap: 6px; } .w-top .btn.quiet { padding: 0 10px; } .w-top .wide { display: none; }
     .w-top .btn:not(.round), .w-sheet .foot .btn { padding: 0 12px; letter-spacing: .14em; text-indent: .14em; font-size: 11px; }
     .w-head { top: calc(70px + var(--st)); } .w-head p { display: none; }
     .w-list { max-height: 38vh; } .w-card { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); bottom: calc(12px + var(--sb)); width: auto; }
@@ -90,8 +91,9 @@
 <canvas id="globe" aria-label="Globe of campus simulators"></canvas>
 <div class="pins" id="pins"></div>
 <div class="w-top">
-  <a class="btn quiet" href="/">&larr;&ensp;Stanford</a>
+  <a class="btn quiet" href="/" aria-label="Back to Stanford Simulator">&larr;<span class="wide">&ensp;Stanford</span></a>
   <div class="right">
+    <a class="btn quiet" id="discord" href="https://discord.gg/WpCB4fKug" target="_blank" rel="noopener noreferrer">Discord</a>
     <button class="btn" id="make">Make your own</button>
     <button class="btn round solid" id="add" title="Submit your campus" aria-label="Submit your campus"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg></button>
   </div>
@@ -113,6 +115,7 @@
     <li>Put it online, then press <b>+</b> here to get it on the map.</li>
   </ol>
   <div class="foot"><a class="btn solid" id="dl" href="/skill/campus-simulator.zip" download>Download skill</a></div>
+  <div class="foot"><a class="btn" href="/skill/campus-landmarks.zip" download>Landmarks skill only</a></div>
   <div class="foot"><button class="btn quiet" data-close>Close</button></div>
 </section>
 <section class="w-sheet glass hidden" id="sheet-add" role="dialog" aria-label="Submit your campus">

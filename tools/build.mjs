@@ -87,22 +87,31 @@ let whtml = fs.readFileSync(at('world/index.html'), 'utf8').replace(/<!-- dev:st
   `<script type="module" src="/${worldEntry.url}"></script>`,
 ].join('\n'));
 fs.writeFileSync(at('dist/world/index.html'), whtml);
-{ // skill/campus-simulator/ -> dist/skill/campus-simulator.zip (stored, no compression library needed) + SKILL.md to read online
-  const SK = at('skill/campus-simulator'), walk = p => fs.readdirSync(p, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(p, e.name)) : [path.join(p, e.name)]);
+{ // the downloadable skills (stored zips, no compression library needed), plus their SKILL.md to read online:
+  //   campus-simulator.zip  skill/campus-simulator/ + the landmark workflow as references/landmarks.md
+  //   campus-landmarks.zip  skill/campus-landmarks/ on its own (one source: both zips read the same file)
+  const walk = p => fs.readdirSync(p, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(p, e.name)) : [path.join(p, e.name)]);
   const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
   const crc = b => { let c = ~0; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (~c) >>> 0; };
-  const parts = [], dir = []; let off = 0;
-  for (const f of walk(SK).sort()) {
-    const name = Buffer.from('campus-simulator/' + path.relative(SK, f).split(path.sep).join('/')), data = fs.readFileSync(f), c = crc(data);
-    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(0x21, 10); h.writeUInt16LE(0x5b81, 12);
-    h.writeUInt32LE(c, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(name.length, 26);
-    const d = Buffer.alloc(46); d.writeUInt32LE(0x02014b50, 0); d.writeUInt16LE(20, 4); d.writeUInt16LE(20, 6); d.writeUInt16LE(0x0800, 8); d.writeUInt16LE(0x21, 12); d.writeUInt16LE(0x5b81, 14);
-    d.writeUInt32LE(c, 16); d.writeUInt32LE(data.length, 20); d.writeUInt32LE(data.length, 24); d.writeUInt16LE(name.length, 28); d.writeUInt32LE(off, 42);
-    parts.push(h, name, data); dir.push(d, name); off += 30 + name.length + data.length;
-  }
-  const cd = Buffer.concat(dir), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(dir.length / 2, 8); end.writeUInt16LE(dir.length / 2, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
-  fs.writeFileSync(at('dist/skill/campus-simulator.zip'), Buffer.concat([...parts, cd, end]));
-  fs.copyFileSync(path.join(SK, 'SKILL.md'), at('dist/skill/SKILL.md'));
+  const zip = entries => { // [[name, Buffer]]
+    const parts = [], dir = []; let off = 0;
+    for (const [n, data] of entries) {
+      const name = Buffer.from(n), c = crc(data);
+      const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(0x21, 10); h.writeUInt16LE(0x5b81, 12);
+      h.writeUInt32LE(c, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(name.length, 26);
+      const d = Buffer.alloc(46); d.writeUInt32LE(0x02014b50, 0); d.writeUInt16LE(20, 4); d.writeUInt16LE(20, 6); d.writeUInt16LE(0x0800, 8); d.writeUInt16LE(0x21, 12); d.writeUInt16LE(0x5b81, 14);
+      d.writeUInt32LE(c, 16); d.writeUInt32LE(data.length, 20); d.writeUInt32LE(data.length, 24); d.writeUInt16LE(name.length, 28); d.writeUInt32LE(off, 42);
+      parts.push(h, name, data); dir.push(d, name); off += 30 + name.length + data.length;
+    }
+    const cd = Buffer.concat(dir), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(entries.length, 8); end.writeUInt16LE(entries.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+    return Buffer.concat([...parts, cd, end]);
+  };
+  const folder = (dir, as) => walk(dir).sort().map(f => [as + '/' + path.relative(dir, f).split(path.sep).join('/'), fs.readFileSync(f)]);
+  const SIM = at('skill/campus-simulator'), LM = at('skill/campus-landmarks'), lm = fs.readFileSync(path.join(LM, 'SKILL.md'));
+  fs.writeFileSync(at('dist/skill/campus-simulator.zip'), zip([...folder(SIM, 'campus-simulator'), ['campus-simulator/references/landmarks.md', lm]]));
+  fs.writeFileSync(at('dist/skill/campus-landmarks.zip'), zip(folder(LM, 'campus-landmarks')));
+  fs.copyFileSync(path.join(SIM, 'SKILL.md'), at('dist/skill/SKILL.md'));
+  fs.writeFileSync(at('dist/skill/campus-landmarks.md'), lm);
 }
 
 // ---- hosting rules (Cloudflare reads these; Vercel ignores them)
@@ -125,7 +134,7 @@ fs.writeFileSync(at('dist/robots.txt'), 'User-agent: *\nAllow: /\n');
 
 // ---- nothing local-only leaves this machine
 const files = (d => { const walk = p => fs.readdirSync(p, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(p, e.name)) : [path.join(p, e.name)]); return walk(d).map(f => path.relative(d, f)); })(OUT);
-const ALLOWED = /^(index\.html|world\/index\.html|data\/world\/(land-50m|campuses)\.json|skill\/(campus-simulator\.zip|SKILL\.md)|_headers|_redirects|robots\.txt|assets\/[\w.-]+-[\w]+\.(js|css)|data\/pack\/[\w.-]+)$/;
+const ALLOWED = /^(index\.html|world\/index\.html|data\/world\/(land-50m|campuses)\.json|skill\/(campus-simulator\.zip|campus-landmarks\.zip|campus-landmarks\.md|SKILL\.md)|_headers|_redirects|robots\.txt|assets\/[\w.-]+-[\w]+\.(js|css)|data\/pack\/[\w.-]+)$/;
 const BANNED = /grasslab|treelab|fountainlab|GoogleCloudAuth|tiles3d|3d-tiles|__foliage|__fountains|skyPanel/;
 const bad = files.filter(f => !ALLOWED.test(f) || (/\.(js|css|html)$/.test(f) && BANNED.test(fs.readFileSync(path.join(OUT, f), 'utf8'))));
 if (bad.length) { console.error('LOCAL-ONLY CONTENT IN dist/:', bad); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(1); }

@@ -72,33 +72,14 @@ needed until shipping.
   ground-floor treatment) per building or per archetype, researched from photos.
 
 ### 5. Landmarks: one subagent per building, in parallel
-The user gave names, not photos. Research and modelling go to subagents, and this session dispatches and reviews.
-If your agent has no subagents, run the same brief for one building at a time.
-
-1. **Resolve each name** against the map data: the OSM building (id, footprint, height tags), its position in local
-   metres. Ask the user only about a name you cannot place.
-2. **Group, then dispatch.** One subagent per building, or per cluster that shares a source file (a quad and its
-   arcades), about 8 at most at once, all started together in the background. Each one owns its own builder file
-   (`src/landmarks/<name>.js`) so no two agents edit the same code.
-3. **The brief every agent gets:** the building name and OSM id, the footprint and position, `DESIGN.md`, the
-   budget (about 20k triangles, at most 3 draw calls, shared materials), and these rules:
-   - Find real ground-level photos before modelling: Wikimedia Commons, the university's site, architects' pages,
-     news, Mapillary, maps photos viewed in a browser. Satellite and LiDAR give plan and height only; finishes,
-     railings and details guessed from them are usually wrong.
-   - Report honestly: which photos were actually viewed and what each changed, what is inferred with no photo.
-     An image that failed to load was not seen; never describe it.
-   - Snapshot from where a person would stand, compare with the photos, fix the three biggest differences, repeat.
-   - Small exact edits only in shared files, re-read right before each. Never revert others' work. No commits.
-   - No accounts, no logins, no third-party model files, nothing downloaded is executed.
-   - Own server port and own browser tab; close them when done.
-   - Done = matches the photos at ground level, no console errors, frame time before and after.
-4. **Review every result yourself.** A report is a claim: open its snapshots, compare with the photos, and send
-   the same agent back with exact fixes when it missed. Then a final pass with everything loaded together: every
-   landmark from the player's eye, the console, the frame time.
-
-Modelling notes for the agents: model what reads at 20-60 m (bays, arches, cornices, towers, roof pitch and
-overhang) and paint anything smaller; arches 8-12 segments, round things 8-16 sides; depth (arcades, recesses,
-eaves) does more than detail; offset coplanar faces a few centimetres at build time instead of polygon-offset hacks.
+Follow `references/landmarks.md` (the same workflow ships on its own as the `campus-landmarks` skill). In short:
+- The user gave building names, not photos. Never ask them for screenshots.
+- Resolve each name against the map data (OSM id, footprint, height, position). Ask only about names you can't place.
+- One subagent per building (or per cluster sharing code), about 8 at once, each with its own builder file and the
+  full brief: find real ground-level photos first, report honestly what was actually seen, iterate snapshots against
+  the photos, stay within about 20k triangles and 3 draw calls, own server and tab, no commits.
+- Review every result yourself against the photos, send weak ones back, then a final pass with everything loaded.
+- Without subagents, run the same brief one building at a time.
 
 ### 6. Trees and ground
 - Trees: OSM `natural=tree`, LiDAR tree tops if you have them, otherwise scatter in woods and along paths in
@@ -191,6 +172,7 @@ before submitting anything on their behalf, and let them fill in their own name 
 
 ## References
 
+- `references/landmarks.md` - the landmark workflow: parallel subagents, the brief, review and final pass.
 - `references/look.md` - the visual recipe, shader snippets, deriving a palette from a campus.
 - `references/data-pipeline.md` - Overpass queries, projection, heights, terrain, packing, licensing.
 - `references/performance.md` - budgets, merging and instancing, LOD, loading, measuring, mobile.
