@@ -21,6 +21,20 @@
     { "id": "uw-madison", "university": "University of Wisconsin–Madison", "short": "UW–Madison", "url": "https://uwmadisonsimulator.com/", "creator": "Caden", "handle": "caden_mcmann", "lat": 43.0766, "lon": -89.4125, "added": "2026-12-02" },
     { "id": "ucsb", "university": "UC Santa Barbara", "short": "UCSB", "url": "https://ucsb-simulator.netlify.app/", "creator": "Joe Sabado", "handle": "JoeSabado", "lat": 34.414, "lon": -119.8489, "added": "2026-12-02" },
     { "id": "michigan", "university": "University of Michigan", "short": "Michigan", "url": "https://umichsimulator.com/", "creator": "Levi Kaplan", "handle": "l3vikaplan", "lat": 42.278, "lon": -83.7382, "added": "2026-12-02" },
-    { "id": "ucla", "university": "UCLA", "url": "https://uclasimulator.com/", "creator": "Tyler Xiao", "handle": "tylerxdev", "lat": 34.0699, "lon": -118.4438, "added": "2026-12-02" }
+    { "id": "ucla", "university": "UCLA", "url": "https://uclasimulator.com/", "creator": "Tyler Xiao", "handle": "tylerxdev", "lat": 34.0699, "lon": -118.4438, "added": "2026-12-02" },
+    { "id": "wellesley", "university": "Wellesley College", "short": "Wellesley", "url": "https://wellesleysimulator.katswint.com/", "creator": "Kat Swint", "handle": "katswint", "lat": 42.2936, "lon": -71.3061, "added": "2026-12-02" },
+    { "id": "tamu", "university": "Texas A&M University", "short": "Texas A&M", "url": "https://am-simulator.vercel.app/", "creator": "Joe Z", "handle": "zhushngshn65450", "lat": 30.6187, "lon": -96.3365, "added": "2026-12-02" },
+    { "id": "uva", "university": "University of Virginia", "short": "UVA", "url": "https://uva-pi.vercel.app/", "creator": "mythiiXD", "handle": "mythiiXD", "lat": 38.0336, "lon": -78.508, "added": "2026-12-02" },
+    { "id": "umass", "university": "UMass Amherst", "url": "https://www.umasssimulator.com/", "creator": "Shrey", "handle": "shreyanshmisra6", "lat": 42.3868, "lon": -72.5301, "added": "2026-12-02" },
+    { "id": "waterloo", "university": "University of Waterloo", "short": "Waterloo", "url": "https://waterloo-simulator.vercel.app/", "creator": "Rohanth Marem", "handle": "rohanth", "lat": 43.4723, "lon": -80.5449, "added": "2026-12-02" },
+    { "id": "ucsd", "university": "UC San Diego", "short": "UCSD", "url": "https://www.ucsdsimulator.com/", "creator": "Brian Liu", "handle": "brianzliu", "lat": 32.8801, "lon": -117.234, "added": "2026-12-02" },
+    { "id": "purdue", "university": "Purdue University", "short": "Purdue", "url": "https://cartiyoungercousin.github.io/purdue-simulator/", "creator": "Aarush Srivastava", "handle": "", "lat": 40.4237, "lon": -86.9212, "added": "2026-12-02" },
+    { "id": "uiuc", "university": "University of Illinois Urbana-Champaign", "short": "UIUC", "url": "https://uiucsimulator.com/", "creator": "Yaseen Halabi", "handle": "yazinhal", "lat": 40.1074, "lon": -88.2272, "added": "2026-12-02" },
+    { "id": "uiuc-victor", "university": "University of Illinois Urbana-Champaign", "short": "UIUC (Victor)", "url": "https://victorliwentao.github.io/uiuc-simulator/", "creator": "Victor", "handle": "Is__Victor", "lat": 40.102, "lon": -88.2272, "added": "2026-12-02" },
+    { "id": "manipal", "university": "Manipal Institute of Technology", "short": "Manipal", "url": "https://manipal-walk.vercel.app/", "creator": "Syed Suhaan", "handle": "suhaanxsyed", "lat": 13.3525, "lon": 74.7928, "added": "2026-12-02" },
+    { "id": "colgate", "university": "Colgate University", "short": "Colgate", "url": "https://colgate.anthonybolivar.com/", "creator": "Anthony Bolivar", "handle": "DeathCow_01", "lat": 42.8178, "lon": -75.5378, "added": "2026-12-02" },
+    { "id": "imperial", "university": "Imperial College London", "short": "Imperial", "url": "https://imperial-simulator.pages.dev/", "creator": "Kailun Li", "handle": "Realkai7", "lat": 51.4988, "lon": -0.1749, "added": "2026-12-02" },
+    { "id": "alabama", "university": "University of Alabama", "short": "Alabama", "url": "https://bama-sim.vercel.app/", "creator": "Vedanta", "handle": "thvdnta", "lat": 33.214, "lon": -87.5391, "added": "2026-12-02" },
+    { "id": "ecu", "university": "East Carolina University", "short": "ECU", "url": "https://ecusimulator.live/", "creator": "Micah Seetoo", "handle": "Mikerseetoo", "lat": 35.6066, "lon": -77.3664, "added": "2026-12-02" }
   ]
 }
