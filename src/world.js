@@ -207,7 +207,7 @@ const beamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
   fragmentShader: `varying float vY; void main() { vec3 c = vec3(1.0, 0.86, 0.66) * (1.0 - vY) * 0.9; gl_FragColor = vec4(c, c.r); }` });
 
 // ---------------------------------------------------------------- camera rig
-const cam = { lat: 34, lon: -98, dist: 7.5, vLat: 0, vLon: 0 };
+const cam = { lat: 34, lon: -98, dist: 7.5, vLat: 0, vLon: 0, tLat: 34, tLon: -98, zT: 7.5 };
 let fly = null, lastInput = performance.now(), moved = false;
 const MIN_D = 1.025, MAX_D = 7.5;
 const fitDist = () => { // the globe fills ~70 % of the shorter side
@@ -223,27 +223,68 @@ function flyTo(lat, lon, dist, ms = 1800) {
 }
 
 // ---------------------------------------------------------------- input
-const pointers = new Map(); let pinch = 0;
-const spin = () => 0.0042 * (cam.dist - 0.985) * (35 / camera.fov) * (900 / Math.max(innerHeight, 300));
-canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY, e.clientX, e.clientY]); fly = null; touch(); });
-canvas.addEventListener('pointermove', e => {
+// The camera chases targets (t*) instead of jumping to them, so a 60 Hz mouse, a 120 Hz trackpad and a wheel's coarse
+// steps all come out as one smooth motion. Let go mid-drag and the globe keeps gliding on low friction (ice, not mud).
+// Drags and the wheel work everywhere over the globe, names included; only the panels keep their own scrolling.
+const FOLLOW = 26, ZOOM_FOLLOW = 9, GLIDE = 1.6, CARRY = 0.5, VMAX = 160; // 1/s, 1/s, 1/s friction, share of drag speed kept, deg/s
+const pointers = new Map(); let pinch = 0, dragged = false, lastMove = 0;
+const spin = () => 0.0042 * (cam.dist - 0.985) * (35 / camera.fov) * (900 / Math.max(innerHeight, 300)) * 0.6 * R2D; // deg per pixel
+const settle = () => { if (fly) { fly = null; cam.tLat = cam.lat; cam.tLon = cam.lon; cam.zT = cam.dist; } };
+const panelAt = t => t?.closest?.('.w-list, .w-sheet, .w-card, .w-top, .w-veil');
+addEventListener('pointerdown', e => {
+  if (e.button > 0 || panelAt(e.target)) return;
+  if (e.isPrimary) pointers.clear(); // a new first finger or mouse press: any pointer we never saw lifted is gone
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, t: e.timeStamp });
+  if (pointers.size === 1) dragged = false;
+  settle(); cam.vLat = cam.vLon = 0; touch();
+});
+addEventListener('pointermove', e => {
   const p = pointers.get(e.pointerId); if (!p) return;
-  const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY;
+  const dx = e.clientX - p.x, dy = e.clientY - p.y, dts = Math.max(1e-3, (e.timeStamp - p.t) / 1000);
+  p.x = e.clientX; p.y = e.clientY; p.t = e.timeStamp;
+  if (Math.hypot(p.x - p.x0, p.y - p.y0) > 6) dragged = true;
+  if (!dragged) return;
+  canvas.style.cursor = 'grabbing';
   if (pointers.size === 2) {
-    const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const [a, b] = [...pointers.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
     if (pinch) zoomBy(pinch / d); pinch = d; return;
   }
-  const k = spin(); cam.lon -= dx * k * R2D / Math.max(0.2, Math.cos(cam.lat * D2R)) * 0.6; cam.lat = Math.max(-80, Math.min(80, cam.lat + dy * k * R2D * 0.6));
-  cam.vLon = -dx * k * R2D * 0.6 * 60; cam.vLat = dy * k * R2D * 0.6 * 60; touch();
+  const k = spin(), dLon = -dx * k / Math.max(0.2, Math.cos(cam.tLat * D2R)), dLat = dy * k;
+  cam.tLon += dLon; cam.tLat = Math.max(-80, Math.min(80, cam.tLat + dLat));
+  // release velocity: a short exponential average of the drag speed, so one jittery event does not fling the globe
+  const a = 1 - Math.exp(-dts / 0.045);
+  cam.vLon += (Math.max(-VMAX, Math.min(VMAX, dLon / dts)) - cam.vLon) * a; cam.vLat += (Math.max(-VMAX, Math.min(VMAX, dLat / dts)) - cam.vLat) * a;
+  lastMove = e.timeStamp; touch();
 });
-const up = e => {
-  const p = pointers.get(e.pointerId); pointers.delete(e.pointerId); pinch = 0;
-  if (p && Math.hypot(p[2] - e.clientX, p[3] - e.clientY) < 6 && e.type === 'pointerup') pickAt(e.clientX, e.clientY);
+const release = e => {
+  const p = pointers.get(e.pointerId); if (!p) return;
+  pointers.delete(e.pointerId); pinch = 0; canvas.style.cursor = '';
+  if (e.timeStamp - lastMove > 80) cam.vLat = cam.vLon = 0; // held still before letting go: stay put
+  else { cam.vLon *= CARRY; cam.vLat *= CARRY; }
+  if (!dragged && e.type === 'pointerup' && e.target === canvas) pickAt(e.clientX, e.clientY);
 };
-canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
-const zoomBy = f => { cam.dist = Math.max(MIN_D, Math.min(MAX_D, 1 + (cam.dist - 1) * f)); touch(); };
-canvas.addEventListener('wheel', e => { e.preventDefault(); fly = null; zoomBy(Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0015))); }, { passive: false });
+addEventListener('pointerup', release); addEventListener('pointercancel', release);
+addEventListener('blur', () => { pointers.clear(); pinch = 0; canvas.style.cursor = ''; });
+addEventListener('click', e => { if (dragged && e.target.closest?.('.pins')) { e.stopPropagation(); e.preventDefault(); } }, true); // a drag that began on a name is not a click
+const zoomBy = f => { settle(); cam.zT = Math.max(MIN_D, Math.min(MAX_D, 1 + (cam.zT - 1) * f)); touch(); };
+addEventListener('wheel', e => {
+  if (panelAt(e.target)) return; // the list scrolls itself
+  e.preventDefault();
+  const px = e.deltaY * (e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? innerHeight : 1);
+  zoomBy(Math.exp(Math.max(-0.5, Math.min(0.5, px * (e.ctrlKey ? 0.01 : 0.0022))))); // ctrlKey: a trackpad pinch
+}, { passive: false });
+for (const ev of ['gesturestart', 'gesturechange']) addEventListener(ev, e => e.preventDefault()); // Safari's own page pinch
 function touch() { lastInput = performance.now(); if (!moved) { moved = true; document.body.classList.add('moved'); } }
+const followCamera = (dt, now) => {
+  if (!pointers.size) { // glide
+    const f = Math.exp(-dt * GLIDE); cam.vLon *= f; cam.vLat *= f;
+    cam.tLon += cam.vLon * dt; cam.tLat += cam.vLat * dt;
+    if (Math.abs(cam.tLat) > 80) { cam.tLat = Math.sign(cam.tLat) * 80; cam.vLat = 0; }
+    if (!picked && now - lastInput > 6000) cam.tLon += dt * 2.2 * Math.min(1, (now - lastInput - 6000) / 3000); // idle drift
+  }
+  const k = 1 - Math.exp(-dt * FOLLOW), kz = 1 - Math.exp(-dt * ZOOM_FOLLOW);
+  cam.lon += (cam.tLon - cam.lon) * k; cam.lat += (cam.tLat - cam.lat) * k; cam.dist += (cam.zT - cam.dist) * kz;
+};
 
 // ---------------------------------------------------------------- campuses, pins, list, card
 let campuses = [], picked = null;
@@ -367,12 +408,9 @@ function frame(now) {
     fly.t = Math.min(1, fly.t + dt * 1000 / fly.ms); const e = ease(fly.t);
     cam.lat = fly.from.lat + (fly.to.lat - fly.from.lat) * e; cam.lon = fly.from.lon + (fly.to.lon - fly.from.lon) * e;
     cam.dist = fly.from.dist + (fly.to.dist - fly.from.dist) * e + Math.sin(Math.PI * e) * fly.hop * (fly.from.dist + fly.to.dist) * 0.5;
+    cam.tLat = cam.lat; cam.tLon = cam.lon; cam.zT = cam.dist;
     if (fly.t >= 1) fly = null;
-  } else if (!pointers.size) {
-    const k = Math.exp(-dt * 3.2); cam.vLon *= k; cam.vLat *= k;
-    cam.lon += cam.vLon * dt / Math.max(0.2, Math.cos(cam.lat * D2R)); cam.lat = Math.max(-80, Math.min(80, cam.lat + cam.vLat * dt));
-    if (!picked && now - lastInput > 6000) cam.lon += dt * 2.2 * Math.min(1, (now - lastInput - 6000) / 3000); // idle drift
-  }
+  } else followCamera(dt, now);
   toVec(cam.lat, cam.lon, cam.dist, camera.position);
   camera.up.set(0, 1, 0); camera.lookAt(0, 0, 0);
   camera.near = Math.max(0.0005, (cam.dist - 1) * 0.2); camera.updateProjectionMatrix();
@@ -409,7 +447,7 @@ globeMat.uniforms.uLand.value = landTexture(topo, renderer);
 $('list-n').textContent = String(campuses.length);
 renderList();
 const start = campuses.find(c => c.id === new URLSearchParams(location.search).get('c'));
-cam.dist = MAX_D;
+cam.dist = cam.zT = MAX_D;
 requestAnimationFrame(t => { t0 = t; frame(t); canvas.classList.add('on'); $('w-boot').classList.add('done'); setTimeout(() => $('w-boot').remove(), 1500);
   if (start) pick(start); else flyTo(36, -96, fitDist(), 2600); });
 globalThis.world = { campuses, pick: id => pick(campuses.find(c => c.id === id)), flyTo, cam, renderer }; // console handle

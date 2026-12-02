@@ -37,6 +37,7 @@
   body.picked .w-head { opacity: 0; }
   /* pins: one per group of campuses that sit on top of each other on screen */
   .pins { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+  .pins button { touch-action: none; -webkit-user-drag: none; } body { touch-action: none; } .w-list ul, .w-sheet { touch-action: pan-y; }
   .pin { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; transition: opacity .25s ease; }
   .pin > i { flex: none; position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 3px rgb(246 238 242 / .18), 0 0 14px 2px rgb(255 226 190 / .75); transform: translate(-5px, -5px); }
   .pin.home > i { box-shadow: 0 0 0 4px rgb(246 238 242 / .24), 0 0 18px 4px rgb(255 214 162 / .9); }
@@ -117,7 +118,6 @@
 <section class="w-sheet glass hidden" id="sheet-add" role="dialog" aria-label="Submit your campus">
   <h2>Submit your campus</h2>
   <p>Built a simulator of your campus? Send the link. We check every one and put it on the globe with your name on it.</p>
-  <p class="small">The form asks for the university, the link, your name, and a way to reach you (X, email or Instagram).</p>
   <div class="foot"><a class="btn solid" id="form" target="_blank" rel="noopener">Open the form</a><button class="btn" data-make>Make one first</button></div>
   <div class="foot"><button class="btn quiet" data-close>Close</button></div>
 </section>
