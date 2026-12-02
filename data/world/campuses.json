@@ -20,6 +20,7 @@
     { "id": "cmu", "university": "Carnegie Mellon University", "short": "CMU", "url": "https://cmu-simulator.vercel.app/", "creator": "Jonathan Gong", "handle": "randomuserforj", "lat": 40.4433, "lon": -79.9436, "added": "2026-12-02" },
     { "id": "uw-madison", "university": "University of Wisconsin–Madison", "short": "UW–Madison", "url": "https://uwmadisonsimulator.com/", "creator": "Caden", "handle": "caden_mcmann", "lat": 43.0766, "lon": -89.4125, "added": "2026-12-02" },
     { "id": "ucsb", "university": "UC Santa Barbara", "short": "UCSB", "url": "https://ucsb-simulator.netlify.app/", "creator": "Joe Sabado", "handle": "JoeSabado", "lat": 34.414, "lon": -119.8489, "added": "2026-12-02" },
-    { "id": "michigan", "university": "University of Michigan", "short": "Michigan", "url": "https://umichsimulator.com/", "creator": "Levi Kaplan", "handle": "l3vikaplan", "lat": 42.278, "lon": -83.7382, "added": "2026-12-02" }
+    { "id": "michigan", "university": "University of Michigan", "short": "Michigan", "url": "https://umichsimulator.com/", "creator": "Levi Kaplan", "handle": "l3vikaplan", "lat": 42.278, "lon": -83.7382, "added": "2026-12-02" },
+    { "id": "ucla", "university": "UCLA", "url": "https://uclasimulator.com/", "creator": "Tyler Xiao", "handle": "tylerxdev", "lat": 34.0699, "lon": -118.4438, "added": "2026-12-02" }
   ]
 }

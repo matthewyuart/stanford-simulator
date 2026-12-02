@@ -214,6 +214,13 @@ const fitDist = () => { // the globe fills ~70 % of the shorter side
   const vf = camera.fov * D2R, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect), f = Math.min(vf, hf);
   return Math.min(MAX_D, 1 / Math.sin(f * 0.35));
 };
+// the opening view: zoomed in on North America, where most campuses are. Close enough that the land fills the screen,
+// far enough that both coasts (Stanford to Boston, about 30 degrees of arc either side) and the Gulf stay in view.
+const homeDist = () => {
+  const vf = camera.fov * D2R / 2, free = (innerWidth - listCover()) / innerHeight, hf = Math.atan(Math.tan(vf) * free); // the width beside the open list
+  const fit = (theta, half) => Math.cos(theta) + Math.sin(theta) / Math.tan(half); // distance at which an arc of theta fills that half-angle
+  return Math.min(MAX_D, Math.max(1.6, fit(30 * D2R, hf * 0.92), fit(15 * D2R, vf * 0.85)));
+};
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 function flyTo(lat, lon, dist, ms = 1800) {
   const dl = ((lon - cam.lon) % 360 + 540) % 360 - 180;
@@ -326,7 +333,7 @@ ulEl.addEventListener('click', e => { const b = e.target.closest('[data-id]'); i
 pinsEl.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(campuses.find(c => c.id === b.dataset.id)); });
 card.addEventListener('click', e => { if (e.target.closest('[data-close]')) pick(null); });
 $('find').addEventListener('input', e => renderList(e.target.value));
-$('list-head').addEventListener('click', () => $('list').classList.toggle('shut'));
+$('list-head').addEventListener('click', () => { $('list').classList.toggle('shut'); resize(); });
 if (innerWidth < 760) $('list').classList.add('shut');
 
 function pickAt(x, y) { // a click on the globe near a pin picks it; elsewhere it lets go of the picked campus
@@ -397,8 +404,13 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { if (!veil.classList
 
 // ---------------------------------------------------------------- frame
 const right = new THREE.Vector3(), upV = new THREE.Vector3(), sun = new THREE.Vector3();
+function listCover() { const list = $('list'); return innerWidth >= 760 && !list.classList.contains('shut') ? list.getBoundingClientRect().right : 0; }
 function resize() {
-  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h;
+  // the open campus list covers the left side on wide screens: centre the globe in the space to its right
+  const lw = listCover();
+  if (lw) camera.setViewOffset(w, h, -lw / 2, 0, w, h); else camera.clearViewOffset();
+  camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
 let t0 = performance.now(), time = 0;
@@ -449,5 +461,5 @@ renderList();
 const start = campuses.find(c => c.id === new URLSearchParams(location.search).get('c'));
 cam.dist = cam.zT = MAX_D;
 requestAnimationFrame(t => { t0 = t; frame(t); canvas.classList.add('on'); $('w-boot').classList.add('done'); setTimeout(() => $('w-boot').remove(), 1500);
-  if (start) pick(start); else flyTo(36, -96, fitDist(), 2600); });
+  if (start) pick(start); else flyTo(39, -99, homeDist(), 2600); });
 globalThis.world = { campuses, pick: id => pick(campuses.find(c => c.id === id)), flyTo, cam, renderer }; // console handle
