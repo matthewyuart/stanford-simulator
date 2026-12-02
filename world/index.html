@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Campus World · Stanford Simulator</title>
+<meta name="description" content="Every campus simulator people have built, on one explorable globe. Fly to a campus and walk it in your browser, or make your own.">
+<meta name="theme-color" content="#0b0d1c"><meta name="color-scheme" content="dark"><meta name="referrer" content="strict-origin-when-cross-origin">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%238c1515'/%3E%3Cpath d='M16 5l6 9h-3l5 7h-6v6h-4v-6H8l5-7h-3z' fill='%23fff'/%3E%3C/svg%3E">
+<meta property="og:title" content="Campus World"><meta property="og:type" content="website">
+<meta property="og:description" content="Every campus simulator, on one globe.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:ital,wght@0,300;1,300&display=swap">
+<!-- dev:start  tools/build.mjs replaces this block with the hashed bundle -->
+<link rel="stylesheet" href="/src/fonts.css">
+<link rel="stylesheet" href="/src/hud.css">
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.min.js"}}</script>
+<script type="module" src="/src/world.js"></script>
+<!-- dev:end -->
+<style>
+  /* The campus world (src/world.js). Same brand as the game: Inter Light, one ink colour, glass panels. */
+  html, body { background: radial-gradient(ellipse at 50% 42%, #24308f 0%, #111a66 38%, #05082e 100%); }
+  #globe { position: fixed; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.6s ease; cursor: grab; }
+  #globe.on { opacity: 1; } #globe:active { cursor: grabbing; }
+  .w-boot { position: fixed; inset: 0; z-index: 9; pointer-events: none; display: grid; place-items: center; background: linear-gradient(#16279a 0%, #4753c2 55%, #dcb3c8 100%); transition: opacity 1.4s ease; }
+  .w-boot.done { opacity: 0; }
+  .w-boot i { width: min(220px, 56vw); height: 1px; background: rgb(246 238 242 / .22); overflow: hidden; }
+  .w-boot i b { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; animation: w-load 2.4s cubic-bezier(.15, .7, .3, 1) both; }
+  @keyframes w-load { from { transform: scaleX(0); } to { transform: scaleX(.9); } }
+  .w-top { position: fixed; z-index: 4; top: calc(18px + var(--st)); left: calc(18px + var(--sl)); right: calc(18px + var(--sr)); display: flex; justify-content: space-between; align-items: center; gap: 10px; pointer-events: none; }
+  .w-top > * { pointer-events: auto; }
+  .w-top .right { display: flex; gap: 10px; align-items: center; }
+  a.btn { text-decoration: none; } .w-top .btn, .w-sheet .btn, .w-card .btn { white-space: nowrap; }
+  .w-top .btn { height: 44px; min-height: 44px; }
+  .btn.round { width: 44px; padding: 0; text-indent: 0; letter-spacing: 0; display: grid; place-items: center; }
+  .btn.round svg { display: block; width: 16px; height: 16px; }
+  .w-head { position: fixed; z-index: 3; left: 0; right: 0; top: calc(74px + var(--st)); text-align: center; pointer-events: none; text-shadow: 0 2px 24px rgb(4 5 14 / .55); transition: opacity .6s ease; }
+  .w-head h1 { margin: 0; font-weight: 300; font-size: clamp(18px, 3vw, 34px); letter-spacing: .5em; text-indent: .5em; text-transform: uppercase; }
+  .w-head p { margin: 10px 0 0; font-size: 12px; letter-spacing: .24em; text-indent: .24em; text-transform: uppercase; opacity: .7; }
+  body.picked .w-head { opacity: 0; }
+  /* pins: one per group of campuses that sit on top of each other on screen */
+  .pins { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
+  .pin { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; transition: opacity .25s ease; }
+  .pin > i { flex: none; position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 3px rgb(246 238 242 / .18), 0 0 14px 2px rgb(255 226 190 / .75); transform: translate(-5px, -5px); }
+  .pin.home > i { box-shadow: 0 0 0 4px rgb(246 238 242 / .24), 0 0 18px 4px rgb(255 214 162 / .9); }
+  .pin > span { position: absolute; left: 0; top: 0; display: grid; }
+  .pin button { pointer-events: auto; appearance: none; border: 0; background: none; padding: 2px 4px; margin: 0; font: inherit; color: var(--ink); cursor: pointer; text-align: inherit; height: 17px; line-height: 13px;
+    font-size: 11px; letter-spacing: .2em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 3px rgb(4 5 14 / .9), 0 0 12px rgb(4 5 14 / .6); opacity: .9; border-radius: 6px; }
+  .pin button:hover, .pin button:focus-visible, .pin button.on { opacity: 1; background: rgb(6 8 20 / .42); outline: none; }
+  /* the campus list */
+  .w-list { position: fixed; z-index: 4; left: calc(18px + var(--sl)); bottom: calc(18px + var(--sb)); width: min(290px, calc(100vw - 36px)); max-height: min(52vh, 460px); display: grid; grid-template-rows: auto auto 1fr; gap: 10px; padding: 16px 14px 12px; }
+  .w-list header { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px; cursor: pointer; }
+  .w-list header b { font-weight: 300; font-size: 11px; letter-spacing: .3em; text-transform: uppercase; }
+  .w-list header span { font-size: 11px; opacity: .6; letter-spacing: .1em; }
+  .w-list ul { list-style: none; margin: 0; padding: 0; overflow: auto; scrollbar-width: none; display: grid; gap: 2px; align-content: start; }
+  .w-list ul::-webkit-scrollbar { display: none; }
+  .w-list li button { width: 100%; display: grid; gap: 1px; padding: 8px 10px; appearance: none; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+  .w-list li button:hover, .w-list li button:focus-visible, .w-list li button.on { background: rgb(246 238 242 / .09); outline: none; }
+  .w-list li b { font-weight: 300; font-size: 14px; }
+  .w-list li small { font-size: 11px; opacity: .55; }
+  .w-list .field { min-height: 38px; font-size: 14px; }
+  .w-list.shut { grid-template-rows: auto; } .w-list.shut :is(input, ul) { display: none; }
+  /* the picked campus */
+  .w-card { position: fixed; z-index: 5; right: calc(18px + var(--sr)); bottom: calc(18px + var(--sb)); width: min(340px, calc(100vw - 36px)); padding: 22px 22px 18px; display: grid; gap: 14px;
+    transition: opacity .35s ease, transform .5s var(--ease); }
+  .w-card.hidden { opacity: 0; transform: translateY(12px); pointer-events: none; }
+  .w-card h2 { margin: 0; font-weight: 300; font-size: 24px; letter-spacing: .04em; line-height: 1.2; }
+  .w-card p { margin: 0; font-size: 13px; line-height: 1.55; opacity: .8; }
+  .w-card p a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); }
+  .w-card p a:hover { border-color: var(--ink); }
+  .w-card .host { font-size: 12px; opacity: .5; word-break: break-all; }
+  .w-card .foot, .w-sheet .foot { display: flex; gap: 8px; } .w-card .foot .btn, .w-sheet .foot .btn { flex: 1; padding: 0 12px; }
+  /* make your own / submit */
+  .w-veil { position: fixed; inset: 0; z-index: 6; background: rgb(4 5 14 / .35); transition: opacity .3s ease; } .w-veil.hidden { opacity: 0; pointer-events: none; }
+  .w-sheet { position: fixed; z-index: 7; left: 50%; top: 50%; width: min(460px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow: auto; scrollbar-width: none; transform: translate(-50%, -50%);
+    padding: 26px 24px 20px; display: grid; gap: 16px; transition: opacity .3s ease, transform .45s var(--ease); }
+  .w-sheet.hidden { opacity: 0; transform: translate(-50%, -47%); pointer-events: none; }
+  .w-sheet h2 { margin: 0; font-weight: 300; font-size: 13px; letter-spacing: .34em; text-transform: uppercase; }
+  .w-sheet p { margin: 0; font-size: 14px; line-height: 1.6; opacity: .85; }
+  .w-sheet ol { margin: 0; padding: 0 0 0 1.2em; display: grid; gap: 10px; font-size: 14px; line-height: 1.55; }
+  .w-sheet ol li::marker { opacity: .5; }
+  .w-sheet code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important; font-size: 12px; padding: 1px 5px; border-radius: 5px; background: rgb(246 238 242 / .08); -webkit-user-select: all; user-select: all; }
+  .w-sheet .small { font-size: 12px; opacity: .6; }
+  .w-help { position: fixed; z-index: 3; left: 50%; bottom: calc(22px + var(--sb)); transform: translateX(-50%); font-size: 11px; letter-spacing: .22em; text-transform: uppercase; opacity: .5; pointer-events: none; white-space: nowrap; transition: opacity .6s; }
+  body.picked .w-help, body.moved .w-help { opacity: 0; }
+  @media (max-width: 760px) {
+    .w-top .btn:not(.round), .w-sheet .foot .btn { padding: 0 12px; letter-spacing: .14em; text-indent: .14em; font-size: 11px; }
+    .w-head { top: calc(70px + var(--st)); } .w-head p { display: none; }
+    .w-list { max-height: 38vh; } .w-card { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); bottom: calc(12px + var(--sb)); width: auto; }
+    .w-help { display: none; }
+  }
+</style>
+</head><body>
+<div class="w-boot" id="w-boot"><i><b></b></i></div>
+<canvas id="globe" aria-label="Globe of campus simulators"></canvas>
+<div class="pins" id="pins"></div>
+<div class="w-top">
+  <a class="btn quiet" href="/">&larr;&ensp;Stanford</a>
+  <div class="right">
+    <button class="btn" id="make">Make your own</button>
+    <button class="btn round solid" id="add" title="Submit your campus" aria-label="Submit your campus"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg></button>
+  </div>
+</div>
+<div class="w-head"><h1>Campus World</h1><p id="w-count">Every campus simulator, on one map</p></div>
+<section class="w-list glass" id="list" aria-label="Campuses">
+  <header id="list-head"><b>Campuses</b><span id="list-n"></span></header>
+  <input class="field" id="find" type="search" placeholder="Find a campus" aria-label="Find a campus" autocomplete="off" spellcheck="false">
+  <ul id="list-ul"></ul>
+</section>
+<section class="w-card glass hidden" id="card" role="dialog" aria-label="Campus"></section>
+<div class="w-veil hidden" id="veil"></div>
+<section class="w-sheet glass hidden" id="sheet-make" role="dialog" aria-label="Make your own campus">
+  <h2>Make your own campus</h2>
+  <p>Stanford Simulator was built with an AI coding agent. This skill packs up what worked: real map data, the painted look, the camera, the speed tricks. It asks you how you want your campus to look and feel, so it comes out like your school, not ours.</p>
+  <ol>
+    <li>Download the skill.</li>
+    <li>Drag and drop the .zip into your coding agent (Claude Code, Codex, Cursor, or any agent that takes skills), or unzip it into its skills folder.</li>
+    <li>Say <code>build a simulator of my campus</code>. Answer its questions: your campus, its most important buildings, how it should look and feel.</li>
+    <li>Put it online, then press <b>+</b> here to get it on the map.</li>
+  </ol>
+  <div class="foot"><a class="btn solid" id="dl" href="/skill/campus-simulator.zip" download>Download skill</a><a class="btn" href="/skill/SKILL.md" target="_blank" rel="noopener">Read it</a></div>
+  <div class="foot"><button class="btn quiet" data-close>Close</button></div>
+</section>
+<section class="w-sheet glass hidden" id="sheet-add" role="dialog" aria-label="Submit your campus">
+  <h2>Submit your campus</h2>
+  <p>Built a simulator of your campus? Send the link. We check every one and put it on the globe with your name on it.</p>
+  <p class="small">The form asks for the university, the link, your name, and a way to reach you (X, email or Instagram).</p>
+  <div class="foot"><a class="btn solid" id="form" target="_blank" rel="noopener">Open the form</a><button class="btn" data-make>Make one first</button></div>
+  <div class="foot"><button class="btn quiet" data-close>Close</button></div>
+</section>
+<div class="w-help">Drag to spin · scroll to zoom · pick a campus</div>
+</body></html>

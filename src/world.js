@@ -1,0 +1,416 @@
+// Campus World: stanfordsimulator.com/world (world/index.html). A painted globe with every campus simulator people have
+// built, each a pin that flies the camera there and opens a card with the creator and the link.
+//
+// Data: data/world/campuses.json (the registry; tools/add_campus.mjs adds to it) and data/world/land-50m.json (Natural
+// Earth land outlines via world-atlas, public domain, TopoJSON). The land is drawn once into an equirectangular canvas
+// (red = land, green = a blurred copy for the coastal shallows) and the globe shader paints it: ocean deep to shallow,
+// land by latitude (oak green, golden dry grass, tundra, snow) with a little noise, the game's two-tone light (sun side
+// warm, shade side pulled toward a cool sky colour) and a soft limb. On top: a cloud shell, a screen-facing atmosphere
+// glow, stars. Pins are HTML (crisp text), grouped when they overlap on screen (Boston: MIT and Harvard).
+//
+// Controls: drag to spin (inertia), wheel or pinch to zoom, click a name. ?c=<id> opens on a campus.
+import * as THREE from 'three';
+
+// The Google Form behind the + button (responses go to a sheet; the add-campus skill reads it).
+const FORM_URL = 'https://docs.google.com/forms/d/e/1FAIpQLSeDLKyQHkLXD91OIkpyRB8-pYQuWwplEx5YjddrNbyVTb9isA/viewform';
+
+const D2R = Math.PI / 180, R2D = 180 / Math.PI;
+const $ = id => document.getElementById(id);
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+// lat/lon -> point on the sphere, matching THREE.SphereGeometry's uv layout (u = (lon + 180) / 360, v = 1 at the north pole)
+const toVec = (lat, lon, r = 1, out = new THREE.Vector3()) => {
+  const phi = (lon + 180) * D2R, th = (90 - lat) * D2R;
+  return out.set(-Math.cos(phi) * Math.sin(th) * r, Math.cos(th) * r, Math.sin(phi) * Math.sin(th) * r);
+};
+const short = c => c.short || c.university.replace(/^University of /, '').replace(/ University$/, '');
+const safeUrl = u => { try { const x = new URL(u); return /^https?:$/.test(x.protocol) ? x.href : null; } catch { return null; } };
+const safeHandle = h => String(h || '').replace(/^@/, '').match(/^\w{1,15}$/)?.[0] ?? '';
+
+// ---------------------------------------------------------------- land texture
+function topoRings(topo) { // TopoJSON (quantized, delta-encoded arcs) -> polygons of [lon, lat] rings
+  const [sx, sy] = topo.transform.scale, [tx, ty] = topo.transform.translate;
+  const arcs = topo.arcs.map(a => { let x = 0, y = 0; return a.map(([dx, dy]) => [(x += dx) * sx + tx, (y += dy) * sy + ty]); });
+  const ring = ids => { const out = []; for (const i of ids) { const a = i < 0 ? arcs[~i].slice().reverse() : arcs[i]; out.push(...(out.length ? a.slice(1) : a)); } return out; };
+  const polys = [];
+  for (const g of topo.objects.land.geometries) {
+    if (g.type === 'Polygon') polys.push(g.arcs.map(ring));
+    else if (g.type === 'MultiPolygon') for (const p of g.arcs) polys.push(p.map(ring));
+  }
+  return polys;
+}
+function landTexture(topo, renderer) {
+  const W = Math.min(renderer.capabilities.maxTextureSize, 4096), H = W / 2;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  const ctx = cv.getContext('2d');
+  const polys = topoRings(topo);
+  // rings that cross the antimeridian are unwrapped (continuous longitude) and drawn three times, 360 degrees apart; a ring
+  // that goes all the way round a pole (Antarctica) is closed along that pole
+  const unwrap = r => {
+    const out = []; let off = 0, prev = r[0][0];
+    for (const [lon, lat] of r) { if (lon - prev > 180) off -= 360; else if (prev - lon > 180) off += 360; prev = lon; out.push([lon + off, lat]); }
+    if (Math.abs(off) > 180) { const pole = out.reduce((s, p) => s + p[1], 0) < 0 ? -90 : 90, [l0] = out[0], [l1] = out[out.length - 1]; out.push([l1, pole], [l0, pole]); }
+    return out;
+  };
+  const rings = polys.flatMap(p => p.map(unwrap));
+  const draw = (c, w, h, style) => {
+    c.fillStyle = style;
+    for (const shift of [-360, 0, 360]) {
+      c.beginPath();
+      for (const r of rings) r.forEach(([lon, lat], i) => { const x = (lon + shift + 180) / 360 * w, y = (90 - lat) / 180 * h; i ? c.lineTo(x, y) : c.moveTo(x, y); });
+      c.fill('evenodd');
+    }
+  };
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+  draw(ctx, W, H, '#f00');
+  // the shallows: land drawn small and stretched back up (bilinear) twice, so it works without canvas filters (Safari)
+  const blur = (w) => { const s = document.createElement('canvas'); s.width = w; s.height = w / 2; const c = s.getContext('2d'); c.fillStyle = '#000'; c.fillRect(0, 0, w, w / 2); draw(c, w, w / 2, '#0f0'); return s; };
+  ctx.globalCompositeOperation = 'lighter'; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+  ctx.globalAlpha = 0.55; ctx.drawImage(blur(512), 0, 0, W, H);
+  ctx.globalAlpha = 0.45; ctx.drawImage(blur(160), 0, 0, W, H);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.NoColorSpace; tex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy()); tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  return tex;
+}
+
+// ---------------------------------------------------------------- shaders
+const NOISE = /* glsl */`
+float h3(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+float vnoise(vec3 x) { vec3 i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(h3(i), h3(i + vec3(1,0,0)), f.x), mix(h3(i + vec3(0,1,0)), h3(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(h3(i + vec3(0,0,1)), h3(i + vec3(1,0,1)), f.x), mix(h3(i + vec3(0,1,1)), h3(i + vec3(1,1,1)), f.x), f.y), f.z); }
+float fbm(vec3 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 5; i++) { s += a * vnoise(p); p = p * 2.03 + 11.7; a *= 0.5; } return s; }
+`;
+const LIGHT = /* glsl */`
+uniform vec3 uSun, uShade, uWarm, uHaze;
+// the game's two-tone light: lit side tinted warm, shade side pulled toward the cool sky colour, a warm band at the terminator
+vec3 light(vec3 col, vec3 n, vec3 v) {
+  float d = dot(n, uSun), lit = smoothstep(-0.12, 0.28, d);
+  vec3 c = mix(mix(col, uShade, 0.5) * 0.72, col * vec3(1.06, 1.02, 0.96), lit);
+  c += uWarm * exp(-d * d * 30.0) * 0.16;
+  float f = pow(1.0 - max(dot(n, v), 0.0), 2.6);
+  return mix(c, uHaze * (0.55 + 0.45 * lit), f * 0.55);
+}
+`;
+const GLOBE_VS = /* glsl */`
+varying vec2 vUv; varying vec3 vN, vP, vW;
+void main() { vUv = uv; vP = position; vN = normalize((modelMatrix * vec4(normal, 0.0)).xyz); vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }
+`;
+const GLOBE_FS = /* glsl */`
+uniform sampler2D uLand; uniform float uZoom;
+varying vec2 vUv; varying vec3 vN, vP, vW;
+${NOISE}${LIGHT}
+void main() {
+  vec4 m = texture2D(uLand, vUv);
+  vec3 p = normalize(vP);
+  float alat = abs(asin(clamp(p.y, -1.0, 1.0))) * 57.2958;
+  float n = fbm(p * 7.0), n2 = fbm(p * 26.0 + 3.0);
+  float edge = min(fwidth(m.r) * 1.2, 0.2) + 0.02;
+  float land = smoothstep(0.5 - edge, 0.5 + edge, m.r);
+  float near = clamp(m.g * 1.15, 0.0, 1.0);
+  // ocean: deep indigo-blue, brighter teal shallows hugging the coast, a pale foam line
+  vec3 ocean = mix(vec3(0.10, 0.17, 0.48), vec3(0.15, 0.32, 0.66), smoothstep(0.0, 0.35, near) + n * 0.12);
+  ocean = mix(ocean, vec3(0.27, 0.64, 0.76), smoothstep(0.45, 0.95, near));
+  ocean = mix(ocean, vec3(0.80, 0.86, 0.95), smoothstep(62.0, 80.0, alat) * 0.35);
+  // land: coast live oak greens, golden dry grass in the subtropics, tundra, snow; noise breaks the bands up
+  vec3 oak = vec3(0.30, 0.47, 0.26), meadow = vec3(0.49, 0.62, 0.32), gold = vec3(0.85, 0.70, 0.42), sand = vec3(0.91, 0.80, 0.58);
+  vec3 col = mix(oak, meadow, smoothstep(0.35, 0.7, n2));
+  float dry = smoothstep(11.0, 21.0, alat + n * 10.0) * (1.0 - smoothstep(33.0, 43.0, alat + n * 10.0));
+  col = mix(col, mix(gold, sand, n2), clamp(dry * (0.6 + n), 0.0, 1.0));
+  col = mix(col, vec3(0.58, 0.60, 0.45), smoothstep(52.0, 62.0, alat + n * 8.0));
+  col = mix(col, vec3(0.93, 0.95, 0.98), smoothstep(67.0, 76.0, alat + n * 8.0));
+  col *= 0.92 + 0.16 * n2;
+  vec3 c = mix(ocean, col, land);
+  float coast = smoothstep(0.5, 0.0, abs(m.r - 0.45) * 3.0) * (1.0 - land);
+  c = mix(c, vec3(0.93, 0.92, 0.86), coast * 0.45);
+  vec3 v = normalize(cameraPosition - vW);
+  c = light(c, normalize(vN), v);
+  // a soft sun glint on the water
+  vec3 h = normalize(uSun + v); c += (1.0 - land) * pow(max(dot(normalize(vN), h), 0.0), 60.0) * vec3(1.0, 0.9, 0.78) * 0.35;
+  gl_FragColor = vec4(c, 1.0);
+}
+`;
+const CLOUD_FS = /* glsl */`
+uniform float uTime, uAlpha;
+varying vec2 vUv; varying vec3 vN, vP, vW;
+${NOISE}${LIGHT}
+void main() {
+  vec3 p = normalize(vP);
+  float a = uTime * 0.004; mat2 r = mat2(cos(a), -sin(a), sin(a), cos(a)); p.xz = r * p.xz;
+  float alat = abs(p.y);
+  float c = fbm(p * vec3(3.0, 5.5, 3.0) + vec3(0.0, 0.0, uTime * 0.01));
+  float band = 0.56 + 0.1 * smoothstep(0.75, 0.97, alat);
+  float k = smoothstep(band, band + 0.16, c);
+  vec3 v = normalize(cameraPosition - vW);
+  vec3 col = light(vec3(0.98, 0.96, 0.97), normalize(vN), v);
+  gl_FragColor = vec4(col, k * 0.82 * uAlpha);
+}
+`;
+// atmosphere: a camera-facing plane through the centre; rs is the globe's silhouette radius on that plane
+const HALO_VS = /* glsl */`varying vec2 vQ; void main() { vQ = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`;
+const HALO_FS = /* glsl */`
+uniform float uRs; uniform vec2 uSun2; uniform vec3 uInner, uOuter;
+varying vec2 vQ;
+void main() {
+  float r = length(vQ) / uRs;
+  float side = 0.45 + 0.55 * max(dot(normalize(vQ), uSun2), 0.0);
+  float outer = r > 1.0 ? exp(-(r - 1.0) * 16.0) : 0.0;
+  float wide = r > 1.0 ? exp(-(r - 1.0) * 4.0) * 0.35 : 0.0;
+  float inner = r <= 1.0 ? pow(r, 10.0) * 0.5 : 0.0;
+  vec3 c = uInner * (outer + inner) * side + uOuter * wide * side;
+  gl_FragColor = vec4(c, max(c.r, max(c.g, c.b)));
+}
+`;
+
+// ---------------------------------------------------------------- page
+// light added onto what is behind it without touching alpha (the canvas is transparent over the page's night gradient;
+// THREE.AdditiveBlending would make the glow's square opaque there). Shaders write
+// alpha = brightest channel, so the canvas stays valid premultiplied colour and the glow shows over the page
+const ADD = { blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor };
+const canvas = $('globe');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setClearColor(0x000000, 0);
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(35, 1, 0.002, 200);
+
+const shared = {
+  uSun: { value: new THREE.Vector3(1, 0, 0) }, uShade: { value: new THREE.Color('#4a52a8') }, uWarm: { value: new THREE.Color('#ff9a6a') },
+  uHaze: { value: new THREE.Color('#b9c4ff') },
+};
+const globeMat = new THREE.ShaderMaterial({ vertexShader: GLOBE_VS, fragmentShader: GLOBE_FS, uniforms: { ...shared, uLand: { value: null }, uZoom: { value: 0 } } });
+globeMat.extensions = { derivatives: true };
+const globe = new THREE.Mesh(new THREE.SphereGeometry(1, 192, 128), globeMat);
+scene.add(globe);
+const cloudMat = new THREE.ShaderMaterial({ vertexShader: GLOBE_VS, fragmentShader: CLOUD_FS, uniforms: { ...shared, uTime: { value: 0 }, uAlpha: { value: 1 } }, transparent: true, depthWrite: false });
+const clouds = new THREE.Mesh(new THREE.SphereGeometry(1.012, 128, 96), cloudMat);
+clouds.renderOrder = 1; scene.add(clouds);
+const haloMat = new THREE.ShaderMaterial({ vertexShader: HALO_VS, fragmentShader: HALO_FS, transparent: true, depthWrite: false, depthTest: false, ...ADD,
+  uniforms: { uRs: { value: 1 }, uSun2: { value: new THREE.Vector2(-0.7, 0.7) }, uInner: { value: new THREE.Color('#ffd884') }, uOuter: { value: new THREE.Color('#ffb24e') } } });
+const halo = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), haloMat);
+halo.renderOrder = 2; scene.add(halo);
+{ // stars
+  const n = 1800, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), v = new THREE.Vector3();
+  for (let i = 0; i < n; i++) {
+    v.set(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); if (v.lengthSq() > 1 || v.lengthSq() < 0.01) { i--; continue; }
+    v.normalize().multiplyScalar(80).toArray(pos, i * 3);
+    const b = 0.25 + Math.pow(Math.random(), 3) * 0.75; col[i * 3] = b; col[i * 3 + 1] = b * 0.97; col[i * 3 + 2] = b;
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  scene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false })));
+}
+// beacons: a thin warm light standing on each campus (instanced, so hundreds cost one draw)
+const BEAM_H = 0.05;
+const beamGeo = new THREE.CylinderGeometry(0.0016, 0.0016, 1, 6, 1, true).translate(0, 0.5, 0);
+const beamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, ...ADD,
+  vertexShader: `varying float vY; void main() { vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `varying float vY; void main() { vec3 c = vec3(1.0, 0.86, 0.66) * (1.0 - vY) * 0.9; gl_FragColor = vec4(c, c.r); }` });
+
+// ---------------------------------------------------------------- camera rig
+const cam = { lat: 34, lon: -98, dist: 7.5, vLat: 0, vLon: 0 };
+let fly = null, lastInput = performance.now(), moved = false;
+const MIN_D = 1.025, MAX_D = 7.5;
+const fitDist = () => { // the globe fills ~70 % of the shorter side
+  const vf = camera.fov * D2R, hf = 2 * Math.atan(Math.tan(vf / 2) * camera.aspect), f = Math.min(vf, hf);
+  return Math.min(MAX_D, 1 / Math.sin(f * 0.35));
+};
+const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+function flyTo(lat, lon, dist, ms = 1800) {
+  const dl = ((lon - cam.lon) % 360 + 540) % 360 - 180;
+  const a = toVec(cam.lat, cam.lon), b = toVec(lat, lon), ang = Math.acos(Math.min(1, Math.max(-1, a.dot(b)))) * R2D;
+  fly = { from: { lat: cam.lat, lon: cam.lon, dist: cam.dist }, to: { lat, lon: cam.lon + dl, dist }, t: 0, ms: ms * (0.6 + Math.min(1, ang / 90) * 0.5), hop: Math.min(1.4, ang / 70) * 0.6 };
+  cam.vLat = cam.vLon = 0;
+}
+
+// ---------------------------------------------------------------- input
+const pointers = new Map(); let pinch = 0;
+const spin = () => 0.0042 * (cam.dist - 0.985) * (35 / camera.fov) * (900 / Math.max(innerHeight, 300));
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY, e.clientX, e.clientY]); fly = null; touch(); });
+canvas.addEventListener('pointermove', e => {
+  const p = pointers.get(e.pointerId); if (!p) return;
+  const dx = e.clientX - p[0], dy = e.clientY - p[1]; p[0] = e.clientX; p[1] = e.clientY;
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()], d = Math.hypot(a[0] - b[0], a[1] - b[1]);
+    if (pinch) zoomBy(pinch / d); pinch = d; return;
+  }
+  const k = spin(); cam.lon -= dx * k * R2D / Math.max(0.2, Math.cos(cam.lat * D2R)) * 0.6; cam.lat = Math.max(-80, Math.min(80, cam.lat + dy * k * R2D * 0.6));
+  cam.vLon = -dx * k * R2D * 0.6 * 60; cam.vLat = dy * k * R2D * 0.6 * 60; touch();
+});
+const up = e => {
+  const p = pointers.get(e.pointerId); pointers.delete(e.pointerId); pinch = 0;
+  if (p && Math.hypot(p[2] - e.clientX, p[3] - e.clientY) < 6 && e.type === 'pointerup') pickAt(e.clientX, e.clientY);
+};
+canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+const zoomBy = f => { cam.dist = Math.max(MIN_D, Math.min(MAX_D, 1 + (cam.dist - 1) * f)); touch(); };
+canvas.addEventListener('wheel', e => { e.preventDefault(); fly = null; zoomBy(Math.exp(e.deltaY * (e.deltaMode ? 0.05 : 0.0015))); }, { passive: false });
+function touch() { lastInput = performance.now(); if (!moved) { moved = true; document.body.classList.add('moved'); } }
+
+// ---------------------------------------------------------------- campuses, pins, list, card
+let campuses = [], picked = null;
+const pinsEl = $('pins'), ulEl = $('list-ul'), card = $('card');
+let groups = []; const pinEls = new Map(); // member ids -> its pin element
+const proj = new THREE.Vector3(), camDir = new THREE.Vector3(), nrm = new THREE.Vector3();
+
+function renderList(q = '') {
+  ulEl.textContent = '';
+  const f = q.trim().toLowerCase();
+  for (const c of campuses) {
+    if (f && !`${c.university} ${short(c)} ${c.creator} ${c.handle}`.toLowerCase().includes(f)) continue;
+    const li = el('li'), b = el('button'); b.dataset.id = c.id; if (picked === c) b.classList.add('on');
+    b.append(el('b', '', c.university), el('small', '', c.home ? 'You are here' : c.creator ? `${c.creator}${c.handle ? '  @' + c.handle : ''}` : c.handle ? '@' + c.handle : ''));
+    li.append(b); ulEl.append(li);
+  }
+}
+function pick(c, { fly: doFly = true } = {}) {
+  picked = c; document.body.classList.toggle('picked', !!c);
+  for (const b of document.querySelectorAll('[data-id]')) b.classList.toggle('on', !!c && b.dataset.id === c.id);
+  if (!c) { card.classList.add('hidden'); history.replaceState(null, '', location.pathname); return; }
+  if (doFly) flyTo(c.lat - (innerWidth < 760 ? 1.2 : 0), c.lon, Math.min(cam.dist, innerWidth < 760 ? 2.1 : 1.55));
+  history.replaceState(null, '', `${location.pathname}?c=${encodeURIComponent(c.id)}`);
+  card.textContent = '';
+  const url = safeUrl(c.url), handle = safeHandle(c.handle);
+  const by = el('p'); by.append(c.home ? 'Where it started. ' : '', 'Made by ');
+  if (c.creator) by.append(c.creator + (handle ? ' ' : ''));
+  if (handle) { const a = el('a', '', '@' + handle); a.href = `https://x.com/${handle}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; by.append(a); }
+  if (!c.creator && !handle) by.append('someone');
+  by.append('.');
+  const go = el('a', 'btn solid', c.home ? 'Play' : 'Visit');
+  if (c.home) go.href = '/'; else if (url) { go.href = url; go.target = '_blank'; go.rel = 'noopener noreferrer'; }
+  const close = el('button', 'btn', 'Close'); close.dataset.close = '';
+  const foot = el('div', 'foot'); foot.append(close, go);
+  card.append(el('div', 'label', 'Campus simulator'), el('h2', '', c.university), by, el('div', 'host', url ? new URL(url).host : ''), foot);
+  card.classList.remove('hidden');
+}
+ulEl.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(campuses.find(c => c.id === b.dataset.id)); });
+pinsEl.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(campuses.find(c => c.id === b.dataset.id)); });
+card.addEventListener('click', e => { if (e.target.closest('[data-close]')) pick(null); });
+$('find').addEventListener('input', e => renderList(e.target.value));
+$('list-head').addEventListener('click', () => $('list').classList.toggle('shut'));
+if (innerWidth < 760) $('list').classList.add('shut');
+
+function pickAt(x, y) { // a click on the globe near a pin picks it; elsewhere it lets go of the picked campus
+  let best = null, bd = 28;
+  for (const g of groups) for (const c of g.members) { const d = Math.hypot(c._sx - x, c._sy - y); if (c._vis && d < bd) { bd = d; best = c; } }
+  if (best) pick(best); else if (picked) pick(null);
+}
+
+function layoutPins() {
+  camera.getWorldDirection(camDir);
+  const w = innerWidth, h = innerHeight, cp = camera.position;
+  for (const c of campuses) {
+    toVec(c.lat, c.lon, 1, nrm);
+    const facing = nrm.dot(proj.copy(cp).sub(nrm).normalize());
+    proj.copy(nrm).multiplyScalar(1 + BEAM_H * 0.15).project(camera);
+    c._sx = (proj.x * 0.5 + 0.5) * w; c._sy = (-proj.y * 0.5 + 0.5) * h;
+    c._vis = facing > 0.02 && proj.z < 1; c._a = Math.min(1, (facing - 0.02) * 6);
+  }
+  // dots closer than 12 px stack their names in one pin (Boston: MIT and Harvard). Names then take the first free spot
+  // (right, left, above, below of the dot); a name with no room hides until you zoom in, its dot stays. Picked and home go first.
+  const out = [], LINE = 17, wOf = c => 12 + short(c).length * 9.4;
+  const order = campuses.filter(c => c._vis).sort((a, b) => (b === picked) - (a === picked) || (b.home ? 1 : 0) - (a.home ? 1 : 0));
+  for (const c of order) {
+    const g = out.find(g => Math.hypot(g.x - c._sx, g.y - c._sy) < 12);
+    if (g) g.members.push(c); else out.push({ x: c._sx, y: c._sy, members: [c] });
+  }
+  const placed = out.map(g => ({ x0: g.x - 7, x1: g.x + 7, y0: g.y - 7, y1: g.y + 7 })); // every dot is an obstacle
+  const free = r => placed.every(p => r.x1 < p.x0 || r.x0 > p.x1 || r.y1 < p.y0 || r.y0 > p.y1);
+  for (const g of out) {
+    const w = Math.max(...g.members.map(wOf)), h = LINE * g.members.length;
+    g.spot = null;
+    for (const [dx, dy, side] of [[8, -9, 'r'], [-8 - w, -9, 'l'], [-w / 2, -14 - h, 'u'], [-w / 2, 10, 'd']]) {
+      const r = { x0: g.x + dx, x1: g.x + dx + w, y0: g.y + dy, y1: g.y + dy + h };
+      if (free(r)) { placed.push(r); g.spot = side; g.dx = dx; g.dy = dy; break; }
+    }
+  }
+  const live = new Set();
+  for (const g of out) {
+    const key = g.members.map(c => c.id).sort().join('+'); live.add(key);
+    let d = pinEls.get(key);
+    if (!d) {
+      d = el('div', 'pin' + (g.members.some(c => c.home) ? ' home' : '')); const names = el('span');
+      for (const c of [...g.members].sort((a, b) => short(a).localeCompare(short(b)))) { const b = el('button', '', short(c)); b.dataset.id = c.id; names.append(b); }
+      d.append(el('i'), names); pinsEl.append(d); pinEls.set(key, d);
+    }
+    for (const b of d.querySelectorAll('button')) b.classList.toggle('on', !!picked && b.dataset.id === picked.id);
+    g.el = d;
+  }
+  for (const [k, d] of pinEls) if (!live.has(k)) { d.remove(); pinEls.delete(k); }
+  groups = out;
+  for (const g of groups) {
+    g.el.style.transform = `translate3d(${g.x.toFixed(1)}px, ${g.y.toFixed(1)}px, 0)`; g.el.style.opacity = Math.max(...g.members.map(c => c._a)).toFixed(2);
+    const n = g.el.lastChild; n.style.visibility = g.spot ? '' : 'hidden';
+    if (g.spot) n.style.transform = `translate(${g.dx.toFixed(1)}px, ${g.dy.toFixed(1)}px)`; n.style.textAlign = g.spot === 'l' ? 'right' : g.spot === 'r' ? 'left' : 'center';
+  }
+}
+
+// ---------------------------------------------------------------- sheets
+const veil = $('veil'), sheets = { make: $('sheet-make'), add: $('sheet-add') };
+const openSheet = which => { veil.classList.toggle('hidden', !which); for (const [k, s] of Object.entries(sheets)) s.classList.toggle('hidden', k !== which); };
+$('make').addEventListener('click', () => openSheet('make'));
+$('add').addEventListener('click', () => openSheet('add'));
+veil.addEventListener('click', () => openSheet(null));
+for (const s of Object.values(sheets)) s.addEventListener('click', e => { if (e.target.closest('[data-close]')) openSheet(null); else if (e.target.closest('[data-make]')) openSheet('make'); });
+const form = $('form');
+if (FORM_URL) form.href = FORM_URL; else { form.removeAttribute('target'); form.textContent = 'Form opens soon'; form.setAttribute('aria-disabled', 'true'); form.classList.add('quiet'); form.addEventListener('click', e => e.preventDefault()); }
+addEventListener('keydown', e => { if (e.key === 'Escape') { if (!veil.classList.contains('hidden')) openSheet(null); else if (picked) pick(null); } });
+
+// ---------------------------------------------------------------- frame
+const right = new THREE.Vector3(), upV = new THREE.Vector3(), sun = new THREE.Vector3();
+function resize() {
+  const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+let t0 = performance.now(), time = 0;
+function frame(now) {
+  const dt = Math.min(0.05, (now - t0) / 1000); t0 = now; time += dt;
+  if (fly) {
+    fly.t = Math.min(1, fly.t + dt * 1000 / fly.ms); const e = ease(fly.t);
+    cam.lat = fly.from.lat + (fly.to.lat - fly.from.lat) * e; cam.lon = fly.from.lon + (fly.to.lon - fly.from.lon) * e;
+    cam.dist = fly.from.dist + (fly.to.dist - fly.from.dist) * e + Math.sin(Math.PI * e) * fly.hop * (fly.from.dist + fly.to.dist) * 0.5;
+    if (fly.t >= 1) fly = null;
+  } else if (!pointers.size) {
+    const k = Math.exp(-dt * 3.2); cam.vLon *= k; cam.vLat *= k;
+    cam.lon += cam.vLon * dt / Math.max(0.2, Math.cos(cam.lat * D2R)); cam.lat = Math.max(-80, Math.min(80, cam.lat + cam.vLat * dt));
+    if (!picked && now - lastInput > 6000) cam.lon += dt * 2.2 * Math.min(1, (now - lastInput - 6000) / 3000); // idle drift
+  }
+  toVec(cam.lat, cam.lon, cam.dist, camera.position);
+  camera.up.set(0, 1, 0); camera.lookAt(0, 0, 0);
+  camera.near = Math.max(0.0005, (cam.dist - 1) * 0.2); camera.updateProjectionMatrix();
+  // the sun stays up and to the left of the view, so the globe is always nicely lit with the terminator on the lower right
+  right.setFromMatrixColumn(camera.matrixWorld, 0); upV.setFromMatrixColumn(camera.matrixWorld, 1);
+  sun.copy(camera.position).normalize().multiplyScalar(0.7).addScaledVector(right, -0.5).addScaledVector(upV, 0.45).normalize();
+  shared.uSun.value.copy(sun);
+  cloudMat.uniforms.uTime.value = time; cloudMat.uniforms.uAlpha.value = Math.min(1, Math.max(0, (cam.dist - 1.12) / 0.5));
+  // halo: faces the camera, sized to the silhouette
+  const rs = 1 / Math.sqrt(1 - 1 / (cam.dist * cam.dist));
+  halo.quaternion.copy(camera.quaternion); halo.scale.setScalar(rs * 2.2); haloMat.uniforms.uRs.value = rs / (rs * 2.2);
+  haloMat.uniforms.uSun2.value.set(-0.5, 0.45).normalize();
+  halo.visible = cam.dist > 1.08;
+  renderer.render(scene, camera);
+  layoutPins();
+  requestAnimationFrame(frame);
+}
+
+// ---------------------------------------------------------------- boot
+const v = new URL(import.meta.url).searchParams.get('v') ?? '';
+const [topo, reg] = await Promise.all([
+  fetch('/data/world/land-50m.json' + (globalThis.__worldV ? `?v=${globalThis.__worldV}` : '')).then(r => r.json()),
+  fetch('/data/world/campuses.json', { cache: 'no-cache' }).then(r => r.json()),
+]);
+void v;
+campuses = (reg.campuses ?? []).filter(c => c && c.id && c.university && Number.isFinite(c.lat) && Number.isFinite(c.lon))
+  .sort((a, b) => (b.home ? 1 : 0) - (a.home ? 1 : 0) || a.university.localeCompare(b.university));
+globeMat.uniforms.uLand.value = landTexture(topo, renderer);
+{
+  const m = new THREE.InstancedMesh(beamGeo, beamMat, Math.max(1, campuses.length)), o = new THREE.Object3D(), up0 = new THREE.Vector3(0, 1, 0);
+  campuses.forEach((c, i) => { toVec(c.lat, c.lon, 0.999, o.position); o.quaternion.setFromUnitVectors(up0, o.position.clone().normalize()); o.scale.set(c.home ? 1.6 : 1, BEAM_H * (c.home ? 1.4 : 1), c.home ? 1.6 : 1); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
+  m.count = campuses.length; m.renderOrder = 3; scene.add(m);
+}
+$('list-n').textContent = String(campuses.length);
+$('w-count').textContent = `${campuses.length} campuses and counting`;
+renderList();
+const start = campuses.find(c => c.id === new URLSearchParams(location.search).get('c'));
+cam.dist = MAX_D;
+requestAnimationFrame(t => { t0 = t; frame(t); canvas.classList.add('on'); $('w-boot').classList.add('done'); setTimeout(() => $('w-boot').remove(), 1500);
+  if (start) pick(start); else flyTo(36, -96, fitDist(), 2600); });
+globalThis.world = { campuses, pick: id => pick(campuses.find(c => c.id === id)), flyTo, cam, renderer }; // console handle

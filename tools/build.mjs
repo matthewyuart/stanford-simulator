@@ -49,10 +49,11 @@ const resolver = {
   },
 };
 const js = await build({
-  entryPoints: [at('src/stanford.js')], outdir: at('dist/assets'), absWorkingDir: ROOT, bundle: true, splitting: true, format: 'esm', target: 'es2022',
+  entryPoints: [at('src/stanford.js'), at('src/world.js')], outdir: at('dist/assets'), absWorkingDir: ROOT, bundle: true, splitting: true, format: 'esm', target: 'es2022',
   minify: true, legalComments: 'none', metafile: true, entryNames: '[name]-[hash]', chunkNames: '[name]-[hash]', plugins: [resolver], logLevel: 'warning',
 });
-const outputs = Object.entries(js.metafile.outputs).filter(([f]) => f.endsWith('.js')).map(([f, m]) => ({ url: path.relative(at('dist'), at(f)), entry: !!m.entryPoint }));
+const outputs = Object.entries(js.metafile.outputs).filter(([f]) => f.endsWith('.js')).map(([f, m]) => ({ url: path.relative(at('dist'), at(f)), entry: !!m.entryPoint, from: m.entryPoint, imports: m.imports.filter(i => !i.external && i.kind === 'import-statement').map(i => path.relative(at('dist'), at(i.path))) }));
+const worldEntry = outputs.find(o => o.from === 'src/world.js'), worldOnly = new Set([worldEntry.url]); // the globe page (world/index.html) and nothing the game needs
 const entry = path.relative(at('dist'), at(Object.entries(js.metafile.outputs).find(([, m]) => m.entryPoint === 'src/stanford.js')[0])); // the page's script (dynamic-import chunks are entry points too)
 
 const css = (await transform(fs.readFileSync(at('src/fonts.css'), 'utf8') + fs.readFileSync(at('src/hud.css'), 'utf8'), { loader: 'css', minify: true })).code;
@@ -65,11 +66,44 @@ html = html.replace(/<!-- dev:start[\s\S]*?<!-- dev:end -->/, [
   '<meta name="mp" content="1">', // src/net.js: this page may have the multiplayer worker behind it
   `<link rel="stylesheet" href="${cssUrl}">`,
   `<script>globalThis.__dataV=${JSON.stringify(dataV)}</script>`,
-  ...outputs.filter(o => !/^assets\/dev-/.test(o.url)).map(o => `<link rel="modulepreload" href="${o.url}">`), // dev-*: the empty local-only stub
+  ...outputs.filter(o => !/^assets\/dev-/.test(o.url) && !worldOnly.has(o.url)).map(o => `<link rel="modulepreload" href="${o.url}">`), // dev-*: the empty local-only stub
   `<script type="module" src="${entry}"></script>`,
 ].join('\n'));
 html = html.replace(/href="(data\/pack\/[^"]+)"/g, `href="$1?v=${dataV}"`);
 fs.writeFileSync(at('dist/index.html'), html);
+
+// ---- the campus world (stanfordsimulator.com/world): its page, the land outlines, the campus registry, the downloadable skill
+const landB = fs.readFileSync(at('data/world/land-50m.json')), landV = hash(landB);
+fs.mkdirSync(at('dist/data/world'), { recursive: true }); fs.mkdirSync(at('dist/world')); fs.mkdirSync(at('dist/skill'));
+fs.writeFileSync(at('dist/data/world/land-50m.json'), landB);
+const reg = JSON.parse(fs.readFileSync(at('data/world/campuses.json'), 'utf8'));
+if (!Array.isArray(reg.campuses) || reg.campuses.some(c => !c.id || !c.university || !Number.isFinite(c.lat) || !Number.isFinite(c.lon))) throw new Error('data/world/campuses.json: every campus needs id, university, lat, lon');
+fs.writeFileSync(at('dist/data/world/campuses.json'), JSON.stringify(reg));
+const worldPreload = (o => [o.url, ...o.imports])(worldEntry);
+let whtml = fs.readFileSync(at('world/index.html'), 'utf8').replace(/<!-- dev:start[\s\S]*?<!-- dev:end -->/, [
+  `<link rel="stylesheet" href="/${cssUrl}">`,
+  `<script>globalThis.__worldV=${JSON.stringify(landV)}</script>`,
+  ...worldPreload.slice(1).map(u => `<link rel="modulepreload" href="/${u}">`),
+  `<script type="module" src="/${worldEntry.url}"></script>`,
+].join('\n'));
+fs.writeFileSync(at('dist/world/index.html'), whtml);
+{ // skill/campus-simulator/ -> dist/skill/campus-simulator.zip (stored, no compression library needed) + SKILL.md to read online
+  const SK = at('skill/campus-simulator'), walk = p => fs.readdirSync(p, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(p, e.name)) : [path.join(p, e.name)]);
+  const crcT = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+  const crc = b => { let c = ~0; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (~c) >>> 0; };
+  const parts = [], dir = []; let off = 0;
+  for (const f of walk(SK).sort()) {
+    const name = Buffer.from('campus-simulator/' + path.relative(SK, f).split(path.sep).join('/')), data = fs.readFileSync(f), c = crc(data);
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(0x0800, 6); h.writeUInt16LE(0x21, 10); h.writeUInt16LE(0x5b81, 12);
+    h.writeUInt32LE(c, 14); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(data.length, 22); h.writeUInt16LE(name.length, 26);
+    const d = Buffer.alloc(46); d.writeUInt32LE(0x02014b50, 0); d.writeUInt16LE(20, 4); d.writeUInt16LE(20, 6); d.writeUInt16LE(0x0800, 8); d.writeUInt16LE(0x21, 12); d.writeUInt16LE(0x5b81, 14);
+    d.writeUInt32LE(c, 16); d.writeUInt32LE(data.length, 20); d.writeUInt32LE(data.length, 24); d.writeUInt16LE(name.length, 28); d.writeUInt32LE(off, 42);
+    parts.push(h, name, data); dir.push(d, name); off += 30 + name.length + data.length;
+  }
+  const cd = Buffer.concat(dir), end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(dir.length / 2, 8); end.writeUInt16LE(dir.length / 2, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
+  fs.writeFileSync(at('dist/skill/campus-simulator.zip'), Buffer.concat([...parts, cd, end]));
+  fs.copyFileSync(path.join(SK, 'SKILL.md'), at('dist/skill/SKILL.md'));
+}
 
 // ---- hosting rules (Cloudflare reads these; Vercel ignores them)
 fs.writeFileSync(at('dist/_headers'), `/*
@@ -81,13 +115,17 @@ fs.writeFileSync(at('dist/_headers'), `/*
   Cache-Control: public, max-age=31536000, immutable
 /data/pack/*
   Cache-Control: public, max-age=31536000, immutable
+/data/world/campuses.json
+  Cache-Control: public, max-age=300
+/skill/*
+  Cache-Control: public, max-age=300
 `);
 fs.writeFileSync(at('dist/_redirects'), '/stanford.html / 301\n');
 fs.writeFileSync(at('dist/robots.txt'), 'User-agent: *\nAllow: /\n');
 
 // ---- nothing local-only leaves this machine
 const files = (d => { const walk = p => fs.readdirSync(p, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(p, e.name)) : [path.join(p, e.name)]); return walk(d).map(f => path.relative(d, f)); })(OUT);
-const ALLOWED = /^(index\.html|_headers|_redirects|robots\.txt|assets\/[\w.-]+-[\w]+\.(js|css)|data\/pack\/[\w.-]+)$/;
+const ALLOWED = /^(index\.html|world\/index\.html|data\/world\/(land-50m|campuses)\.json|skill\/(campus-simulator\.zip|SKILL\.md)|_headers|_redirects|robots\.txt|assets\/[\w.-]+-[\w]+\.(js|css)|data\/pack\/[\w.-]+)$/;
 const BANNED = /grasslab|treelab|fountainlab|GoogleCloudAuth|tiles3d|3d-tiles|__foliage|__fountains|skyPanel/;
 const bad = files.filter(f => !ALLOWED.test(f) || (/\.(js|css|html)$/.test(f) && BANNED.test(fs.readFileSync(path.join(OUT, f), 'utf8'))));
 if (bad.length) { console.error('LOCAL-ONLY CONTENT IN dist/:', bad); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(1); }

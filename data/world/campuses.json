@@ -1,0 +1,15 @@
+{
+  "_comment": "Every campus simulator on stanfordsimulator.com/world. Add one with: node tools/add_campus.mjs (or the add-campus skill). lat/lon in degrees.",
+  "campuses": [
+    { "id": "stanford", "university": "Stanford University", "url": "https://stanfordsimulator.com", "creator": "Matthew Yu", "handle": "matthewyuart", "lat": 37.4275, "lon": -122.1697, "added": "2026-11-01", "home": true },
+    { "id": "mit", "university": "MIT", "url": "https://mitsimulator.vercel.app", "creator": "Ayden Soderblom", "handle": "AydenSoderblom", "lat": 42.3601, "lon": -71.0942, "added": "2026-12-01" },
+    { "id": "berkeley", "university": "UC Berkeley", "url": "http://berkeley-simulator.pages.dev", "creator": "", "handle": "rikh1l", "lat": 37.8719, "lon": -122.2585, "added": "2026-12-01" },
+    { "id": "yale", "university": "Yale University", "url": "http://yale-walk-flow.base44.app", "creator": "", "handle": "alanwu379", "lat": 41.3163, "lon": -72.9223, "added": "2026-12-01" },
+    { "id": "columbia", "university": "Columbia University", "url": "http://findtheowl.dev", "creator": "", "handle": "haileyhmt", "lat": 40.8075, "lon": -73.9626, "added": "2026-12-01" },
+    { "id": "vanderbilt", "university": "Vanderbilt University", "url": "http://vanderbiltsimulator.com", "creator": "", "handle": "sefika_ozturk_", "lat": 36.1447, "lon": -86.8027, "added": "2026-12-01" },
+    { "id": "utd", "university": "UT Dallas", "url": "http://utdsimulator.vercel.app", "creator": "", "handle": "abd4laTX", "lat": 32.9858, "lon": -96.7501, "added": "2026-12-01" },
+    { "id": "harvard", "university": "Harvard University", "url": "https://dev1niscool.github.io/harvard-simulator/", "creator": "Devin", "handle": "dev1niscoool", "lat": 42.377, "lon": -71.1167, "added": "2026-12-01" },
+    { "id": "uoft", "university": "University of Toronto", "url": "https://uoftsimulator.com", "creator": "Kabir", "handle": "fund_kabir", "lat": 43.6629, "lon": -79.3957, "added": "2026-12-01" },
+    { "id": "northwestern", "university": "Northwestern University", "url": "https://northwesternsimulator.com", "creator": "Ferdy Salmons", "handle": "FerdySalmons", "lat": 42.0565, "lon": -87.6753, "added": "2026-12-01" }
+  ]
+}

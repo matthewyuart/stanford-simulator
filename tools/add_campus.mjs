@@ -1,0 +1,44 @@
+#!/usr/bin/env node
+// Put a campus simulator on the world map (stanfordsimulator.com/world): adds or updates one entry in data/world/campuses.json.
+//   node tools/add_campus.mjs --university "Harvard University" --url https://... --creator "Devin" --handle @dev1niscoool --loc "<where>"
+//   --loc takes "42.3744, -71.1169", or a Google Maps link (…/@42.37,-71.11,15z, …!3d42.37!4d-71.11, ?q=42.37,-71.11;
+//   maps.app.goo.gl short links are followed). Optional: --id harvard (default: from the name), --short "Harvard", --dry.
+// Same id or same link again = an update, not a duplicate. Then `npm run check` and push: a push to main deploys.
+import fs from 'node:fs';
+import path from 'node:path';
+
+const FILE = path.resolve(import.meta.dirname, '../data/world/campuses.json');
+const args = {}; for (let i = 2; i < process.argv.length; i++) { const a = process.argv[i]; if (!a.startsWith('--')) continue; const k = a.slice(2), v = process.argv[i + 1]; if (!v || v.startsWith('--')) args[k] = true; else { args[k] = v; i++; } }
+const die = m => { console.error('add_campus: ' + m); process.exit(1); };
+if (!args.university || !args.url || !args.loc) die('need --university, --url and --loc (see the top of this file)');
+
+let url; try { url = new URL(String(args.url).trim()); } catch { die(`not a link: ${args.url}`); }
+if (!/^https?:$/.test(url.protocol)) die('the link must be http(s)');
+const handle = String(args.handle ?? '').trim().replace(/^@/, '').replace(/^https?:\/\/(www\.)?(x|twitter)\.com\//, '').replace(/[/?].*$/, '');
+if (handle && !/^\w{1,15}$/.test(handle)) die(`not an X handle: ${args.handle}`);
+
+async function where(s) {
+  s = String(s).trim();
+  let m = s.match(/^(-?\d+(?:\.\d+)?)\s*[, ]\s*(-?\d+(?:\.\d+)?)$/);
+  if (m) return [+m[1], +m[2]];
+  if (/^https?:\/\/(maps\.app\.goo\.gl|goo\.gl)\//.test(s)) { const r = await fetch(s, { redirect: 'manual' }); const to = r.headers.get('location'); if (!to) die(`could not follow ${s}`); return where(to); }
+  for (const re of [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),(-?\d+\.\d+)/, /[?&](?:q|query|ll|center)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/]) { m = s.match(re); if (m) return [+m[1], +m[2]]; }
+  die(`no coordinates in "${s}": give "lat, lon" (right-click the campus in Google Maps and copy the numbers)`);
+}
+const [lat, lon] = await where(args.loc);
+if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) die(`coordinates out of range: ${lat}, ${lon}`);
+
+const reg = JSON.parse(fs.readFileSync(FILE, 'utf8'));
+const id = String(args.id ?? args.short ?? args.university).toLowerCase().replace(/^university of /, '').replace(/ university$/, '').normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+if (!id) die('could not make an id; pass --id');
+const host = u => { try { return new URL(u).host.replace(/^www\./, '') + new URL(u).pathname.replace(/\/$/, ''); } catch { return ''; } };
+const entry = {
+  id, university: String(args.university).trim(), ...(args.short ? { short: String(args.short).trim() } : {}), url: url.href,
+  creator: String(args.creator ?? '').trim(), handle, lat: +lat.toFixed(4), lon: +lon.toFixed(4), added: new Date().toISOString().slice(0, 10),
+};
+const i = reg.campuses.findIndex(c => c.id === id || host(c.url) === host(entry.url));
+const was = i >= 0 ? reg.campuses[i] : null;
+if (was) reg.campuses[i] = { ...was, ...entry, id: was.id, added: was.added ?? entry.added, ...(was.home ? { home: true } : {}) }; else reg.campuses.push(entry);
+console.log(`${was ? 'updated' : 'added'} ${JSON.stringify(was ? reg.campuses[i] : entry)}`);
+console.log(`${reg.campuses.length} campuses. Check it at /world/?c=${was ? was.id : id}`);
+if (!args.dry) fs.writeFileSync(FILE, JSON.stringify(reg, null, 2).replace(/\{\n\s+("id"[^}]*?)\n\s+\}/g, (_, b) => '{ ' + b.replace(/,\n\s+/g, ', ') + ' }') + '\n');

@@ -1480,3 +1480,10 @@ The first pass listed photos as viewed when the image reads had returned "media 
 - `npm run check` passes (smoke test: sign-in gates, Google/X dev sign-ins, @ names, two per address).
 - Gaps: deployed with `npm run deploy` from a laptop (GitHub deploy lacks `CLOUDFLARE_API_TOKEN`); Google and X need
   their apps and secrets; X bills per API call (one per sign-in); the leaderboard still takes free-text names.
+
+## main 2026-12-01: Campus World (/world)
+- New page `world/index.html` + `src/world.js`: painted three.js globe (Natural Earth land from world-atlas, public domain, `data/world/land-50m.json`), clouds, atmosphere glow, stars, pins from `data/world/campuses.json` (10 campuses). Drag/pinch/wheel, fly-to, `?c=<id>` deep links, glass list + card, + (Google Form, `FORM_URL` in src/world.js, empty until the form exists), "Make your own" sheet with the skill download.
+- Title menu: third button "Explore the world" (`index.html`). The game itself is untouched (no render change).
+- `skill/campus-simulator/` (SKILL.md + references): the downloadable skill; build zips it to `dist/skill/campus-simulator.zip`.
+- `tools/add_campus.mjs` + `.claude/skills/add-campus/` (the review/add pipeline). `tools/build.mjs` builds world.js as a second entry (not preloaded by the game page), copies data/world and the skill, allows them in dist.
+- Known gaps: Google Form not created yet (Chrome extension was not connected); land texture is 4096 px, so it softens when zoomed to a single city.
