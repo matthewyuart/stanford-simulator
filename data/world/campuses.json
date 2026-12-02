@@ -15,6 +15,7 @@
     { "id": "georgetown", "university": "Georgetown University", "url": "https://georgetownsimulator.netlify.app/", "creator": "larper", "handle": "gtown80", "lat": 38.9076, "lon": -77.0723, "added": "2026-12-02" },
     { "id": "penn", "university": "University of Pennsylvania", "short": "Penn", "url": "https://upennsim.com/", "creator": "Vedh Ramesh", "handle": "vedhramesh", "lat": 39.9522, "lon": -75.1932, "added": "2026-12-02" },
     { "id": "northeastern", "university": "Northeastern University", "url": "https://nusimulator.keivalya.com/", "creator": "Keivalya Pandya", "handle": "KeivalyaP", "lat": 42.3398, "lon": -71.0892, "added": "2026-12-02" },
-    { "id": "cornell", "university": "Cornell University", "url": "https://gorgetown.vercel.app/", "creator": "Noah Farb", "handle": "nfarb1", "lat": 42.4534, "lon": -76.4735, "added": "2026-12-02" }
+    { "id": "cornell", "university": "Cornell University", "url": "https://gorgetown.vercel.app/", "creator": "Noah Farb", "handle": "nfarb1", "lat": 42.4534, "lon": -76.4735, "added": "2026-12-02" },
+    { "id": "princeton", "university": "Princeton University", "url": "https://princetonsimulator.com/", "creator": "Lester Yu", "handle": "LesterYu0", "lat": 40.3431, "lon": -74.6551, "added": "2026-12-02" }
   ]
 }
