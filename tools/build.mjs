@@ -114,6 +114,9 @@ fs.writeFileSync(at('dist/world/index.html'), whtml);
   fs.writeFileSync(at('dist/skill/campus-landmarks.zip'), zip(folder(LM, 'campus-landmarks')));
   fs.copyFileSync(path.join(SIM, 'SKILL.md'), at('dist/skill/SKILL.md'));
   fs.writeFileSync(at('dist/skill/campus-landmarks.md'), lm);
+  // campus-toolkit.zip: toolkit/ (the runnable starter: data script, engine, example landmark), minus local output
+  const TK = at('toolkit'), skip = /(^|\/)(\.snaps|__pycache__|node_modules|\.DS_Store)(\/|$)|^data\/(?!sample\.json$)/;
+  if (fs.existsSync(path.join(TK, 'README.md'))) fs.writeFileSync(at('dist/skill/campus-toolkit.zip'), zip(folder(TK, 'campus-toolkit').filter(([n]) => !skip.test(n.slice('campus-toolkit/'.length)))));
 }
 
 // ---- hosting rules (Cloudflare reads these; Vercel ignores them)
@@ -134,13 +137,13 @@ fs.writeFileSync(at('dist/_headers'), `/*
   Cache-Control: public, max-age=86400
 `);
 fs.writeFileSync(at('dist/_redirects'), [ // short links to share: stanfordsimulator.com/skill downloads the skill
-  '/stanford.html / 301', '/skill /skill/campus-simulator.zip 302', '/skill/ /skill/campus-simulator.zip 302', '/landmarks /skill/campus-landmarks.zip 302', '',
+  '/stanford.html / 301', '/skill /skill/campus-simulator.zip 302', '/skill/ /skill/campus-simulator.zip 302', '/landmarks /skill/campus-landmarks.zip 302', '/toolkit /skill/campus-toolkit.zip 302', '',
 ].join('\n'));
 fs.writeFileSync(at('dist/robots.txt'), 'User-agent: *\nAllow: /\n');
 
 // ---- nothing local-only leaves this machine
 const files = (d => { const walk = p => fs.readdirSync(p, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(p, e.name)) : [path.join(p, e.name)]); return walk(d).map(f => path.relative(d, f)); })(OUT);
-const ALLOWED = /^(index\.html|world\/index\.html|data\/world\/(land-50m|campuses)\.json|skill\/(campus-simulator\.zip|campus-landmarks\.zip|campus-landmarks\.md|SKILL\.md)|_headers|_redirects|robots\.txt|og\/preview\.(jpg|mp4)|assets\/[\w.-]+-[\w]+\.(js|css)|data\/pack\/[\w.-]+)$/;
+const ALLOWED = /^(index\.html|world\/index\.html|data\/world\/(land-50m|campuses)\.json|skill\/(campus-simulator\.zip|campus-landmarks\.zip|campus-toolkit\.zip|campus-landmarks\.md|SKILL\.md)|_headers|_redirects|robots\.txt|og\/preview\.(jpg|mp4)|assets\/[\w.-]+-[\w]+\.(js|css)|data\/pack\/[\w.-]+)$/;
 const BANNED = /grasslab|treelab|fountainlab|GoogleCloudAuth|tiles3d|3d-tiles|__foliage|__fountains|skyPanel/;
 const bad = files.filter(f => !ALLOWED.test(f) || (/\.(js|css|html)$/.test(f) && BANNED.test(fs.readFileSync(path.join(OUT, f), 'utf8'))));
 if (bad.length) { console.error('LOCAL-ONLY CONTENT IN dist/:', bad); fs.rmSync(OUT, { recursive: true, force: true }); process.exit(1); }

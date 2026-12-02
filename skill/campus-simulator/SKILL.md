@@ -40,6 +40,10 @@ ES modules and three.js (pin a version, vendor it locally or import from a CDN w
 needed until shipping.
 
 ### 1. Scaffold
+Fastest start: the campus toolkit (https://stanfordsimulator.com/toolkit, MIT licensed). It already does the data
+fetch for any bounding box, terrain, batched buildings with one facade shader, trees, sky, a third-person walker and
+the snapshot/bench handles below, in a neutral clay look. Start from it, then make the look, palette, UI and
+mechanic your own (Step 0). Without it, set up the same pieces yourself:
 - `index.html` (canvas, loading bar, title markup), `src/main.js` (renderer, loop), `src/world.js` (scene),
   `tools/` (data scripts), `data/` (baked data), `labs/` (local-only tuning pages, never shipped).
 - A tiny local server with no-cache headers so edits show on reload.
