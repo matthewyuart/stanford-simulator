@@ -125,8 +125,6 @@ void main() {
   c = mix(c, vec3(0.93, 0.92, 0.86), coast * 0.45);
   vec3 v = normalize(cameraPosition - vW);
   c = light(c, normalize(vN), v);
-  // a soft sun glint on the water
-  vec3 h = normalize(uSun + v); c += (1.0 - land) * pow(max(dot(normalize(vN), h), 0.0), 60.0) * vec3(1.0, 0.9, 0.78) * 0.35;
   gl_FragColor = vec4(c, 1.0);
 }
 `;
@@ -412,6 +410,8 @@ pinsEl.addEventListener('click', e => { const b = e.target.closest('[data-id]');
 card.addEventListener('click', e => { if (e.target.closest('[data-close]')) pick(null); });
 // search: filters the list as you type (school, state, region, creator); arrows move, Enter flies there, / jumps here
 const find = $('find');
+const fitPlaceholder = () => { find.placeholder = innerWidth < 760 ? 'Search' : 'Search a school, state or creator'; };
+fitPlaceholder(); addEventListener('resize', fitPlaceholder);
 find.addEventListener('input', () => { if (find.value && $('list').classList.contains('shut')) setList(true); renderList(); });
 find.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (listHits.length) { cursor = (cursor + (e.key === 'ArrowDown' ? 1 : -1) + listHits.length) % listHits.length; markCursor(); } }
@@ -440,6 +440,14 @@ addEventListener('pointermove', e => {
 //   mid                 dots and names wherever they fit without overlapping
 //   close (< LOD_CLOSE) each dot grows into a badge in the school's colours with its letters, names beside
 const LOD_FAR = 1.8, LOD_CLOSE = 1.3;
+// a name's real on-screen width (10px Inter Light, uppercase, .2em tracking, 4px padding each side), measured once
+const measure = document.createElement('canvas').getContext('2d'), widths = new Map();
+function labelWidth(c) {
+  const t = short(c).toUpperCase(); let w = widths.get(t);
+  if (w == null) { measure.font = '300 10px Inter, system-ui, sans-serif'; w = Math.ceil(measure.measureText(t).width + t.length * 2 + 10); widths.set(t, w); }
+  return w;
+}
+document.fonts?.ready.then(() => widths.clear()); // re-measure once Inter has loaded
 const marksEl = $('marks'), regionsEl = $('regions'), markEls = new Map(), regionEls = new Map();
 const uiBlocks = [...document.querySelectorAll('.w-top > *, .w-list, .w-card')];
 const topBand = () => $('find').getBoundingClientRect().bottom + 10; // names and bubbles stay below the top row
@@ -474,14 +482,14 @@ function layoutPins() {
     if (!e) { e = el('div', 'rg'); e.append(r, el('b', '', String(ms.length))); e.addEventListener('click', () => { pick(null); flyToRegion(r); }); regionsEl.append(e); regionEls.set(r, e); }
     const v = new THREE.Vector3(); for (const c of ms) v.add(toVec(c.lat, c.lon)); v.normalize();
     const facing = v.dot(proj.copy(cp).sub(v).normalize()); proj.copy(v).project(camera);
-    const x = (proj.x * 0.5 + 0.5) * w, y = (-proj.y * 0.5 + 0.5) * h, bw = e.offsetWidth || 120, bh = 34;
-    const box = { x0: x - bw / 2, x1: x + bw / 2, y0: y - bh - 14, y1: y - 14 };
+    const x = (proj.x * 0.5 + 0.5) * w, y = (-proj.y * 0.5 + 0.5) * h, bw = e.offsetWidth || 120, bh = e.offsetHeight || 38;
+    const box = { x0: x - bw / 2 - 4, x1: x + bw / 2 + 4, y0: y - bh - 18, y1: y - 10 };
     const ok = lod === 0 && facing > 0.15 && box.y0 > band && !shown.some(o => box.x0 < o.x1 && box.x1 > o.x0 && box.y0 < o.y1 && box.y1 > o.y0);
     if (ok) shown.push(box);
-    e.classList.toggle('off', !ok); e.style.transform = `translate3d(${box.x0.toFixed(1)}px, ${box.y0.toFixed(1)}px, 0)`;
+    e.classList.toggle('off', !ok); e.style.transform = `translate3d(${(box.x0 + 4).toFixed(1)}px, ${(box.y0 + 4).toFixed(1)}px, 0)`;
   }
   // names: far shows only the hovered and picked school; mid and close place every name that fits
-  const LINE = 17, gap = lod === 2 ? 21 : 9, wOf = c => 12 + short(c).length * 9.4;
+  const LINE = 16, gap = lod === 2 ? 21 : 9, wOf = labelWidth;
   const want = campuses.filter(c => c._vis && (lod > 0 || c === picked || c === hovered))
     .sort((a, b) => (b === hovered) - (a === hovered) || (b === picked) - (a === picked) || (b.home ? 1 : 0) - (a.home ? 1 : 0) || b.versions.length - a.versions.length);
   const out = [];
@@ -541,8 +549,14 @@ function listCover() { const list = $('list'); return innerWidth >= 760 && !list
 function resize() {
   const w = innerWidth, h = innerHeight; renderer.setSize(w, h, false); camera.aspect = w / h;
   // the open campus list covers the left side on wide screens: centre the globe in the space to its right
-  const lw = listCover();
-  if (lw) camera.setViewOffset(w, h, -lw / 2, 0, w, h); else camera.clearViewOffset();
+  offTarget = listCover() / 2; // eased in frame(), so the globe glides aside when the list opens
+  applyOffset();
+}
+// the globe's sideways shift for the open list, eased on a smooth curve instead of jumping
+let offTarget = 0, offNow = 0;
+function applyOffset() {
+  const w = innerWidth, h = innerHeight;
+  if (Math.abs(offNow) > 0.25) camera.setViewOffset(w, h, -offNow, 0, w, h); else camera.clearViewOffset();
   camera.updateProjectionMatrix();
 }
 addEventListener('resize', resize); resize();
@@ -556,6 +570,7 @@ function frame(now) {
     cam.tLat = cam.lat; cam.tLon = cam.lon; cam.zT = cam.dist;
     if (fly.t >= 1) fly = null;
   } else followCamera(dt, now);
+  if (offNow !== offTarget) { offNow += (offTarget - offNow) * (1 - Math.exp(-dt * 7)); if (Math.abs(offTarget - offNow) < 0.3) offNow = offTarget; applyOffset(); }
   toVec(cam.lat, cam.lon, cam.dist, camera.position);
   camera.up.set(0, 1, 0); camera.lookAt(0, 0, 0);
   camera.near = Math.max(0.0005, (cam.dist - 1) * 0.2); camera.updateProjectionMatrix();

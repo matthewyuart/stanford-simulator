@@ -52,8 +52,10 @@
   .pin > i { flex: none; position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 3px rgb(246 238 242 / .18), 0 0 14px 2px rgb(255 226 190 / .75); transform: translate(-5px, -5px); }
   .pin.home > i { box-shadow: 0 0 0 4px rgb(246 238 242 / .24), 0 0 18px 4px rgb(255 214 162 / .9); }
   .pin > span { position: absolute; left: 0; top: 0; display: grid; }
-  .pin button { pointer-events: auto; appearance: none; border: 0; background: none; padding: 2px 4px; margin: 0; font: inherit; color: var(--ink); cursor: pointer; text-align: inherit; height: 17px; line-height: 13px;
-    white-space: nowrap; text-shadow: 0 1px 3px rgb(4 5 14 / .9), 0 0 12px rgb(4 5 14 / .6); opacity: .9; border-radius: 6px; }
+  /* names on the map: the caps style one step smaller (10px, .2em), with a dark halo so they read on any land or sea */
+  .pin button { pointer-events: auto; appearance: none; border: 0; background: none; padding: 2px 4px; margin: 0; font-family: inherit; color: var(--ink); cursor: pointer; text-align: inherit; height: 16px; line-height: 12px;
+    white-space: nowrap; opacity: .95; border-radius: 6px; text-shadow: 0 0 2px rgb(0 0 0 / .95), 0 0 6px rgb(0 0 0 / .7), 0 1px 12px rgb(0 0 0 / .5); }
+  .w-top ~ .pins button, .pins .pin button { font-size: 10px; letter-spacing: .2em; }
   .pin button:hover, .pin button:focus-visible, .pin button.on { opacity: 1; background: rgb(6 8 20 / .42); outline: none; }
   /* the campus list */
   .w-list { position: fixed; z-index: 4; left: calc(18px + var(--sl)); bottom: calc(18px + var(--sb)); width: min(420px, calc(100vw - 36px)); max-height: min(56vh, 520px); display: grid; gap: 8px; padding: 10px 10px 10px 12px; }
@@ -67,14 +69,15 @@
     background: rgb(246 238 242 / .06) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23f6eef2' stroke-width='1.2' fill='none'/%3E%3C/svg%3E") no-repeat right 10px center / 8px 5px; }
   .w-list select:hover, .w-list select:focus-visible { border-color: rgb(246 238 242 / .4); outline: none; }
   .w-list select option { color: #111; text-transform: none; letter-spacing: 0; }
-  .w-list ul { list-style: none; margin: 0; padding: 0; overflow: auto; scrollbar-width: none; display: grid; gap: 2px; align-content: start; }
+  .w-list ul { list-style: none; margin: 0; padding: 0; overflow: auto; scrollbar-width: none; display: grid; gap: 2px; align-content: start;
+    max-height: calc(min(56vh, 520px) - 64px); transition: max-height .55s var(--ease), opacity .35s ease, margin .55s var(--ease); }
   .w-list ul::-webkit-scrollbar { display: none; }
   .w-list li button { width: 100%; display: grid; gap: 1px; padding: 8px 10px; appearance: none; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .w-list li button:hover, .w-list li button:focus-visible, .w-list li button.on { background: rgb(246 238 242 / .09); outline: none; }
   .w-list li b { font-weight: 300; font-size: 14px; }
   .w-list li small { font-size: 12px; opacity: .55; }
   .w-list { grid-template-rows: auto 1fr; }
-  .w-list.shut { grid-template-rows: auto; } .w-list.shut ul { display: none; }
+  .w-list.shut ul { max-height: 0; opacity: 0; margin-top: -8px; pointer-events: none; }
   /* region headers in the list: click to fly to the region */
   .w-list li.rh button { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 10px 4px; opacity: .55; }
   .w-list li.rh:first-child button { padding-top: 2px; }
@@ -126,15 +129,18 @@
   .w-sheet .small { font-size: 12px; opacity: .6; }
   .w-card .label { opacity: .6; }
   @media (max-width: 760px) {
-    .w-top { left: calc(14px + var(--sl)); right: calc(12px + var(--sr)); grid-template-columns: 1fr auto; row-gap: 10px; }
-    .w-title { white-space: normal; max-width: 7.5em; line-height: 1.5; }
-    .w-search { grid-column: 1 / -1; grid-row: 2; }
-    .w-top .right { gap: 6px; } #discord { display: none; }
+    /* phones: one row of search, Discord and +; the title and Make your own step aside (Make your own is one tap away in +) */
+    .w-top { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); grid-template-columns: 1fr auto; gap: 8px; }
+    .w-title, #make { display: none; }
+    .w-top .right { gap: 6px; }
     .w-top .btn:not(.round) { padding: 0 14px; }
-    .w-fade { height: calc(170px + var(--st)); }
-    .w-foot { left: 0; right: 0; text-align: center; font-size: 10px; bottom: calc(112px + var(--sb)); }
+    .w-fade { height: calc(120px + var(--st)); }
+    /* the bottom panel always spans the screen, open or shut; the disclaimer sits under it */
+    .w-list { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); width: auto; bottom: calc(26px + var(--sb)); }
+    .w-list ul { max-height: 40vh; }
+    .w-foot { left: 0; right: 0; text-align: center; font-size: 10px; bottom: calc(8px + var(--sb)); }
     .rg { padding: 6px 11px 6px 13px; }
-    .w-list { max-height: 46vh; } .w-card { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); bottom: calc(12px + var(--sb)); width: auto; }
+    .w-card { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); bottom: calc(26px + var(--sb)); width: auto; }
   }
 </style>
 </head><body>
