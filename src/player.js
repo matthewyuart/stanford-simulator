@@ -498,7 +498,7 @@ export function remoteStudent(scene, seed, look) {
   };
 }
 
-export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, bikeColor = null, hood = false, look = null }) {
+export function createAvatar({ scene, ground, spotFree = () => true, inWater = () => false, seed = 11, bikeColor = null, hood = false, look = null }) {
   const st = buildStudent(seed, look ?? storedLook()), bk = buildBike(bikeColor ?? FRAMES[0]);
   const { B } = st, K = bk.B, G = bk.G;
   scene.add(st.mesh, bk.mesh);
@@ -575,7 +575,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
     // the customiser: swaps the student's geometry in place (same mesh, bones, pose and bike), so it is fine on every click
     setLook(s) { return st.setLook(s); },
     mount() {
-      if (mode !== 'foot' || !pos || dist() > 2.0) return false;
+      if (mode !== 'foot' || !pos || dist() > 2.0 || inWater(pos.x, pos.z) || inWater(bike.x, bike.z)) return false;
       mode = 'mount'; m = 0; wantOff = false;
       toBikeLocal(riderPos.copy(pos), startOff); startYaw = Math.atan2(Math.sin(footFacing - bike.yaw), Math.cos(footFacing - bike.yaw));
       fwdOf(bike.yaw, tmp); pos.set(bike.x + tmp.x * FRONT, bike.y, bike.z + tmp.z * FRONT);
@@ -591,7 +591,7 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
     hop() { if (mode === 'ride' && bike.hopY === 0 && bike.hopV === 0) bike.hopV = 4.3; }, // ~0.42 m clear of the ground
     // B: the bike arrives parked beside you (the nearest free spot: right side first, ready to mount)
     whistle(instant = false) {
-      if (mode !== 'foot' || !pos) return false;
+      if (mode !== 'foot' || !pos || inWater(pos.x, pos.z)) return false;
       const f = footFacing, c0 = Math.cos(f), s0 = Math.sin(f), tries = [];
       // [right, forward] offsets in the player's frame + bike yaw: right side first (you stand at its kickstand
       // side, ready to mount), then left (turned round so the kickstand side still faces you), behind, ahead
@@ -606,7 +606,8 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
           return true;
         }
       }
-      park(pos.x, pos.z, f); bike.pop = instant ? 1 : 0; // nowhere free: drop it right here
+      if (!spotFree(pos.x, pos.z, pos)) return false;
+      park(pos.x, pos.z, f); bike.pop = instant ? 1 : 0; // nowhere else free on dry land: drop it right here
       return true;
     },
     // keep the walking player out of the parked bike (a capsule between the hubs)
@@ -682,10 +683,15 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
       if (mode === 'mount') { m = Math.min(1, m + dt / MOUNT_T); if (m >= 1) mode = 'ride'; }
       if (mode === 'dismount') {
         m = Math.max(0.45, m - dt * 0.55 / DISMOUNT_T);
-        if (m <= 0.45) { // standing beside the parked bike: hand control back to walking
+        if (m <= 0.45) { // standing beside the parked bike: hand control back to walking (avoid stepping off into deep water)
           mode = 'foot'; standW = 1; bike.v = 0; bike.stand = 0;
-          qY.setFromAxisAngle(_y.set(0, 1, 0), bike.yaw); tmp2.copy(STAND).applyQuaternion(qY);
-          pos.set(bike.x + tmp2.x, ground(bike.x + tmp2.x, bike.z + tmp2.z, bike.y), bike.z + tmp2.z);
+          qY.setFromAxisAngle(_y.set(0, 1, 0), bike.yaw);
+          let dx = 0, dz = 0;
+          for (const sg of [1, -1]) {
+            tmp2.set(STAND.x * sg, STAND.y, STAND.z).applyQuaternion(qY);
+            if (!inWater(bike.x + tmp2.x, bike.z + tmp2.z)) { dx = tmp2.x; dz = tmp2.z; break; }
+          }
+          pos.set(bike.x + dx, ground(bike.x + dx, bike.z + dz, bike.y), bike.z + dz);
           s.vel?.set(0, 0, 0); footFacing = bike.yaw;
         }
       }
@@ -804,9 +810,10 @@ export function createAvatar({ scene, ground, spotFree = () => true, seed = 11, 
       st.mesh.updateMatrixWorld(true);
 
       // hint
-      const near = mode === 'foot' && dist() <= 2.0;
+      const dry = !inWater(pos.x, pos.z) && fm !== 'swim';
+      const near = dry && mode === 'foot' && dist() <= 2.0 && !inWater(bike.x, bike.z);
       const key = a => window.triton.settings?.label(a) ?? '';
-      setHint(mode === 'ride' ? (Math.abs(bike.v) < 0.5 ? `<b>${key('ride')}</b> &nbsp;get off` : '') : near ? `<b>${key('ride')}</b> &nbsp;ride` : mode === 'foot' && dist() > 25 ? `<b>${key('bike')}</b> &nbsp;call your bike` : '');
+      setHint(mode === 'ride' ? (Math.abs(bike.v) < 0.5 ? `<b>${key('ride')}</b> &nbsp;get off` : '') : near ? `<b>${key('ride')}</b> &nbsp;ride` : dry && mode === 'foot' && dist() > 25 ? `<b>${key('bike')}</b> &nbsp;call your bike` : '');
     },
     // the character's chest, for the foliage camera fade
     chest(out) { return out.copy(B.hips.position).add(_off.set(0, 0.32, 0.04)).applyQuaternion(riderQ).add(riderPos); },
