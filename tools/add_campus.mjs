@@ -3,7 +3,9 @@
 //   node tools/add_campus.mjs --university "Harvard University" --url https://... --creator "Devin" --handle @dev1niscoool --loc "<where>"
 //   --loc takes "42.3744, -71.1169", or a Google Maps link (…/@42.37,-71.11,15z, …!3d42.37!4d-71.11, ?q=42.37,-71.11;
 //   maps.app.goo.gl short links are followed). Optional: --id harvard (default: from the name), --short "Harvard",
-//   --school <id> (make it a version of that school), --dry.
+//   --school <id> (make it a version of that school), --where "Ohio" or "Ontario, Canada" (state or region, country:
+//   it decides the map region), --colors "#BB0000,#666666" (school primary, secondary: pin and badge),
+//   --abbr OSU (the badge's letters, up to 5; default: initials), --dry.
 // Same link again = an update, not a duplicate. A new link for a school that is already on the map becomes another
 // version of it (same pin; the card lists Version 1, Version 2 ... in the order they were added).
 // Then `npm run check` and push.
@@ -38,7 +40,11 @@ const host = u => { try { return new URL(u).host.replace(/^www\./, '') + new URL
 const entry = {
   id, university: String(args.university).trim(), ...(args.short ? { short: String(args.short).trim() } : {}), url: url.href,
   creator: String(args.creator ?? '').trim(), handle, lat: +lat.toFixed(4), lon: +lon.toFixed(4), added: new Date().toISOString().slice(0, 10),
+  ...(args.where ? { where: String(args.where).trim() } : {}),
+  ...(args.abbr ? { abbr: String(args.abbr).trim().slice(0, 5) } : {}),
 };
+if (args.colors) { const cs = String(args.colors).split(',').map(x => x.trim()); if (!cs.every(x => /^#[0-9a-fA-F]{6}$/.test(x))) die('--colors wants "#rrggbb,#rrggbb"'); entry.colors = cs.slice(0, 2); }
+if (!entry.where) console.warn('add_campus: no --where given; the map files it by position only. Add --where "State" or "Region, Country".');
 const i = reg.campuses.findIndex(c => host(c.url) === host(entry.url));
 const was = i >= 0 ? reg.campuses[i] : null;
 const sib = !was && (reg.campuses.find(c => (c.school || c.id) === (args.school || id)) ?? reg.campuses.find(c => c.id === id));
@@ -46,9 +52,9 @@ if (was) reg.campuses[i] = { ...was, ...entry, id: was.id, added: was.added ?? e
 else if (sib) { // another simulator of a school that is already on the map: a new version on the same dot
   const school = sib.school || sib.id; sib.school = school;
   let n = 2; while (reg.campuses.some(c => c.id === `${school}-${n}`)) n++;
-  Object.assign(entry, { id: args.id && args.id !== id ? args.id : `${school}-${n}`, school, university: sib.university, lat: sib.lat, lon: sib.lon, ...(sib.short ? { short: sib.short } : {}) });
+  Object.assign(entry, { id: args.id && args.id !== id ? args.id : `${school}-${n}`, school, university: sib.university, lat: sib.lat, lon: sib.lon, ...(sib.short ? { short: sib.short } : {}), ...(sib.where ? { where: sib.where } : {}), ...(sib.colors ? { colors: sib.colors } : {}) });
   reg.campuses.push(entry);
 } else reg.campuses.push(entry);
 console.log(`${was ? 'updated' : sib ? `added as another version of ${entry.school}:` : 'added'} ${JSON.stringify(was ? reg.campuses[i] : entry)}`);
 console.log(`${reg.campuses.length} simulators. Check it at /world/?c=${was ? was.id : entry.id}`);
-if (!args.dry) fs.writeFileSync(FILE, JSON.stringify(reg, null, 2).replace(/\{\n\s+("id"[^}]*?)\n\s+\}/g, (_, b) => '{ ' + b.replace(/,\n\s+/g, ', ') + ' }') + '\n');
+if (!args.dry) fs.writeFileSync(FILE, JSON.stringify(reg, null, 2).replace(/\{\n\s+("id"[^}]*?)\n\s+\}/g, (_, b) => '{ ' + b.replace(/\s*\n\s*/g, ' ') + ' }') + '\n');

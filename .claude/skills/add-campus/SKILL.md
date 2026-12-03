@@ -31,9 +31,12 @@ Never add a campus the user has not approved.
 
 ## 3. Add it
 ```bash
-node tools/add_campus.mjs --university "University of Toronto" --url https://uoftsimulator.com --creator "Kabir" --handle @fund_kabir --loc "43.6629, -79.3957"
+node tools/add_campus.mjs --university "University of Toronto" --url https://uoftsimulator.com --creator "Kabir" --handle @fund_kabir \
+  --loc "43.6629, -79.3957" --where "Ontario, Canada" --colors "#1E3765,#FFFFFF" --abbr UofT
 ```
-Same link again updates the entry. A new link for a school already on the map becomes another version of it (same
+Always give `--where` (US state, or "Region, Country": it puts the school in its map region and list group) and
+`--colors` (the school's official primary and secondary hex colours: pin, badge and list dot). `--abbr` sets the badge's
+letters when the initials read badly (up to 5). Same link again updates the entry. A new link for a school already on the map becomes another version of it (same
 pin; the card shows "Visit version 1", "Visit version 2" ... in the order added). `--dry` prints without writing.
 To remove a campus, delete its line from `data/world/campuses.json`.
 

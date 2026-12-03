@@ -200,11 +200,15 @@ halo.renderOrder = 2; scene.add(halo);
   scene.add(new THREE.Points(g, new THREE.PointsMaterial({ size: 1.6, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false })));
 }
 // beacons: a thin warm light standing on each campus (instanced, so hundreds cost one draw)
-const BEAM_H = 0.05;
+const BEAM_H = 0.05; let beams = null;
 const beamGeo = new THREE.CylinderGeometry(0.0016, 0.0016, 1, 6, 1, true).translate(0, 0.5, 0);
 const beamMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, ...ADD,
-  vertexShader: `varying float vY; void main() { vY = uv.y; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
-  fragmentShader: `varying float vY; void main() { vec3 c = vec3(1.0, 0.86, 0.66) * (1.0 - vY) * 0.9; gl_FragColor = vec4(c, c.r); }` });
+  vertexShader: `varying float vY; varying vec3 vC; void main() { vY = uv.y; vC = vec3(1.0, 0.86, 0.66);
+#ifdef USE_INSTANCING_COLOR
+  vC = mix(vC, instanceColor, 0.65);
+#endif
+  gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `varying float vY; varying vec3 vC; void main() { vec3 c = vC * (1.0 - vY) * 0.9; gl_FragColor = vec4(c, max(c.r, max(c.g, c.b))); }` });
 
 // ---------------------------------------------------------------- camera rig
 const cam = { lat: 34, lon: -98, dist: 7.5, vLat: 0, vLon: 0, tLat: 34, tLon: -98, zT: 7.5 };
@@ -223,6 +227,7 @@ const homeDist = () => {
 };
 const ease = t => t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
 function flyTo(lat, lon, dist, ms = 1800) {
+  lastInput = performance.now();
   const dl = ((lon - cam.lon) % 360 + 540) % 360 - 180;
   const a = toVec(cam.lat, cam.lon), b = toVec(lat, lon), ang = Math.acos(Math.min(1, Math.max(-1, a.dot(b)))) * R2D;
   fly = { from: { lat: cam.lat, lon: cam.lon, dist: cam.dist }, to: { lat, lon: cam.lon + dl, dist }, t: 0, ms: ms * (0.6 + Math.min(1, ang / 90) * 0.5), hop: Math.min(1.4, ang / 70) * 0.6 };
@@ -287,7 +292,7 @@ const followCamera = (dt, now) => {
     const f = Math.exp(-dt * GLIDE); cam.vLon *= f; cam.vLat *= f;
     cam.tLon += cam.vLon * dt; cam.tLat += cam.vLat * dt;
     if (Math.abs(cam.tLat) > 80) { cam.tLat = Math.sign(cam.tLat) * 80; cam.vLat = 0; }
-    if (!picked && now - lastInput > 6000) cam.tLon += dt * 2.2 * Math.min(1, (now - lastInput - 6000) / 3000); // idle drift
+    if (!picked && !fly && cam.dist > LOD_FAR && now - lastInput > 8000) cam.tLon += dt * 1.6 * Math.min(1, (now - lastInput - 8000) / 3000); // idle drift, only when zoomed out
   }
   const k = 1 - Math.exp(-dt * FOLLOW), kz = 1 - Math.exp(-dt * ZOOM_FOLLOW);
   cam.lon += (cam.tLon - cam.lon) * k; cam.lat += (cam.tLat - cam.lat) * k; cam.dist += (cam.zT - cam.dist) * kz;
@@ -299,16 +304,74 @@ const pinsEl = $('pins'), ulEl = $('list-ul'), card = $('card');
 let groups = []; const pinEls = new Map(); // member ids -> its pin element
 const proj = new THREE.Vector3(), camDir = new THREE.Vector3(), nrm = new THREE.Vector3();
 
-function renderList(q = '') {
-  ulEl.textContent = '';
-  const f = q.trim().toLowerCase();
-  for (const c of campuses) {
-    if (f && !`${c.university} ${short(c)} ${c.versions.map(v => `${v.creator} ${v.handle}`).join(' ')}`.toLowerCase().includes(f)) continue;
-    const li = el('li'), b = el('button'); b.dataset.id = c.id; if (picked === c) b.classList.add('on');
-    const who = v => v.creator ? `${v.creator}${v.handle ? '  @' + v.handle : ''}` : v.handle ? '@' + v.handle : '';
-    b.append(el('b', '', c.university), el('small', '', c.home ? 'You are here' : c.versions.length > 1 ? `${c.versions.length} versions · ${c.versions.map(v => v.creator || '@' + v.handle).join(', ')}` : who(c.versions[0])));
-    li.append(b); ulEl.append(li);
+// regions: the list's groups and the far-out bubbles, from each school's `where` (state, or region + country)
+const REGIONS = ['West Coast', 'Texas', 'South', 'Midwest', 'Northeast', 'Canada', 'Europe', 'Asia', 'Elsewhere'];
+const STATE_REGION = {
+  'West Coast': ['California', 'Washington', 'Oregon', 'Nevada', 'Arizona', 'Utah', 'Colorado', 'Hawaii', 'Alaska', 'Idaho', 'Montana', 'Wyoming', 'New Mexico'],
+  Texas: ['Texas', 'Oklahoma'],
+  South: ['Louisiana', 'Alabama', 'Georgia', 'Florida', 'South Carolina', 'North Carolina', 'Tennessee', 'Virginia', 'Washington, D.C.', 'Mississippi', 'Arkansas', 'Kentucky', 'West Virginia', 'Maryland', 'Delaware'],
+  Midwest: ['Illinois', 'Michigan', 'Wisconsin', 'Ohio', 'Indiana', 'Minnesota', 'Iowa', 'Missouri', 'Kansas', 'Nebraska', 'North Dakota', 'South Dakota'],
+  Northeast: ['Massachusetts', 'New York', 'New Jersey', 'Pennsylvania', 'Connecticut', 'Rhode Island', 'New Hampshire', 'Vermont', 'Maine'],
+};
+const EUROPE = /\b(UK|England|Scotland|Wales|Ireland|France|Germany|Spain|Italy|Netherlands|Switzerland|Sweden|Denmark|Norway|Finland|Portugal|Austria|Belgium|Poland|Greece)\b/;
+const ASIA = /\b(India|China|Japan|Korea|Singapore|Taiwan|Hong Kong|Vietnam|Thailand|Malaysia|Indonesia|Philippines|Pakistan|Bangladesh|UAE|Israel)\b/;
+function regionOf(c) {
+  const w = c.where || '';
+  for (const [r, states] of Object.entries(STATE_REGION)) if (states.includes(w)) return r;
+  if (/Canada\b/.test(w)) return 'Canada';
+  if (EUROPE.test(w)) return 'Europe';
+  if (ASIA.test(w)) return 'Asia';
+  if (c.lon < -100 && c.lat > 25 && c.lat < 50) return 'West Coast'; // no `where`: a rough guess from the position
+  return 'Elsewhere';
+}
+// a badge's letters: an explicit `abbr`, a short name of up to 4 letters, or the initials of the full name
+const abbr = c => {
+  if (c.abbr) return c.abbr;
+  const s = short(c); if (s.length <= 4) return s.toUpperCase();
+  return c.university.split(/[\s–-]+/).filter(w => !/^(of|the|at|and|in)$/i.test(w)).map(w => w[0]).join('').toUpperCase().slice(0, 4);
+};
+const lum = h => { const n = parseInt(h.slice(1), 16), f = v => { v /= 255; return v <= 0.04 ? v / 12.9 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(n >> 16) + 0.7152 * f((n >> 8) & 255) + 0.0722 * f(n & 255); };
+const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+function paint(c) { // --c1 fill, --c2 ring, --ct badge text (the second colour if it reads on the first, else white or near-black)
+  const [c1, c2] = Array.isArray(c.colors) && c.colors.every(x => /^#[0-9a-f]{6}$/i.test(x)) ? c.colors : ['#f6eef2', '#9aa3b8'];
+  const ct = contrast(c1, c2) >= 3 ? c2 : contrast(c1, '#ffffff') >= contrast(c1, '#111111') ? '#ffffff' : '#111111';
+  return { c1, c2: c2.toLowerCase() === c1.toLowerCase() ? '#ffffff' : c2, ct };
+}
+
+const norm = s => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+const haystack = c => norm(`${c.university} ${short(c)} ${abbr(c)} ${c.where || ''} ${c.region} ${c.versions.map(v => `${v.creator} ${v.handle}`).join(' ')}`);
+let listHits = [], cursor = -1; // the rows the search shows, in order; the keyboard's highlighted one
+function renderList(q = $('find').value) {
+  ulEl.textContent = ''; listHits = [];
+  const f = norm(q.trim()), words = f.split(/\s+/).filter(Boolean);
+  const who = v => v.creator ? `${v.creator}${v.handle ? '  @' + v.handle : ''}` : v.handle ? '@' + v.handle : '';
+  for (const r of REGIONS) {
+    const rows = campuses.filter(c => c.region === r && words.every(w => c._hay.includes(w)));
+    if (!rows.length) continue;
+    const h = el('li', 'rh'), hb = el('button'); hb.dataset.region = r; hb.append(el('span', '', r), el('span', '', String(rows.length))); h.append(hb); ulEl.append(h);
+    for (const c of rows) {
+      const li = el('li'), b = el('button'); b.dataset.id = c.id; if (picked === c) b.classList.add('on');
+      const { c1, c2 } = paint(c), dot = el('i'); dot.style.setProperty('--c1', c1); dot.style.setProperty('--c2', c2);
+      const sub = c.home ? 'You are here' : c.versions.length > 1 ? `${c.versions.length} versions · ${c.versions.map(v => v.creator || '@' + v.handle).join(', ')}` : who(c.versions[0]);
+      b.append(dot, el('b', '', c.university), el('small', '', [c.where, sub].filter(Boolean).join(' · ')));
+      li.append(b); ulEl.append(li); listHits.push(c);
+    }
   }
+  if (!listHits.length) ulEl.append(el('li', 'empty', 'No campus matches. Know one? Press + to add it.'));
+  cursor = words.length && listHits.length ? 0 : -1; markCursor();
+}
+function markCursor() {
+  ulEl.querySelectorAll('li.cur').forEach(li => li.classList.remove('cur'));
+  const c = listHits[cursor]; if (!c) return;
+  const li = ulEl.querySelector(`[data-id="${CSS.escape(c.id)}"]`)?.parentElement; li?.classList.add('cur'); li?.scrollIntoView({ block: 'nearest' });
+}
+function flyToRegion(r) { // fit the region's schools in view
+  const ms = campuses.filter(c => c.region === r); if (!ms.length) return;
+  const v = new THREE.Vector3(); for (const c of ms) v.add(toVec(c.lat, c.lon));
+  v.normalize(); let spread = 0; for (const c of ms) spread = Math.max(spread, Math.acos(Math.min(1, toVec(c.lat, c.lon).dot(v))));
+  const lat = Math.asin(v.y) * R2D, lon = Math.atan2(v.z, -v.x) * R2D - 180;
+  const vf = camera.fov * D2R / 2, hf = Math.atan(Math.tan(vf) * (innerWidth - listCover()) / innerHeight), half = Math.min(vf, hf) * 0.8, t = Math.max(spread + 2 * D2R, 3 * D2R);
+  flyTo(lat, ((lon + 540) % 360) - 180, Math.max(1.16, Math.min(LOD_FAR - 0.05, Math.cos(t) + Math.sin(t) / Math.tan(half))));
 }
 function pick(c, { fly: doFly = true } = {}) {
   picked = c; document.body.classList.toggle('picked', !!c);
@@ -336,22 +399,45 @@ function pick(c, { fly: doFly = true } = {}) {
   card.append(el('div', 'label', many ? `${c.versions.length} campus simulators` : 'Campus simulator'), el('h2', '', c.university), ...credits, foot);
   card.classList.remove('hidden');
 }
-ulEl.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(campuses.find(c => c.id === b.dataset.id)); });
+ulEl.addEventListener('click', e => {
+  const r = e.target.closest('[data-region]'); if (r) { pick(null); flyToRegion(r.dataset.region); return; }
+  const b = e.target.closest('[data-id]'); if (b) pick(campuses.find(c => c.id === b.dataset.id));
+});
 pinsEl.addEventListener('click', e => { const b = e.target.closest('[data-id]'); if (b) pick(campuses.find(c => c.id === b.dataset.id)); });
 card.addEventListener('click', e => { if (e.target.closest('[data-close]')) pick(null); });
-$('find').addEventListener('input', e => renderList(e.target.value));
+// search: filters the list as you type (school, state, region, creator); arrows move, Enter flies there, / jumps here
+const find = $('find');
+find.addEventListener('input', () => { if (find.value && $('list').classList.contains('shut')) { $('list').classList.remove('shut'); resize(); } renderList(); });
+find.addEventListener('keydown', e => {
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (listHits.length) { cursor = (cursor + (e.key === 'ArrowDown' ? 1 : -1) + listHits.length) % listHits.length; markCursor(); } }
+  else if (e.key === 'Enter') { const c = listHits[Math.max(0, cursor)]; if (c) { pick(c); find.blur(); } }
+  else if (e.key === 'Escape') { if (find.value) { find.value = ''; renderList(); } else find.blur(); e.stopPropagation(); }
+});
+addEventListener('keydown', e => { if (e.key === '/' && document.activeElement !== find && !e.metaKey && !e.ctrlKey) { e.preventDefault(); find.focus(); find.select(); } });
 $('list-head').addEventListener('click', () => { $('list').classList.toggle('shut'); resize(); });
 if (innerWidth < 760) $('list').classList.add('shut');
 
-function pickAt(x, y) { // a click on the globe near a pin picks it; elsewhere it lets go of the picked campus
-  let best = null, bd = 28;
-  for (const g of groups) for (const c of g.members) { const d = Math.hypot(c._sx - x, c._sy - y); if (c._vis && d < bd) { bd = d; best = c; } }
+function pickAt(x, y) { // a click on the globe near a school picks it; elsewhere it lets go of the picked campus
+  const best = nearest(x, y, 22);
   if (best) pick(best); else if (picked) pick(null);
 }
+function nearest(x, y, r) { let best = null, bd = r; for (const c of campuses) { const d = Math.hypot(c._sx - x, c._sy - y); if (c._vis && d < bd) { bd = d; best = c; } } return best; }
+let hovered = null;
+addEventListener('pointermove', e => {
+  if (pointers.size || e.target !== canvas) { if (hovered && e.target !== canvas) hovered = null; return; }
+  hovered = nearest(e.clientX, e.clientY, 14); canvas.style.cursor = hovered ? 'pointer' : '';
+});
 
+// Levels of detail (by camera distance from the centre; the globe's radius is 1):
+//   far   (> LOD_FAR)   coloured dots and a bubble per region with its count; names only for the hovered and picked school
+//   mid                 dots and names wherever they fit without overlapping
+//   close (< LOD_CLOSE) each dot grows into a badge in the school's colours with its letters, names beside
+const LOD_FAR = 1.8, LOD_CLOSE = 1.3;
+const marksEl = $('marks'), regionsEl = $('regions'), markEls = new Map(), regionEls = new Map();
+const uiBlocks = [...document.querySelectorAll('.w-top > *, .w-top .right > *, .w-search, .w-list, .w-card, .w-head h1')];
 function layoutPins() {
-  camera.getWorldDirection(camDir);
-  const w = innerWidth, h = innerHeight, cp = camera.position;
+  const w = innerWidth, h = innerHeight, cp = camera.position, d = cam.dist;
+  const lod = d > LOD_FAR ? 0 : d > LOD_CLOSE ? 1 : 2;
   for (const c of campuses) {
     toVec(c.lat, c.lon, 1, nrm);
     const facing = nrm.dot(proj.copy(cp).sub(nrm).normalize());
@@ -359,37 +445,68 @@ function layoutPins() {
     c._sx = (proj.x * 0.5 + 0.5) * w; c._sy = (-proj.y * 0.5 + 0.5) * h;
     c._vis = facing > 0.02 && proj.z < 1; c._a = Math.min(1, (facing - 0.02) * 6);
   }
-  // dots closer than 12 px stack their names in one pin (Boston: MIT and Harvard). Names then take the first free spot
-  // (right, left, above, below of the dot); a name with no room hides until you zoom in, its dot stays. Picked and home go first.
-  const out = [], LINE = 17, wOf = c => 12 + short(c).length * 9.4;
-  const order = campuses.filter(c => c._vis).sort((a, b) => (b === picked) - (a === picked) || (b.home ? 1 : 0) - (a.home ? 1 : 0));
-  for (const c of order) {
-    const g = out.find(g => Math.hypot(g.x - c._sx, g.y - c._sy) < 12);
+  // markers
+  for (const c of campuses) {
+    let m = markEls.get(c.id);
+    if (!m) {
+      m = el('div', 'mk'); const i = el('i', '', abbr(c)), p = paint(c);
+      m.style.setProperty('--c1', p.c1); m.style.setProperty('--c2', p.c2); m.style.setProperty('--ct', p.ct);
+      if (abbr(c).length > 4) m.classList.add('long');
+      m.append(i); marksEl.append(m); markEls.set(c.id, m);
+    }
+    m.style.transform = `translate3d(${c._sx.toFixed(1)}px, ${c._sy.toFixed(1)}px, 0)`;
+    m.style.opacity = c._vis ? c._a.toFixed(2) : '0';
+    m.classList.toggle('big', lod === 2); m.classList.toggle('on', picked === c || hovered === c);
+  }
+  // region bubbles (far only), at the centre of their schools, skipped when two would overlap
+  const shown = [];
+  for (const r of REGIONS) {
+    const ms = campuses.filter(c => c.region === r); let e = regionEls.get(r);
+    if (!ms.length) { e?.classList.add('off'); continue; }
+    if (!e) { e = el('div', 'rg'); e.append(r, el('b', '', String(ms.length))); e.addEventListener('click', () => { pick(null); flyToRegion(r); }); regionsEl.append(e); regionEls.set(r, e); }
+    const v = new THREE.Vector3(); for (const c of ms) v.add(toVec(c.lat, c.lon)); v.normalize();
+    const facing = v.dot(proj.copy(cp).sub(v).normalize()); proj.copy(v).project(camera);
+    const x = (proj.x * 0.5 + 0.5) * w, y = (-proj.y * 0.5 + 0.5) * h, bw = e.offsetWidth || 120, bh = 34;
+    const box = { x0: x - bw / 2, x1: x + bw / 2, y0: y - bh - 14, y1: y - 14 };
+    const ok = lod === 0 && facing > 0.15 && !shown.some(o => box.x0 < o.x1 && box.x1 > o.x0 && box.y0 < o.y1 && box.y1 > o.y0);
+    if (ok) shown.push(box);
+    e.classList.toggle('off', !ok); e.style.transform = `translate3d(${box.x0.toFixed(1)}px, ${box.y0.toFixed(1)}px, 0)`;
+  }
+  // names: far shows only the hovered and picked school; mid and close place every name that fits
+  const LINE = 17, gap = lod === 2 ? 21 : 9, wOf = c => 12 + short(c).length * 9.4;
+  const want = campuses.filter(c => c._vis && (lod > 0 || c === picked || c === hovered))
+    .sort((a, b) => (b === hovered) - (a === hovered) || (b === picked) - (a === picked) || (b.home ? 1 : 0) - (a.home ? 1 : 0) || b.versions.length - a.versions.length);
+  const out = [];
+  for (const c of want) {
+    const g = out.find(g => Math.hypot(g.x - c._sx, g.y - c._sy) < (lod === 2 ? 30 : 12));
     if (g) g.members.push(c); else out.push({ x: c._sx, y: c._sy, members: [c] });
   }
-  const placed = out.map(g => ({ x0: g.x - 7, x1: g.x + 7, y0: g.y - 7, y1: g.y + 7 })); // every dot is an obstacle
+  const r0 = lod === 2 ? 18 : 7;
+  const placed = campuses.filter(c => c._vis).map(c => ({ x0: c._sx - r0, x1: c._sx + r0, y0: c._sy - r0, y1: c._sy + r0 })); // every marker is an obstacle
+  for (const b of shown) placed.push(b);
+  for (const e of uiBlocks) { if (e.classList.contains('hidden')) continue; const r = e.getBoundingClientRect(); if (r.width) placed.push({ x0: r.left - 6, x1: r.right + 6, y0: r.top - 6, y1: r.bottom + 6 }); } // names keep clear of the panels
   const free = r => placed.every(p => r.x1 < p.x0 || r.x0 > p.x1 || r.y1 < p.y0 || r.y0 > p.y1);
   for (const g of out) {
-    const w = Math.max(...g.members.map(wOf)), h = LINE * g.members.length;
-    g.spot = null;
-    for (const [dx, dy, side] of [[8, -9, 'r'], [-8 - w, -9, 'l'], [-w / 2, -14 - h, 'u'], [-w / 2, 10, 'd']]) {
-      const r = { x0: g.x + dx, x1: g.x + dx + w, y0: g.y + dy, y1: g.y + dy + h };
-      if (free(r)) { placed.push(r); g.spot = side; g.dx = dx; g.dy = dy; break; }
+    const gw = Math.max(...g.members.map(wOf)), gh = LINE * g.members.length; g.spot = null;
+    const forced = g.members.includes(hovered) || g.members.includes(picked);
+    for (const [dx, dy, side] of [[gap, -9, 'r'], [-gap - gw, -9, 'l'], [-gw / 2, -gap - 6 - gh, 'u'], [-gw / 2, gap, 'd']]) {
+      const r = { x0: g.x + dx, x1: g.x + dx + gw, y0: g.y + dy, y1: g.y + dy + gh };
+      if (free(r) || (forced && side === 'd')) { placed.push(r); g.spot = side; g.dx = dx; g.dy = dy; break; }
     }
   }
   const live = new Set();
   for (const g of out) {
     const key = g.members.map(c => c.id).sort().join('+'); live.add(key);
-    let d = pinEls.get(key);
-    if (!d) {
-      d = el('div', 'pin' + (g.members.some(c => c.home) ? ' home' : '')); const names = el('span');
+    let el2 = pinEls.get(key);
+    if (!el2) {
+      el2 = el('div', 'pin'); const names = el('span');
       for (const c of [...g.members].sort((a, b) => short(a).localeCompare(short(b)))) { const b = el('button', '', short(c)); b.dataset.id = c.id; names.append(b); }
-      d.append(el('i'), names); pinsEl.append(d); pinEls.set(key, d);
+      el2.append(names); pinsEl.append(el2); pinEls.set(key, el2);
     }
-    for (const b of d.querySelectorAll('button')) b.classList.toggle('on', !!picked && b.dataset.id === picked.id);
-    g.el = d;
+    for (const b of el2.querySelectorAll('button')) b.classList.toggle('on', (!!picked && b.dataset.id === picked.id) || (!!hovered && b.dataset.id === hovered.id));
+    g.el = el2;
   }
-  for (const [k, d] of pinEls) if (!live.has(k)) { d.remove(); pinEls.delete(k); }
+  for (const [k, e] of pinEls) if (!live.has(k)) { e.remove(); pinEls.delete(k); }
   groups = out;
   for (const g of groups) {
     g.el.style.transform = `translate3d(${g.x.toFixed(1)}px, ${g.y.toFixed(1)}px, 0)`; g.el.style.opacity = Math.max(...g.members.map(c => c._a)).toFixed(2);
@@ -443,6 +560,7 @@ function frame(now) {
   halo.quaternion.copy(camera.quaternion); halo.scale.setScalar(rs * 2.2); haloMat.uniforms.uRs.value = rs / (rs * 2.2);
   haloMat.uniforms.uSun2.value.set(-0.5, 0.45).normalize();
   halo.visible = cam.dist > 1.08;
+  if (beams) beams.visible = cam.dist > LOD_FAR; // the light beams read from afar; up close they look like streaks
   renderer.render(scene, camera);
   layoutPins();
   requestAnimationFrame(frame);
@@ -461,15 +579,15 @@ const bySchool = new Map();
 for (const e of entries) {
   const k = e.school || e.id, s = bySchool.get(k);
   if (s) { s.versions.push(e); if (e.home) s.home = true; }
-  else bySchool.set(k, { id: k, university: e.university, short: e.short, lat: e.lat, lon: e.lon, home: !!e.home, versions: [e] });
+  else bySchool.set(k, { id: k, university: e.university, short: e.short, abbr: e.abbr, where: e.where, colors: e.colors, lat: e.lat, lon: e.lon, home: !!e.home, versions: [e] });
 }
-campuses = [...bySchool.values()]
+campuses = [...bySchool.values()].map(c => Object.assign(c, { region: regionOf(c) })).map(c => Object.assign(c, { _hay: haystack(c) }))
   .sort((a, b) => (b.home ? 1 : 0) - (a.home ? 1 : 0) || a.university.localeCompare(b.university));
 globeMat.uniforms.uLand.value = landTexture(topo, renderer);
 {
   const m = new THREE.InstancedMesh(beamGeo, beamMat, Math.max(1, campuses.length)), o = new THREE.Object3D(), up0 = new THREE.Vector3(0, 1, 0);
-  campuses.forEach((c, i) => { toVec(c.lat, c.lon, 0.999, o.position); o.quaternion.setFromUnitVectors(up0, o.position.clone().normalize()); o.scale.set(c.home ? 1.6 : 1, BEAM_H * (c.home ? 1.4 : 1), c.home ? 1.6 : 1); o.updateMatrix(); m.setMatrixAt(i, o.matrix); });
-  m.count = campuses.length; m.renderOrder = 3; scene.add(m);
+  campuses.forEach((c, i) => { toVec(c.lat, c.lon, 0.999, o.position); o.quaternion.setFromUnitVectors(up0, o.position.clone().normalize()); o.scale.set(c.home ? 1.6 : 1, BEAM_H * (c.home ? 1.4 : 1), c.home ? 1.6 : 1); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, new THREE.Color(paint(c).c1)); });
+  m.count = campuses.length; m.renderOrder = 3; scene.add(m); beams = m;
 }
 $('list-n').textContent = String(campuses.length);
 renderList();

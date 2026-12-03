@@ -57,8 +57,39 @@
   .w-list li button:hover, .w-list li button:focus-visible, .w-list li button.on { background: rgb(246 238 242 / .09); outline: none; }
   .w-list li b { font-weight: 300; font-size: 14px; }
   .w-list li small { font-size: 11px; opacity: .55; }
-  .w-list .field { min-height: 38px; font-size: 14px; }
-  .w-list.shut { grid-template-rows: auto; } .w-list.shut :is(input, ul) { display: none; }
+  .w-list { grid-template-rows: auto 1fr; }
+  .w-list.shut { grid-template-rows: auto; } .w-list.shut ul { display: none; }
+  /* region headers in the list: click to fly to the region */
+  .w-list li.rh button { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 10px 4px; font-size: 10px; letter-spacing: .3em; text-transform: uppercase; opacity: .55; }
+  .w-list li.rh:first-child button { padding-top: 2px; }
+  .w-list li.rh button:hover { opacity: 1; background: none; }
+  .w-list li:not(.rh) button { grid-template-columns: 10px 1fr; column-gap: 10px; align-items: center; }
+  .w-list li:not(.rh) button > i { grid-row: span 2; width: 8px; height: 8px; border-radius: 50%; background: var(--c1); box-shadow: 0 0 0 1.5px var(--c2); }
+  .w-list li.cur button { background: rgb(246 238 242 / .12); }
+  .w-list .empty { padding: 10px; font-size: 13px; opacity: .6; }
+  /* the big search, under the title */
+  .w-search { position: fixed; z-index: 4; left: 50%; top: calc(128px + var(--st)); width: min(460px, calc(100vw - 36px)); transform: translateX(-50%); }
+  .w-search .field { min-height: 48px; padding: 0 44px 0 20px; font-size: 16px; border-radius: 999px; background: rgb(6 8 20 / .46); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: 0 6px 30px rgb(0 0 0 / .35); }
+  .w-search kbd { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); font: inherit; font-size: 12px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; opacity: .55; pointer-events: none; }
+  .w-search .field:focus + kbd, .w-search .field:not(:placeholder-shown) + kbd { display: none; }
+  body.picked .w-search { opacity: .9; }
+  /* school markers: a dot in the school's colours far out, a badge with its letters close in */
+  .marks, .regions { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+  .marks { z-index: 2; } .regions { z-index: 3; }
+  .mk { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; transition: opacity .25s ease; }
+  .mk i { position: absolute; left: 0; top: 0; width: 10px; height: 10px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--c1); box-shadow: 0 0 0 2px var(--c2), 0 0 0 3px rgb(0 0 0 / .25), 0 2px 10px rgb(0 0 0 / .45);
+    display: grid; place-items: center; font-style: normal; font-size: 0; letter-spacing: .02em; color: var(--ct); transition: width .3s var(--ease), height .3s var(--ease), font-size .3s; }
+  .mk.big.long i { font-size: 8.5px; }
+  .mk.big i { width: 34px; height: 34px; font-size: 10.5px; box-shadow: 0 0 0 2px var(--c2), 0 0 0 3px rgb(0 0 0 / .3), 0 3px 14px rgb(0 0 0 / .5); }
+  .mk.on i { box-shadow: 0 0 0 2px var(--c2), 0 0 0 5px rgb(246 238 242 / .85), 0 3px 14px rgb(0 0 0 / .5); }
+  /* region bubbles, far out */
+  .rg { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; transform-origin: 0 0; transition: opacity .35s ease; white-space: nowrap;
+    padding: 9px 16px 9px 18px; border-radius: 999px; font-size: 11px; letter-spacing: .26em; text-transform: uppercase; color: var(--ink);
+    background: rgb(6 8 20 / .5); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 1px solid var(--line); box-shadow: 0 4px 20px rgb(0 0 0 / .3); }
+  .rg:hover { background: rgb(6 8 20 / .7); border-color: rgb(246 238 242 / .4); }
+  .rg b { font-weight: 300; opacity: .6; margin-left: .7em; letter-spacing: .1em; }
+  .rg.off { opacity: 0; pointer-events: none; }
+  .w-foot { position: fixed; z-index: 3; right: calc(14px + var(--sr)); bottom: calc(8px + var(--sb)); font-size: 11px; opacity: .45; pointer-events: none; text-align: right; }
   /* the picked campus */
   .w-card { position: fixed; z-index: 5; right: calc(18px + var(--sr)); bottom: calc(18px + var(--sb)); width: min(340px, calc(100vw - 36px)); padding: 22px 22px 18px; display: grid; gap: 14px;
     transition: opacity .35s ease, transform .5s var(--ease); }
@@ -84,6 +115,8 @@
     .w-top, .w-top .right { gap: 6px; } .w-top .btn.quiet { padding: 0 10px; } .w-top .wide { display: none; }
     .w-top .btn:not(.round), .w-sheet .foot .btn { padding: 0 12px; letter-spacing: .14em; text-indent: .14em; font-size: 11px; }
     .w-head { top: calc(70px + var(--st)); } .w-head p { display: none; }
+    .w-search { top: calc(70px + var(--st)); } .w-head { display: none; } .w-foot { left: 0; right: 0; text-align: center; font-size: 10px; bottom: calc(74px + var(--sb)); }
+    .rg { padding: 6px 11px 6px 13px; font-size: 10px; letter-spacing: .2em; }
     .w-list { max-height: 38vh; } .w-card { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); bottom: calc(12px + var(--sb)); width: auto; }
   }
 </style>
@@ -100,13 +133,16 @@
   </div>
 </div>
 <div class="w-head"><h1>Campus Simulators</h1></div>
+<div class="w-search"><input class="field" id="find" type="search" placeholder="Search a school, state or creator" aria-label="Search campuses" autocomplete="off" spellcheck="false" enterkeyhint="go"><kbd>/</kbd></div>
+<div class="regions" id="regions"></div>
+<div class="marks" id="marks"></div>
 <section class="w-list glass" id="list" aria-label="Campuses">
   <header id="list-head"><b>Campuses</b><span id="list-n"></span></header>
-  <input class="field" id="find" type="search" placeholder="Find a campus" aria-label="Find a campus" autocomplete="off" spellcheck="false">
   <ul id="list-ul"></ul>
 </section>
 <section class="w-card glass hidden" id="card" role="dialog" aria-label="Campus"></section>
 <div class="w-veil hidden" id="veil"></div>
+<div class="w-foot">Not affiliated with Stanford University or any school shown · Land: Natural Earth</div>
 <section class="w-sheet glass hidden" id="sheet-make" role="dialog" aria-label="Make your own campus">
   <h2>Make your own campus</h2>
   <ol>
