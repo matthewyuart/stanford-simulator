@@ -24,18 +24,27 @@
   .w-boot i { width: min(220px, 56vw); height: 1px; background: rgb(246 238 242 / .22); overflow: hidden; }
   .w-boot i b { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; animation: w-load 2.4s cubic-bezier(.15, .7, .3, 1) both; }
   @keyframes w-load { from { transform: scaleX(0); } to { transform: scaleX(.9); } }
-  .w-top { position: fixed; z-index: 4; top: calc(18px + var(--st)); left: calc(18px + var(--sl)); right: calc(18px + var(--sr)); display: flex; justify-content: space-between; align-items: center; gap: 10px; pointer-events: none; }
+  /* Two text styles only, everywhere on this page:
+       caps     11px, uppercase, .26em tracking (title, buttons, labels, regions, names on the map)
+       regular  14px for names and sentences, 12px for the line under them */
+  .caps, .w-top .btn, .w-sheet .btn, .w-card .btn, .w-card .label, .w-sheet h2, .rg, .pin button, .w-list header button, .w-list select, .w-list li.rh button {
+    font-size: 11px; letter-spacing: .26em; text-transform: uppercase; font-weight: 300; }
+  .w-top .btn, .w-sheet .btn, .w-card .btn { text-indent: .26em; }
+  /* the top row: title left, search middle, buttons right, over a black fade so all of it reads */
+  .w-fade { position: fixed; z-index: 4; left: 0; right: 0; top: 0; height: calc(150px + var(--st)); pointer-events: none;
+    background: linear-gradient(rgb(0 0 0 / .82), rgb(0 0 0 / .62) 30%, rgb(0 0 0 / .28) 65%, rgb(0 0 0 / 0)); }
+  .w-top { position: fixed; z-index: 5; top: calc(18px + var(--st)); left: calc(22px + var(--sl)); right: calc(18px + var(--sr)); display: grid; grid-template-columns: 1fr minmax(0, 480px) 1fr; align-items: center; gap: 14px; pointer-events: none; }
+  .w-top > * { pointer-events: auto; }
+  .w-title { margin: 0; justify-self: start; white-space: nowrap; }
+  .w-top .right { justify-self: end; }
+  .w-search { position: relative; }
+  .w-search .field { height: 44px; min-height: 44px; padding: 0 44px 0 20px; font-size: 14px; border-radius: 999px; background: rgb(246 238 242 / .08); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
   .w-top > * { pointer-events: auto; }
   .w-top .right { display: flex; gap: 10px; align-items: center; }
   a.btn { text-decoration: none; } .w-top .btn, .w-sheet .btn, .w-card .btn { white-space: nowrap; }
-  .w-top .btn { height: 44px; min-height: 44px; text-shadow: 0 0 2px rgb(0 0 0 / .4), 0 1px 8px rgb(0 0 0 / .55), 0 0 22px rgb(0 0 0 / .45); }
-  .w-top .btn svg { filter: drop-shadow(0 1px 6px rgb(0 0 0 / .6)); }
+  .w-top .btn { height: 44px; min-height: 44px; }
   .btn.round { width: 44px; padding: 0; text-indent: 0; letter-spacing: 0; display: grid; place-items: center; }
   .btn.round svg { display: block; width: 16px; height: 16px; }
-  .w-head { position: fixed; z-index: 3; left: 0; right: 0; top: calc(74px + var(--st)); text-align: center; pointer-events: none; text-shadow: 0 0 2px rgb(0 0 0 / .35), 0 2px 10px rgb(0 0 0 / .45), 0 0 34px rgb(0 0 0 / .55); transition: opacity .6s ease; }
-  .w-head h1 { margin: 0; font-weight: 300; font-size: clamp(18px, 3vw, 34px); letter-spacing: .5em; text-indent: .5em; text-transform: uppercase; }
-  .w-head p { margin: 10px 0 0; font-size: 12px; letter-spacing: .24em; text-indent: .24em; text-transform: uppercase; opacity: .7; }
-  body.picked .w-head { opacity: 0; }
   /* pins: one per group of campuses that sit on top of each other on screen */
   .pins { position: fixed; inset: 0; z-index: 2; pointer-events: none; overflow: hidden; }
   .pins button { touch-action: none; -webkit-user-drag: none; } body { touch-action: none; } .w-list ul, .w-sheet { touch-action: pan-y; }
@@ -44,32 +53,36 @@
   .pin.home > i { box-shadow: 0 0 0 4px rgb(246 238 242 / .24), 0 0 18px 4px rgb(255 214 162 / .9); }
   .pin > span { position: absolute; left: 0; top: 0; display: grid; }
   .pin button { pointer-events: auto; appearance: none; border: 0; background: none; padding: 2px 4px; margin: 0; font: inherit; color: var(--ink); cursor: pointer; text-align: inherit; height: 17px; line-height: 13px;
-    font-size: 11px; letter-spacing: .2em; text-transform: uppercase; white-space: nowrap; text-shadow: 0 1px 3px rgb(4 5 14 / .9), 0 0 12px rgb(4 5 14 / .6); opacity: .9; border-radius: 6px; }
+    white-space: nowrap; text-shadow: 0 1px 3px rgb(4 5 14 / .9), 0 0 12px rgb(4 5 14 / .6); opacity: .9; border-radius: 6px; }
   .pin button:hover, .pin button:focus-visible, .pin button.on { opacity: 1; background: rgb(6 8 20 / .42); outline: none; }
   /* the campus list */
-  .w-list { position: fixed; z-index: 4; left: calc(18px + var(--sl)); bottom: calc(18px + var(--sb)); width: min(290px, calc(100vw - 36px)); max-height: min(52vh, 460px); display: grid; grid-template-rows: auto auto 1fr; gap: 10px; padding: 16px 14px 12px; }
-  .w-list header { display: flex; justify-content: space-between; align-items: baseline; padding: 0 4px; cursor: pointer; }
-  .w-list header b { font-weight: 300; font-size: 11px; letter-spacing: .3em; text-transform: uppercase; }
-  .w-list header span { font-size: 11px; opacity: .6; letter-spacing: .1em; }
+  .w-list { position: fixed; z-index: 4; left: calc(18px + var(--sl)); bottom: calc(18px + var(--sb)); width: min(420px, calc(100vw - 36px)); max-height: min(56vh, 520px); display: grid; gap: 8px; padding: 10px 10px 10px 12px; }
+  .w-list header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .w-list header button { appearance: none; border: 0; background: none; color: var(--ink); padding: 8px 6px; cursor: pointer; display: flex; align-items: center; gap: .7em; white-space: nowrap; }
+  .w-list header button span { opacity: .55; letter-spacing: .1em; }
+  .w-list header svg { width: 10px; height: 6px; opacity: .7; transform: rotate(180deg); transition: transform .3s var(--ease); }
+  .w-list.shut header svg { transform: none; }
+  .w-list .pick { display: flex; gap: 6px; }
+  .w-list select { appearance: none; -webkit-appearance: none; height: 32px; padding: 0 22px 0 12px; border-radius: 999px; border: 1px solid var(--line); color: var(--ink); cursor: pointer; letter-spacing: .12em; max-width: 140px; text-overflow: ellipsis;
+    background: rgb(246 238 242 / .06) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' stroke='%23f6eef2' stroke-width='1.2' fill='none'/%3E%3C/svg%3E") no-repeat right 10px center / 8px 5px; }
+  .w-list select:hover, .w-list select:focus-visible { border-color: rgb(246 238 242 / .4); outline: none; }
+  .w-list select option { color: #111; text-transform: none; letter-spacing: 0; }
   .w-list ul { list-style: none; margin: 0; padding: 0; overflow: auto; scrollbar-width: none; display: grid; gap: 2px; align-content: start; }
   .w-list ul::-webkit-scrollbar { display: none; }
   .w-list li button { width: 100%; display: grid; gap: 1px; padding: 8px 10px; appearance: none; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
   .w-list li button:hover, .w-list li button:focus-visible, .w-list li button.on { background: rgb(246 238 242 / .09); outline: none; }
   .w-list li b { font-weight: 300; font-size: 14px; }
-  .w-list li small { font-size: 11px; opacity: .55; }
+  .w-list li small { font-size: 12px; opacity: .55; }
   .w-list { grid-template-rows: auto 1fr; }
   .w-list.shut { grid-template-rows: auto; } .w-list.shut ul { display: none; }
   /* region headers in the list: click to fly to the region */
-  .w-list li.rh button { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 10px 4px; font-size: 10px; letter-spacing: .3em; text-transform: uppercase; opacity: .55; }
+  .w-list li.rh button { display: flex; justify-content: space-between; align-items: baseline; padding: 12px 10px 4px; opacity: .55; }
   .w-list li.rh:first-child button { padding-top: 2px; }
   .w-list li.rh button:hover { opacity: 1; background: none; }
   .w-list li:not(.rh) button { grid-template-columns: 10px 1fr; column-gap: 10px; align-items: center; }
   .w-list li:not(.rh) button > i { grid-row: span 2; width: 8px; height: 8px; border-radius: 50%; background: var(--c1); box-shadow: 0 0 0 1.5px var(--c2); }
   .w-list li.cur button { background: rgb(246 238 242 / .12); }
   .w-list .empty { padding: 10px; font-size: 13px; opacity: .6; }
-  /* the big search, under the title */
-  .w-search { position: fixed; z-index: 4; left: 50%; top: calc(128px + var(--st)); width: min(460px, calc(100vw - 36px)); transform: translateX(-50%); }
-  .w-search .field { min-height: 48px; padding: 0 44px 0 20px; font-size: 16px; border-radius: 999px; background: rgb(6 8 20 / .46); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); box-shadow: 0 6px 30px rgb(0 0 0 / .35); }
   .w-search kbd { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); font: inherit; font-size: 12px; padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; opacity: .55; pointer-events: none; }
   .w-search .field:focus + kbd, .w-search .field:not(:placeholder-shown) + kbd { display: none; }
   body.picked .w-search { opacity: .9; }
@@ -84,18 +97,18 @@
   .mk.on i { box-shadow: 0 0 0 2px var(--c2), 0 0 0 5px rgb(246 238 242 / .85), 0 3px 14px rgb(0 0 0 / .5); }
   /* region bubbles, far out */
   .rg { position: absolute; left: 0; top: 0; pointer-events: auto; cursor: pointer; transform-origin: 0 0; transition: opacity .35s ease; white-space: nowrap;
-    padding: 9px 16px 9px 18px; border-radius: 999px; font-size: 11px; letter-spacing: .26em; text-transform: uppercase; color: var(--ink);
+    padding: 9px 16px 9px 18px; border-radius: 999px; color: var(--ink);
     background: rgb(6 8 20 / .5); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); border: 1px solid var(--line); box-shadow: 0 4px 20px rgb(0 0 0 / .3); }
   .rg:hover { background: rgb(6 8 20 / .7); border-color: rgb(246 238 242 / .4); }
   .rg b { font-weight: 300; opacity: .6; margin-left: .7em; letter-spacing: .1em; }
   .rg.off { opacity: 0; pointer-events: none; }
-  .w-foot { position: fixed; z-index: 3; right: calc(14px + var(--sr)); bottom: calc(8px + var(--sb)); font-size: 11px; opacity: .45; pointer-events: none; text-align: right; }
+  .w-foot { position: fixed; z-index: 3; right: calc(14px + var(--sr)); bottom: calc(8px + var(--sb)); font-size: 12px; opacity: .45; pointer-events: none; text-align: right; }
   /* the picked campus */
   .w-card { position: fixed; z-index: 5; right: calc(18px + var(--sr)); bottom: calc(18px + var(--sb)); width: min(340px, calc(100vw - 36px)); padding: 22px 22px 18px; display: grid; gap: 14px;
     transition: opacity .35s ease, transform .5s var(--ease); }
   .w-card.hidden { opacity: 0; transform: translateY(12px); pointer-events: none; }
-  .w-card h2 { margin: 0; font-weight: 300; font-size: 24px; letter-spacing: .04em; line-height: 1.2; }
-  .w-card p { margin: 0; font-size: 13px; line-height: 1.55; opacity: .8; }
+  .w-card h2 { margin: 0; font-weight: 300; font-size: 22px; line-height: 1.25; }
+  .w-card p { margin: 0; font-size: 14px; line-height: 1.55; opacity: .8; }
   .w-card p a { color: inherit; text-decoration: none; border-bottom: 1px solid var(--line); }
   .w-card p a:hover { border-color: var(--ink); }
   .w-card .host { font-size: 12px; opacity: .5; word-break: break-all; }
@@ -105,39 +118,44 @@
   .w-sheet { position: fixed; z-index: 7; left: 50%; top: 50%; width: min(460px, calc(100vw - 28px)); max-height: calc(100vh - 28px); overflow: auto; scrollbar-width: none; transform: translate(-50%, -50%);
     padding: 26px 24px 20px; display: grid; gap: 16px; transition: opacity .3s ease, transform .45s var(--ease); }
   .w-sheet.hidden { opacity: 0; transform: translate(-50%, -47%); pointer-events: none; }
-  .w-sheet h2 { margin: 0; font-weight: 300; font-size: 13px; letter-spacing: .34em; text-transform: uppercase; }
+  .w-sheet h2 { margin: 0; }
   .w-sheet p { margin: 0; font-size: 14px; line-height: 1.6; opacity: .85; }
   .w-sheet ol { margin: 0; padding: 0 0 0 1.2em; display: grid; gap: 10px; font-size: 14px; line-height: 1.55; }
   .w-sheet ol li::marker { opacity: .5; }
   .w-sheet code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important; font-size: 12px; padding: 1px 5px; border-radius: 5px; background: rgb(246 238 242 / .08); -webkit-user-select: all; user-select: all; }
   .w-sheet .small { font-size: 12px; opacity: .6; }
+  .w-card .label { opacity: .6; }
   @media (max-width: 760px) {
-    .w-top, .w-top .right { gap: 6px; } .w-top .btn.quiet { padding: 0 10px; } .w-top .wide { display: none; }
-    .w-top .btn:not(.round), .w-sheet .foot .btn { padding: 0 12px; letter-spacing: .14em; text-indent: .14em; font-size: 11px; }
-    .w-head { top: calc(70px + var(--st)); } .w-head p { display: none; }
-    .w-search { top: calc(70px + var(--st)); } .w-head { display: none; } .w-foot { left: 0; right: 0; text-align: center; font-size: 10px; bottom: calc(74px + var(--sb)); }
-    .rg { padding: 6px 11px 6px 13px; font-size: 10px; letter-spacing: .2em; }
-    .w-list { max-height: 38vh; } .w-card { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); bottom: calc(12px + var(--sb)); width: auto; }
+    .w-top { left: calc(14px + var(--sl)); right: calc(12px + var(--sr)); grid-template-columns: 1fr auto; row-gap: 10px; }
+    .w-title { white-space: normal; max-width: 7.5em; line-height: 1.5; }
+    .w-search { grid-column: 1 / -1; grid-row: 2; }
+    .w-top .right { gap: 6px; } #discord { display: none; }
+    .w-top .btn:not(.round) { padding: 0 14px; }
+    .w-fade { height: calc(170px + var(--st)); }
+    .w-foot { left: 0; right: 0; text-align: center; font-size: 10px; bottom: calc(112px + var(--sb)); }
+    .rg { padding: 6px 11px 6px 13px; }
+    .w-list { max-height: 46vh; } .w-card { left: calc(12px + var(--sl)); right: calc(12px + var(--sr)); bottom: calc(12px + var(--sb)); width: auto; }
   }
 </style>
 </head><body>
 <div class="w-boot" id="w-boot"><i><b></b></i></div>
 <canvas id="globe" aria-label="Globe of campus simulators"></canvas>
 <div class="pins" id="pins"></div>
+<div class="w-fade"></div>
 <div class="w-top">
-  <a class="btn quiet" href="/" aria-label="Back to Stanford Simulator">&larr;<span class="wide">&ensp;Stanford</span></a>
+  <h1 class="w-title caps">Campus Simulators</h1>
+  <div class="w-search"><input class="field" id="find" type="search" placeholder="Search a school, state or creator" aria-label="Search campuses" autocomplete="off" spellcheck="false" enterkeyhint="go"><kbd>/</kbd></div>
   <div class="right">
     <a class="btn quiet" id="discord" href="https://discord.gg/WpCB4fKug" target="_blank" rel="noopener noreferrer">Discord</a>
     <button class="btn" id="make">Make your own</button>
     <button class="btn round solid" id="add" title="Submit your campus" aria-label="Submit your campus"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1.5v13M1.5 8h13" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" fill="none"/></svg></button>
   </div>
 </div>
-<div class="w-head"><h1>Campus Simulators</h1></div>
-<div class="w-search"><input class="field" id="find" type="search" placeholder="Search a school, state or creator" aria-label="Search campuses" autocomplete="off" spellcheck="false" enterkeyhint="go"><kbd>/</kbd></div>
 <div class="regions" id="regions"></div>
 <div class="marks" id="marks"></div>
-<section class="w-list glass" id="list" aria-label="Campuses">
-  <header id="list-head"><b>Campuses</b><span id="list-n"></span></header>
+<section class="w-list glass shut" id="list" aria-label="Campuses">
+  <header><button id="list-head" class="caps" aria-expanded="false">Campuses <span id="list-n"></span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4" stroke="currentColor" stroke-width="1.2" fill="none"/></svg></button>
+    <span class="pick"><select id="list-region" class="caps" aria-label="Region"><option value="">All regions</option></select><select id="list-sort" class="caps" aria-label="Sort"><option value="region">By region</option><option value="az">A–Z</option><option value="new">Newest</option></select></span></header>
   <ul id="list-ul"></ul>
 </section>
 <section class="w-card glass hidden" id="card" role="dialog" aria-label="Campus"></section>
@@ -153,7 +171,7 @@
   </ol>
   <div class="foot"><a class="btn solid" id="dl" href="/skill/campus-simulator.zip" download>Download skill</a></div>
   <div class="foot"><a class="btn" href="/skill/campus-toolkit.zip" download>Starter code</a><a class="btn" href="/skill/campus-landmarks.zip" download>Landmarks skill</a></div>
-  <div class="foot"><button class="btn quiet" data-close>Close</button></div>
+  <div class="foot"><a class="btn quiet" href="https://discord.gg/WpCB4fKug" target="_blank" rel="noopener noreferrer">Discord</a><button class="btn quiet" data-close>Close</button></div>
 </section>
 <section class="w-sheet glass hidden" id="sheet-add" role="dialog" aria-label="Submit your campus">
   <h2>Submit your campus</h2>

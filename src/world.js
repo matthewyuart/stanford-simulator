@@ -345,10 +345,15 @@ function renderList(q = $('find').value) {
   ulEl.textContent = ''; listHits = [];
   const f = norm(q.trim()), words = f.split(/\s+/).filter(Boolean);
   const who = v => v.creator ? `${v.creator}${v.handle ? '  @' + v.handle : ''}` : v.handle ? '@' + v.handle : '';
-  for (const r of REGIONS) {
-    const rows = campuses.filter(c => c.region === r && words.every(w => c._hay.includes(w)));
+  const only = $('list-region').value, sort = $('list-sort').value;
+  const match = c => (!only || c.region === only) && words.every(w => c._hay.includes(w));
+  const newest = c => c.versions.reduce((m, v) => Math.max(m, v._n), 0);
+  // By region: grouped under region headers. A–Z and Newest: one flat list.
+  const sections = sort === 'region' ? REGIONS.map(r => [r, campuses.filter(c => c.region === r && match(c))])
+    : [[null, campuses.filter(match).sort(sort === 'az' ? (a, b) => a.university.localeCompare(b.university) : (a, b) => newest(b) - newest(a))]];
+  for (const [r, rows] of sections) {
     if (!rows.length) continue;
-    const h = el('li', 'rh'), hb = el('button'); hb.dataset.region = r; hb.append(el('span', '', r), el('span', '', String(rows.length))); h.append(hb); ulEl.append(h);
+    if (r) { const h = el('li', 'rh'), hb = el('button'); hb.dataset.region = r; hb.append(el('span', '', r), el('span', '', String(rows.length))); h.append(hb); ulEl.append(h); }
     for (const c of rows) {
       const li = el('li'), b = el('button'); b.dataset.id = c.id; if (picked === c) b.classList.add('on');
       const { c1, c2 } = paint(c), dot = el('i'); dot.style.setProperty('--c1', c1); dot.style.setProperty('--c2', c2);
@@ -407,15 +412,17 @@ pinsEl.addEventListener('click', e => { const b = e.target.closest('[data-id]');
 card.addEventListener('click', e => { if (e.target.closest('[data-close]')) pick(null); });
 // search: filters the list as you type (school, state, region, creator); arrows move, Enter flies there, / jumps here
 const find = $('find');
-find.addEventListener('input', () => { if (find.value && $('list').classList.contains('shut')) { $('list').classList.remove('shut'); resize(); } renderList(); });
+find.addEventListener('input', () => { if (find.value && $('list').classList.contains('shut')) setList(true); renderList(); });
 find.addEventListener('keydown', e => {
   if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); if (listHits.length) { cursor = (cursor + (e.key === 'ArrowDown' ? 1 : -1) + listHits.length) % listHits.length; markCursor(); } }
   else if (e.key === 'Enter') { const c = listHits[Math.max(0, cursor)]; if (c) { pick(c); find.blur(); } }
   else if (e.key === 'Escape') { if (find.value) { find.value = ''; renderList(); } else find.blur(); e.stopPropagation(); }
 });
 addEventListener('keydown', e => { if (e.key === '/' && document.activeElement !== find && !e.metaKey && !e.ctrlKey) { e.preventDefault(); find.focus(); find.select(); } });
-$('list-head').addEventListener('click', () => { $('list').classList.toggle('shut'); resize(); });
-if (innerWidth < 760) $('list').classList.add('shut');
+const setList = open => { $('list').classList.toggle('shut', !open); $('list-head').setAttribute('aria-expanded', String(open)); resize(); };
+$('list-head').addEventListener('click', () => setList($('list').classList.contains('shut')));
+$('list-region').addEventListener('change', e => { setList(true); renderList(); pick(null); if (e.target.value) flyToRegion(e.target.value); else flyTo(39, -99, homeDist(), 1600); });
+$('list-sort').addEventListener('change', () => { setList(true); renderList(); });
 
 function pickAt(x, y) { // a click on the globe near a school picks it; elsewhere it lets go of the picked campus
   const best = nearest(x, y, 22);
@@ -434,7 +441,8 @@ addEventListener('pointermove', e => {
 //   close (< LOD_CLOSE) each dot grows into a badge in the school's colours with its letters, names beside
 const LOD_FAR = 1.8, LOD_CLOSE = 1.3;
 const marksEl = $('marks'), regionsEl = $('regions'), markEls = new Map(), regionEls = new Map();
-const uiBlocks = [...document.querySelectorAll('.w-top > *, .w-top .right > *, .w-search, .w-list, .w-card, .w-head h1')];
+const uiBlocks = [...document.querySelectorAll('.w-top > *, .w-list, .w-card')];
+const topBand = () => $('find').getBoundingClientRect().bottom + 10; // names and bubbles stay below the top row
 function layoutPins() {
   const w = innerWidth, h = innerHeight, cp = camera.position, d = cam.dist;
   const lod = d > LOD_FAR ? 0 : d > LOD_CLOSE ? 1 : 2;
@@ -459,7 +467,7 @@ function layoutPins() {
     m.classList.toggle('big', lod === 2); m.classList.toggle('on', picked === c || hovered === c);
   }
   // region bubbles (far only), at the centre of their schools, skipped when two would overlap
-  const shown = [];
+  const shown = [], band = topBand();
   for (const r of REGIONS) {
     const ms = campuses.filter(c => c.region === r); let e = regionEls.get(r);
     if (!ms.length) { e?.classList.add('off'); continue; }
@@ -468,7 +476,7 @@ function layoutPins() {
     const facing = v.dot(proj.copy(cp).sub(v).normalize()); proj.copy(v).project(camera);
     const x = (proj.x * 0.5 + 0.5) * w, y = (-proj.y * 0.5 + 0.5) * h, bw = e.offsetWidth || 120, bh = 34;
     const box = { x0: x - bw / 2, x1: x + bw / 2, y0: y - bh - 14, y1: y - 14 };
-    const ok = lod === 0 && facing > 0.15 && !shown.some(o => box.x0 < o.x1 && box.x1 > o.x0 && box.y0 < o.y1 && box.y1 > o.y0);
+    const ok = lod === 0 && facing > 0.15 && box.y0 > band && !shown.some(o => box.x0 < o.x1 && box.x1 > o.x0 && box.y0 < o.y1 && box.y1 > o.y0);
     if (ok) shown.push(box);
     e.classList.toggle('off', !ok); e.style.transform = `translate3d(${box.x0.toFixed(1)}px, ${box.y0.toFixed(1)}px, 0)`;
   }
@@ -484,6 +492,7 @@ function layoutPins() {
   const r0 = lod === 2 ? 18 : 7;
   const placed = campuses.filter(c => c._vis).map(c => ({ x0: c._sx - r0, x1: c._sx + r0, y0: c._sy - r0, y1: c._sy + r0 })); // every marker is an obstacle
   for (const b of shown) placed.push(b);
+  placed.push({ x0: -1e5, x1: 1e5, y0: -1e5, y1: band });
   for (const e of uiBlocks) { if (e.classList.contains('hidden')) continue; const r = e.getBoundingClientRect(); if (r.width) placed.push({ x0: r.left - 6, x1: r.right + 6, y0: r.top - 6, y1: r.bottom + 6 }); } // names keep clear of the panels
   const free = r => placed.every(p => r.x1 < p.x0 || r.x0 > p.x1 || r.y1 < p.y0 || r.y0 > p.y1);
   for (const g of out) {
@@ -576,6 +585,7 @@ void v;
 // entries that share `school` (or an id) are versions of one school: one pin, one list row, one card
 const entries = (reg.campuses ?? []).filter(c => c && c.id && c.university && Number.isFinite(c.lat) && Number.isFinite(c.lon));
 const bySchool = new Map();
+entries.forEach((e, i) => { e._n = i; });
 for (const e of entries) {
   const k = e.school || e.id, s = bySchool.get(k);
   if (s) { s.versions.push(e); if (e.home) s.home = true; }
@@ -590,6 +600,7 @@ globeMat.uniforms.uLand.value = landTexture(topo, renderer);
   m.count = campuses.length; m.renderOrder = 3; scene.add(m); beams = m;
 }
 $('list-n').textContent = String(campuses.length);
+for (const r of REGIONS) { const n = campuses.filter(c => c.region === r).length; if (n) $('list-region').append(Object.assign(el('option', '', `${r} · ${n}`), { value: r })); }
 renderList();
 const startId = new URLSearchParams(location.search).get('c'), start = campuses.find(c => c.id === startId || c.versions.some(v => v.id === startId));
 cam.dist = cam.zT = MAX_D;
