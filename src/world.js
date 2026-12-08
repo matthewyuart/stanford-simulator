@@ -336,6 +336,7 @@ function paint(c) { // --c1 fill, --c2 ring, --ct badge text (the second colour 
   return { c1, c2: c2.toLowerCase() === c1.toLowerCase() ? '#ffffff' : c2, ct };
 }
 
+const sims = list => list.reduce((n, c) => n + c.versions.length, 0);
 const norm = s => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
 const haystack = c => norm(`${c.university} ${short(c)} ${abbr(c)} ${c.where || ''} ${c.region} ${c.versions.map(v => `${v.creator} ${v.handle}`).join(' ')}`);
 let listHits = [], cursor = -1; // the rows the search shows, in order; the keyboard's highlighted one
@@ -351,7 +352,7 @@ function renderList(q = $('find').value) {
     : [[null, campuses.filter(match).sort(sort === 'az' ? (a, b) => a.university.localeCompare(b.university) : (a, b) => newest(b) - newest(a))]];
   for (const [r, rows] of sections) {
     if (!rows.length) continue;
-    if (r) { const h = el('li', 'rh'), hb = el('button'); hb.dataset.region = r; hb.append(el('span', '', r), el('span', '', String(rows.length))); h.append(hb); ulEl.append(h); }
+    if (r) { const h = el('li', 'rh'), hb = el('button'); hb.dataset.region = r; hb.append(el('span', '', r), el('span', '', String(sims(rows)))); h.append(hb); ulEl.append(h); }
     for (const c of rows) {
       const li = el('li'), b = el('button'); b.dataset.id = c.id; if (picked === c) b.classList.add('on');
       const { c1, c2 } = paint(c), dot = el('i'); dot.style.setProperty('--c1', c1); dot.style.setProperty('--c2', c2);
@@ -479,7 +480,7 @@ function layoutPins() {
   for (const r of REGIONS) {
     const ms = campuses.filter(c => c.region === r); let e = regionEls.get(r);
     if (!ms.length) { e?.classList.add('off'); continue; }
-    if (!e) { e = el('div', 'rg'); e.append(r, el('b', '', String(ms.length))); e.addEventListener('click', () => { pick(null); flyToRegion(r); }); regionsEl.append(e); regionEls.set(r, e); }
+    if (!e) { e = el('div', 'rg'); e.append(r, el('b', '', String(sims(ms)))); e.addEventListener('click', () => { pick(null); flyToRegion(r); }); regionsEl.append(e); regionEls.set(r, e); }
     const v = new THREE.Vector3(); for (const c of ms) v.add(toVec(c.lat, c.lon)); v.normalize();
     const facing = v.dot(proj.copy(cp).sub(v).normalize()); proj.copy(v).project(camera);
     const x = (proj.x * 0.5 + 0.5) * w, y = (-proj.y * 0.5 + 0.5) * h, bw = e.offsetWidth || 120, bh = e.offsetHeight || 38;
@@ -614,8 +615,8 @@ globeMat.uniforms.uLand.value = landTexture(topo, renderer);
   campuses.forEach((c, i) => { toVec(c.lat, c.lon, 0.999, o.position); o.quaternion.setFromUnitVectors(up0, o.position.clone().normalize()); o.scale.set(c.home ? 1.6 : 1, BEAM_H * (c.home ? 1.4 : 1), c.home ? 1.6 : 1); o.updateMatrix(); m.setMatrixAt(i, o.matrix); m.setColorAt(i, new THREE.Color(paint(c).c1)); });
   m.count = campuses.length; m.renderOrder = 3; scene.add(m); beams = m;
 }
-$('list-n').textContent = String(campuses.length);
-for (const r of REGIONS) { const n = campuses.filter(c => c.region === r).length; if (n) $('list-region').append(Object.assign(el('option', '', `${r} · ${n}`), { value: r })); }
+$('list-n').textContent = String(sims(campuses)); // every count on the page counts simulators (a school with two versions counts two)
+for (const r of REGIONS) { const n = sims(campuses.filter(c => c.region === r)); if (n) $('list-region').append(Object.assign(el('option', '', `${r} · ${n}`), { value: r })); }
 renderList();
 const startId = new URLSearchParams(location.search).get('c'), start = campuses.find(c => c.id === startId || c.versions.some(v => v.id === startId));
 cam.dist = cam.zT = MAX_D;
