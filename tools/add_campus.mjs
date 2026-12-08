@@ -44,7 +44,6 @@ const entry = {
   ...(args.abbr ? { abbr: String(args.abbr).trim().slice(0, 5) } : {}),
 };
 if (args.colors) { const cs = String(args.colors).split(',').map(x => x.trim()); if (!cs.every(x => /^#[0-9a-fA-F]{6}$/.test(x))) die('--colors wants "#rrggbb,#rrggbb"'); entry.colors = cs.slice(0, 2); }
-if (!entry.where) console.warn('add_campus: no --where given; the map files it by position only. Add --where "State" or "Region, Country".');
 const i = reg.campuses.findIndex(c => host(c.url) === host(entry.url));
 const was = i >= 0 ? reg.campuses[i] : null;
 const sib = !was && (reg.campuses.find(c => (c.school || c.id) === (args.school || id)) ?? reg.campuses.find(c => c.id === id));
@@ -52,9 +51,10 @@ if (was) reg.campuses[i] = { ...was, ...entry, id: was.id, added: was.added ?? e
 else if (sib) { // another simulator of a school that is already on the map: a new version on the same dot
   const school = sib.school || sib.id; sib.school = school;
   let n = 2; while (reg.campuses.some(c => c.id === `${school}-${n}`)) n++;
-  Object.assign(entry, { id: args.id && args.id !== id ? args.id : `${school}-${n}`, school, university: sib.university, lat: sib.lat, lon: sib.lon, ...(sib.short ? { short: sib.short } : {}), ...(sib.where ? { where: sib.where } : {}), ...(sib.colors ? { colors: sib.colors } : {}) });
+  Object.assign(entry, { id: args.id && args.id !== id ? args.id : `${school}-${n}`, school, university: sib.university, lat: sib.lat, lon: sib.lon, ...(sib.short ? { short: sib.short } : {}), ...(sib.where ? { where: sib.where } : {}), ...(sib.colors ? { colors: sib.colors } : {}), ...(sib.abbr ? { abbr: sib.abbr } : {}) });
   reg.campuses.push(entry);
 } else reg.campuses.push(entry);
+if (!(was ?? entry).where) console.warn('add_campus: no --where given; the map files it by position only. Add --where "State" or "Region, Country".');
 console.log(`${was ? 'updated' : sib ? `added as another version of ${entry.school}:` : 'added'} ${JSON.stringify(was ? reg.campuses[i] : entry)}`);
 console.log(`${reg.campuses.length} simulators. Check it at /world/?c=${was ? was.id : entry.id}`);
 if (!args.dry) fs.writeFileSync(FILE, JSON.stringify(reg, null, 2).replace(/\{\n\s+("id"[^}]*?)\n\s+\}/g, (_, b) => '{ ' + b.replace(/\s*\n\s*/g, ' ') + ' }') + '\n');
