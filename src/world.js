@@ -311,7 +311,7 @@ const STATE_REGION = {
   Midwest: ['Illinois', 'Michigan', 'Wisconsin', 'Ohio', 'Indiana', 'Minnesota', 'Iowa', 'Missouri', 'Kansas', 'Nebraska', 'North Dakota', 'South Dakota'],
   Northeast: ['Massachusetts', 'New York', 'New Jersey', 'Pennsylvania', 'Connecticut', 'Rhode Island', 'New Hampshire', 'Vermont', 'Maine'],
 };
-const EUROPE = /\b(UK|England|Scotland|Wales|Ireland|France|Germany|Spain|Italy|Netherlands|Switzerland|Sweden|Denmark|Norway|Finland|Portugal|Austria|Belgium|Poland|Greece)\b/;
+const EUROPE = /\b(UK|England|Scotland|Wales|Ireland|France|Germany|Spain|Italy|Netherlands|Switzerland|Sweden|Denmark|Norway|Finland|Portugal|Austria|Belgium|Poland|Greece|Turkey|Czechia|Hungary|Romania)\b/;
 const ASIA = /\b(India|China|Japan|Korea|Singapore|Taiwan|Hong Kong|Vietnam|Thailand|Malaysia|Indonesia|Philippines|Pakistan|Bangladesh|UAE|Israel)\b/;
 function regionOf(c) {
   const w = c.where || '';
