@@ -339,12 +339,12 @@ function paint(c) { // --c1 fill, --c2 ring, --ct badge text (the second colour 
 
 const sims = list => list.reduce((n, c) => n + c.versions.length, 0);
 const norm = s => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
-const haystack = c => norm(`${c.university} ${short(c)} ${abbr(c)} ${c.where || ''} ${c.region} ${c.versions.map(v => `${v.creator} ${v.handle}`).join(' ')}`);
+const haystack = c => norm(`${c.university} ${short(c)} ${abbr(c)} ${c.where || ''} ${c.region} ${c.versions.map(v => `${v.creator} ${v.handle} ${(v.with ?? []).join(' ')}`).join(' ')}`);
 let listHits = [], cursor = -1; // the rows the search shows, in order; the keyboard's highlighted one
 function renderList(q = $('find').value) {
   ulEl.textContent = ''; listHits = [];
   const f = norm(q.trim()), words = f.split(/\s+/).filter(Boolean);
-  const who = v => v.creator ? `${v.creator}${v.handle ? '  @' + v.handle : ''}` : v.handle ? '@' + v.handle : '';
+  const who = v => [v.creator, v.handle && '@' + v.handle, ...(v.with ?? []).map(h => '@' + h)].filter(Boolean).join(' ');
   const only = $('list-region').value, sort = $('list-sort').value;
   const match = c => (!only || c.region === only) && words.every(w => c._hay.includes(w));
   const newest = c => c.versions.reduce((m, v) => Math.max(m, v._n), 0);
@@ -395,6 +395,9 @@ function pick(c, { fly: doFly = true } = {}) {
     else if (v.creator) by.append(v.creator + (handle ? ' ' : ''));
     if (handle) { const a = el('a', '', '@' + handle); a.href = `https://x.com/${handle}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; by.append(a); }
     if (!v.creator && !handle) by.append('someone');
+    for (const h of (v.with ?? []).map(safeHandle).filter(Boolean)) { // co-creators, by X handle
+      const a = el('a', '', '@' + h); a.href = `https://x.com/${h}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; by.append(' and ', a);
+    }
     by.append('.');
     credits.push(by, el('div', 'host', url ? new URL(url).host + (new URL(url).pathname.length > 1 ? new URL(url).pathname.replace(/\/$/, '') : '') : ''));
     const go = el('a', 'btn solid', v.home ? 'Play' : many ? `Visit version ${i + 1}` : 'Visit');

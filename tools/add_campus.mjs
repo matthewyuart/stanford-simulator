@@ -6,7 +6,7 @@
 //   --school <id> (make it a version of that school), --where "Ohio" or "Ontario, Canada" (state or region, country:
 //   it decides the map region), --colors "#BB0000,#666666" (school primary, secondary: pin and badge),
 //   --abbr OSU (the badge's letters, up to 5; default: initials), --link https://... (a page the creator's name links to,
-//   only when they ask for it), --dry.
+//   only when they ask for it), --with @a,@b (co-creators' X handles), --dry.
 // Same link again = an update, not a duplicate. A new link for a school that is already on the map becomes another
 // version of it (same pin; the card lists Version 1, Version 2 ... in the order they were added).
 // Then `npm run check` and push.
@@ -44,6 +44,7 @@ const entry = {
   ...(args.where ? { where: String(args.where).trim() } : {}),
   ...(args.abbr ? { abbr: String(args.abbr).trim().slice(0, 5) } : {}),
   ...(args.link ? { link: String(args.link).trim() } : {}),
+  ...(args.with ? { with: String(args.with).split(',').map(h => h.trim().replace(/^@/, '')).filter(h => /^\w{1,15}$/.test(h)) } : {}),
 };
 if (args.colors) { const cs = String(args.colors).split(',').map(x => x.trim()); if (!cs.every(x => /^#[0-9a-fA-F]{6}$/.test(x))) die('--colors wants "#rrggbb,#rrggbb"'); entry.colors = cs.slice(0, 2); }
 const i = reg.campuses.findIndex(c => host(c.url) === host(entry.url));
