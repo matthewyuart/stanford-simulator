@@ -303,7 +303,7 @@ let groups = []; const pinEls = new Map(); // member ids -> its pin element
 const proj = new THREE.Vector3(), camDir = new THREE.Vector3(), nrm = new THREE.Vector3();
 
 // regions: the list's groups and the far-out bubbles, from each school's `where` (state, or region + country)
-const REGIONS = ['West Coast', 'Texas', 'South', 'Midwest', 'Northeast', 'Canada', 'Europe', 'Asia', 'Elsewhere'];
+const REGIONS = ['West Coast', 'Texas', 'South', 'Midwest', 'Northeast', 'Canada', 'Europe', 'Asia', 'Oceania', 'Elsewhere'];
 const STATE_REGION = {
   'West Coast': ['California', 'Washington', 'Oregon', 'Nevada', 'Arizona', 'Utah', 'Colorado', 'Hawaii', 'Alaska', 'Idaho', 'Montana', 'Wyoming', 'New Mexico'],
   Texas: ['Texas', 'Oklahoma'],
@@ -317,6 +317,7 @@ function regionOf(c) {
   const w = c.where || '';
   for (const [r, states] of Object.entries(STATE_REGION)) if (states.includes(w)) return r;
   if (/Canada\b/.test(w)) return 'Canada';
+  if (/\b(Australia|New Zealand)\b/.test(w)) return 'Oceania'; // before Europe: "New South Wales" contains Wales
   if (EUROPE.test(w)) return 'Europe';
   if (ASIA.test(w)) return 'Asia';
   if (c.lon < -100 && c.lat > 25 && c.lat < 50) return 'West Coast'; // no `where`: a rough guess from the position
