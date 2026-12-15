@@ -303,9 +303,9 @@ let groups = []; const pinEls = new Map(); // member ids -> its pin element
 const proj = new THREE.Vector3(), camDir = new THREE.Vector3(), nrm = new THREE.Vector3();
 
 // regions: the list's groups and the far-out bubbles, from each school's `where` (state, or region + country)
-const REGIONS = ['West Coast', 'Texas', 'South', 'Midwest', 'Northeast', 'Canada', 'Europe', 'Asia', 'Oceania', 'Elsewhere'];
+const REGIONS = ['West', 'Texas', 'South', 'Midwest', 'Northeast', 'Canada', 'Europe', 'Asia', 'Oceania', 'Elsewhere'];
 const STATE_REGION = {
-  'West Coast': ['California', 'Washington', 'Oregon', 'Nevada', 'Arizona', 'Utah', 'Colorado', 'Hawaii', 'Alaska', 'Idaho', 'Montana', 'Wyoming', 'New Mexico'],
+  West: ['California', 'Washington', 'Oregon', 'Nevada', 'Arizona', 'Utah', 'Colorado', 'Hawaii', 'Alaska', 'Idaho', 'Montana', 'Wyoming', 'New Mexico'],
   Texas: ['Texas', 'Oklahoma'],
   South: ['Louisiana', 'Alabama', 'Georgia', 'Florida', 'South Carolina', 'North Carolina', 'Tennessee', 'Virginia', 'Washington, D.C.', 'Mississippi', 'Arkansas', 'Kentucky', 'West Virginia', 'Maryland', 'Delaware'],
   Midwest: ['Illinois', 'Michigan', 'Wisconsin', 'Ohio', 'Indiana', 'Minnesota', 'Iowa', 'Missouri', 'Kansas', 'Nebraska', 'North Dakota', 'South Dakota'],
@@ -320,7 +320,7 @@ function regionOf(c) {
   if (/\b(Australia|New Zealand)\b/.test(w)) return 'Oceania'; // before Europe: "New South Wales" contains Wales
   if (EUROPE.test(w)) return 'Europe';
   if (ASIA.test(w)) return 'Asia';
-  if (c.lon < -100 && c.lat > 25 && c.lat < 50) return 'West Coast'; // no `where`: a rough guess from the position
+  if (c.lon < -100 && c.lat > 25 && c.lat < 50) return 'West'; // no `where`: a rough guess from the position
   return 'Elsewhere';
 }
 // a badge's letters: an explicit `abbr`, a short name of up to 4 letters, or the initials of the full name
@@ -390,7 +390,9 @@ function pick(c, { fly: doFly = true } = {}) {
   c.versions.forEach((v, i) => {
     const url = safeUrl(v.url), handle = safeHandle(v.handle);
     const by = el('p'); by.append(many ? `Version ${i + 1}. ` : '', v.home ? 'Where it started. ' : '', 'Made by ');
-    if (v.creator) by.append(v.creator + (handle ? ' ' : ''));
+    const page = safeUrl(v.link); // a creator can have their name link to a page of theirs (LinkedIn, a portfolio)
+    if (v.creator && page) { const a = el('a', '', v.creator); a.href = page; a.target = '_blank'; a.rel = 'noopener noreferrer'; by.append(a, handle ? ' ' : ''); }
+    else if (v.creator) by.append(v.creator + (handle ? ' ' : ''));
     if (handle) { const a = el('a', '', '@' + handle); a.href = `https://x.com/${handle}`; a.target = '_blank'; a.rel = 'noopener noreferrer'; by.append(a); }
     if (!v.creator && !handle) by.append('someone');
     by.append('.');

@@ -24,7 +24,8 @@ Never add a campus the user has not approved.
   simulator. Skip and report anything broken, unrelated, adult, hateful or a phishing/login page.
 - Location: the form does not ask. Use the campus's main quad or centre (OpenStreetMap or a maps search), as
   "lat, lon" to 4 decimals, and say which point you used.
-- Contact: only an X handle goes on the map (`--handle`). An email or Instagram is for reaching the creator only:
+- Contact: only an X handle goes on the map (`--handle`). If the creator asks for a LinkedIn or portfolio link instead,
+  `--link` makes their name link there. An email or Instagram is for reaching the creator only:
   never put it in `campuses.json`, a commit or anything public. With no X handle, leave `--handle` out.
 - Name: the official university name; add `--short` only when the default (drops "University of" / " University")
   reads badly.
