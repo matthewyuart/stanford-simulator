@@ -255,10 +255,25 @@ export function minimap(stanford, triton) {
       const X = x * 10, Z = zz * 10;
       return foots.some(b => X >= b.x0 && X <= b.x1 && Z >= b.z0 && Z <= b.z1 && b.r.reduce((n, r) => n + inRing(r, X, Z), 0) % 2 === 1);
     };
-    const standable = p => { // open ground that the walls do not push you off (p.y: the ground there)
-      if (Math.abs(p.x) > LIMIT || Math.abs(p.z) > LIMIT || inside(p.x, p.z)) return false;
-      const x = p.x, zz = p.z; p.y = stanford.heightAt(x, zz); stanford.collide?.(p, 0.45);
-      return Math.hypot(p.x - x, p.z - zz) < 1 && !inside(p.x, p.z);
+    // Walkable height at (x, z): lift out of lowered DTM pits (SEQ / Huang, Shriram, Kresge, CoDa, Red Hoop) onto the slab above.
+    const surfaceY = (x, zz) => {
+      const g = stanford.drawnHeightAt ? stanford.drawnHeightAt(x, zz) : stanford.heightAt(x, zz);
+      let y = Math.max(g, triton.world?.height?.(x, zz, g) ?? g);
+      for (let i = 0; i < 6; i++) {
+        const c = triton.world?.ceiling?.(x, zz, y + 0.05, y + 6.5);
+        if (c == null || c - g > 7.5) break;
+        const next = Math.max(c, triton.world?.height?.(x, zz, c) ?? c);
+        if (next <= y + 0.02) break;
+        y = next;
+      }
+      return y;
+    };
+    const standable = p => { // open dry ground (never deep water or trapped under a low slab) that walls do not push you off
+      if (Math.abs(p.x) > LIMIT || Math.abs(p.z) > LIMIT || inside(p.x, p.z) || stanford.water?.at?.(p.x, p.z)?.deep) return false;
+      const x = p.x, zz = p.z; p.y = surfaceY(x, zz);
+      if (triton.world?.ceiling?.(x, zz, p.y + 0.05, p.y + 1.8) != null) return false;
+      stanford.collide?.(p, 0.45);
+      return Math.hypot(p.x - x, p.z - zz) < 1 && !inside(p.x, p.z) && !stanford.water?.at?.(p.x, p.z)?.deep;
     };
     const findSpot = p => { // p itself, else the nearest clear spot on rings round it (2 m apart, out to 200 m)
       const x = p.x, zz = p.z;
@@ -272,11 +287,12 @@ export function minimap(stanford, triton) {
     const teleport = () => {
       const pos = stanford.pos, pl = triton.player; if (!marker || !pos || locked()) return;
       const p = pos.clone(); p.set(marker.x, 0, marker.z);
-      findSpot(p); // (pushed out of buildings, walls, posts and trunks)
+      findSpot(p); // (pushed out of buildings, walls, deep water, low slabs, posts and trunks)
+      const y = surfaceY(p.x, p.z);
       const dx = p.x - pos.x, dz = p.z - pos.z, bike = pl?.bike;
-      if (pl?.riding && bike) { bike.x += dx; bike.z += dz; bike.v = 0; } // on the bike: it comes along
-      pos.set(p.x, stanford.heightAt(p.x, p.z), p.z);
-      pl?.vel?.set(0, 0, 0); if (pl) pl.vy = 0;
+      if (pl?.riding && bike) { bike.x += dx; bike.z += dz; bike.y = bike.hf = bike.hr = y; bike.v = 0; } // on the bike: it comes along
+      pos.set(p.x, y, p.z);
+      pl?.vel?.set(0, 0, 0); if (pl) { pl.vy = 0; if (pl.mv?.mode === 'swim') pl.mv.mode = 'ground'; }
       marker = null; last = ''; dirty = true; // arrived
     };
 

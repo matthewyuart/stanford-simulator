@@ -230,7 +230,8 @@ for (const p of PONDS) gradePad(within(GI, ...p.r[0]) ? GI : GO, p.r, p.y - 0.4,
 const AVERY_XY = (u, v) => [796.5 + u * 0.7607 + v * 0.6494, -417.5 - u * 0.6494 + v * 0.7607];
 const AVERY_DECK = [AVERY_XY(0, 0), AVERY_XY(26.9, 0), AVERY_XY(26.9, 43.5), AVERY_XY(0, 43.5)], AVERY_POOL = [[2, 2.5], [24.9, 2.5], [24.9, 39.5], [2, 39.5]].map(p => AVERY_XY(...p));
 const AVERY_Y = heightAt(...AVERY_XY(13.45, 21));
-gradePad(within(GI, ...AVERY_DECK[0]) ? GI : GO, AVERY_DECK, AVERY_Y, 6); // (LiDAR has the deck 2 m below the stands around it: the ramp is their slope)
+// Expand the flat grade pad by 2.5 m past the deck so 4 m terrain triangles never tilt up through the pool rim/water.
+gradePad(within(GI, ...AVERY_DECK[0]) ? GI : GO, [AVERY_XY(-2.5, -2.5), AVERY_XY(29.4, -2.5), AVERY_XY(29.4, 46), AVERY_XY(-2.5, 46)], AVERY_Y, 6); // (LiDAR has the deck 2 m below the stands around it: the ramp is their slope)
 // rec agent. AOERC ("Farrillaga", arrillaga-gyms.js; u east along the south front, v south): the sunken pool deck at 5.6 (LiDAR), retaining
 // walls north and south with the ground kept up right behind them, a level paved front at 10.2. ACSR likewise: its south plaza at -5.75.
 const uvRect = (XY, u0, u1, v0, v1) => [XY(u0, v0), XY(u1, v0), XY(u1, v1), XY(u0, v1)];
@@ -246,8 +247,11 @@ const AOERC_LAMPS = [[-9.5, 37], [12, 37]].map(p => AOERC_XY(...p)); // either s
 const GYM_TREES = [[-27, 45], [-15, 45.5], [13, 45.5], [25, 45], [-30, 55], [-26, 68], [27, 58], [24, 72]].map(p => ACSR_XY(...p)).concat([[30, 42], [44, 45], [60, 42]].map(p => AOERC_XY(...p))); // slim deciduous trees round the ACSR lawn (photosphere, leafless in March; species and exact spots unknown); young trees in the mulch south of the pool (Esri: a line of crowns there; exact spots by eye)
 gradePad(GI, uvRect(AOERC_XY, -34, 33, 31.15, 36.5), 10.2, 3);
 gradePad(GI, AOERC_DECK, 5.6, 6);
-gradePad(GI, uvRect(AOERC_XY, 31, 68, -34.5, -31.6), 8.4, 0.8);
-gradePad(GI, uvRect(AOERC_XY, 31, 68, 31, 40), 9.66, 3);
+// Grade the outer north/south banks behind the retaining-wall cap slabs first, then flatten the deck + wall pocket so
+// 4 m terrain triangles never poke through the retaining walls or rise above the AOERC pool surface.
+gradePad(GI, uvRect(AOERC_XY, 31, 68, -40, -36), 8.4, 1);
+gradePad(GI, uvRect(AOERC_XY, 31, 68, 35.5, 42), 9.66, 2);
+gradePad(GI, uvRect(AOERC_XY, 29, 64.5, -34.8, 34.4), 5.6, 0.5);
 gradePad(GI, ACSR_PLAZA, -5.75, 2);
 gradePad(GI, TANNER_RING.map(([x, z]) => [305.6 + (x - 305.6) * 15 / 17, -104.6 + (z + 104.6) * 15 / 17]), -2.45, 2.2); // falls away under the wall and stairs at the rim
 // Tresidder Union's grounds (landmarks-campus.js tresidder draws what stands on them; plan from Esri imagery and OSM). W is the
@@ -3465,7 +3469,10 @@ createApp({
     const water = createWater({ scene, noCast: world.noCast });
     world.water = (x, z) => water.at(x, z); // kit.js: { y: surface, depth, deep } or null
     const groundAt = (x, z) => { const b = water.at(x, z); return b?.dig ? b.bottom : drawnHeightAt(x, z); };
-    world.height = (x, z, y) => { const g = groundAt(x, z); return y === undefined ? g : Math.max(g, walk.at(x, z, y), SOLID.surfaceAt(x, z, y)); };
+    world.height = (x, z, y) => {
+      if (y === undefined) { const b = water.at(x, z), g = drawnHeightAt(x, z); return b?.dig ? Math.max(g, b.y) : g; }
+      return Math.max(groundAt(x, z), walk.at(x, z, y), SOLID.surfaceAt(x, z, y));
+    };
     world.ceiling = (x, z, y0, y1) => SOLID.ceilingAt(x, z, y0, y1);
     world.raycast = (o, d, far) => SOLID.raycast(o, d, far);
     // web anchors on trees: one point at the very top of each real tree (not shrubs), in a 20 m hash

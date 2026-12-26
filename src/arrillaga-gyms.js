@@ -171,8 +171,8 @@ export function arrillagaGyms({ THREE, byId, heightAt, addBuilding, addSeg, fram
     // rim: gutter grate, tan tile line, cream coping
     const rim = (d0, d1, y, col) => { const P = quadT; put(F, triGeo([...P([PU0 - d1, y, PV1 + d1], [PU1 + d1, y, PV1 + d1], [PU1 + d0, y, PV1 + d0], [PU0 - d0, y, PV1 + d0]), ...P([PU0 - d0, y, PV0 - d0], [PU1 + d0, y, PV0 - d0], [PU1 + d1, y, PV0 - d1], [PU0 - d1, y, PV0 - d1]), ...P([PU0 - d1, y, PV0 - d1], [PU0 - d1, y, PV1 + d1], [PU0 - d0, y, PV1 + d0], [PU0 - d0, y, PV0 - d0]), ...P([PU1 + d0, y, PV0 - d0], [PU1 + d0, y, PV1 + d0], [PU1 + d1, y, PV1 + d1], [PU1 + d1, y, PV0 - d1])], 1), col); };
     rim(0, 0.42, yl, '#f4f2ea'); rim(0.42, 0.62, yl, '#8f4a3a'); rim(0.62, 1.1, yl, cop);
-    // the white bulkhead across the pool, with its dark slots (aq1) and its staff rail
-    const vb = 0.2, bh = [box(PU0, PU1, yd, yw + 0.34, vb - 0.65, vb + 0.65)], slots = [];
+    // the white bulkhead across the pool, with its dark slots (aq1) and its staff rail (extends to pool floor so swimmers cannot undercut it)
+    const vb = 0.2, bh = [box(PU0, PU1, yd - 2.3, yw + 0.34, vb - 0.65, vb + 0.65)], slots = [];
     for (let u = PU0 + 1.2; u < PU1 - 1; u += 3.2) slots.push(box(u, u + 2, yl + 0.02, yw + 0.3, vb + 0.5, vb + 0.75));
     putAll(F, bh, '#eeece4'); putAll(F, slots, '#5c6b6e');
     // starting blocks along the west deck (Daily photo, aq4): a white step on a steel leg; ladders; lifeguard chairs; green umbrella; pennants
@@ -195,7 +195,7 @@ export function arrillagaGyms({ THREE, byId, heightAt, addBuilding, addSeg, fram
     // retaining walls: north is lettered AVERY RECREATION POOL with wall lamps and a dark fence; the south wall (aerial, LiDAR only) matches.
     const N = -31.2, S = 30.6, wallN = Y(8.95), wallS = Y(10.05), walls = [box(U, 68, yd, wallN, N - 0.4, N), box(U, 64.6, yd, wallS, S, S + 0.4), box(64.2, 64.6, yd, wallS, 28.8, S)];
     putAll(F, walls, ['#b9ae9d', '#d4c7b2', yd, wallS]);
-    const tops = [box(U, 68, wallN - 0.55, wallN - 0.45, N - 3, N - 0.4), box(U, 64.6, wallS - 0.42, wallS - 0.32, S + 0.4, S + 3.2)];
+    const tops = [box(U, 68, wallN - 1.6, wallN - 0.45, N - 5.2, N - 0.4), box(U, 64.6, wallS - 1.6, wallS - 0.32, S + 0.4, S + 5.2)];
     putAll(F, tops, '#bdb5a5');
     const steelF = [], piers = [], teal = [], lamps = [];
     fence(steelF, [47, N - 0.2], [68, N - 0.2], wallN, 1.5, 3);
