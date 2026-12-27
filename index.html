@@ -58,6 +58,8 @@
   .title-foot span { transition: opacity .5s ease; text-shadow: 0 1px 10px rgb(4 5 14 / .6); } .title-foot span.out { opacity: 0; }
   .title-foot i { font-style: normal; opacity: .6; }
   @media (max-height: 460px) { .title-mid { gap: 14px; } .title-slot { min-height: 0; } .title-menu { grid-template-columns: repeat(2, 1fr); width: min(620px, 92vw); } .title-menu .btn { padding: 0 8px; letter-spacing: .18em; text-indent: .18em; } .title-foot { bottom: calc(10px + var(--sb)); } }
+  @media (max-width: 860px) and (max-height: 460px) { .title-foot { bottom: calc(26px + var(--sb)); } } /* clear of the credit line (hud.css) */
+  @media (max-width: 530px) { .title-foot { bottom: calc(44px + var(--sb)); } } /* the credit wraps to two lines */
 </style>
 </head><body>
 <div class="boot" id="boot"></div>
@@ -110,5 +112,5 @@
   })();
 </script>
 <div id="reticle" class="reticle"></div>
-<div class="credit">© OpenStreetMap contributors · Not affiliated with Stanford University</div>
+<div class="credit">© OpenStreetMap contributors · Not affiliated with Stanford University · <a href="https://x.com/matthewyuart" target="_blank" rel="noopener">Made by @matthewyuart</a></div>
 </body></html>

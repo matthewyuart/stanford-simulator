@@ -28,7 +28,9 @@ canvas { display: block; touch-action: none; }
 .fps { position: fixed; right: calc(64px + var(--sr)); top: calc(24px + var(--st)); z-index: 3; font-size: 12px; line-height: 1; font-variant-numeric: tabular-nums; color: var(--ink); opacity: .85;
   text-shadow: 0 1px 2px rgb(0 0 0 / .45); pointer-events: none; }
 .fps.hidden { display: none; }
-.credit { position: fixed; right: calc(10px + var(--sr)); bottom: calc(8px + var(--sb)); z-index: 11; font-size: 11px; line-height: 1; color: var(--ink); opacity: .5; pointer-events: none; }
+.credit { position: fixed; right: calc(10px + var(--sr)); bottom: calc(8px + var(--sb)); z-index: 11; font-size: 11px; line-height: 1.3; text-align: right; color: var(--ink); opacity: .5; pointer-events: none; }
+.credit a { color: inherit; white-space: nowrap; text-underline-offset: 2px; pointer-events: auto; }
+@media (pointer: coarse) { body.in-game .credit a { pointer-events: none; } } /* it sits by the Jump button: a thumb must not leave the game */
 /* the HUD belongs to the game: nothing of it shows on the title screen or in the character editor */
 body:not(.in-game) :is(.minimap, .live-clock, .area-here, .area-banner, .fps, .fun-gear, .fun-zone, .fun-mark, .reticle, .mp-tag, .mp-hud, .touch-hud, .bike-hint) { visibility: hidden !important; }
 /* kit.js: Stanford's real time, top middle, and its real weather under it (live.js) */

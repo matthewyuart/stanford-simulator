@@ -1487,3 +1487,9 @@ The first pass listed photos as viewed when the image reads had returned "media 
 - `skill/campus-simulator/` (SKILL.md + references): the downloadable skill; build zips it to `dist/skill/campus-simulator.zip`.
 - `tools/add_campus.mjs` + `.claude/skills/add-campus/` (the review/add pipeline). `tools/build.mjs` builds world.js as a second entry (not preloaded by the game page), copies data/world and the skill, allows them in dist.
 - Known gaps: Google Form not created yet (Chrome extension was not connected); land texture is 4096 px, so it softens when zoomed to a single city.
+
+## main 2026-12-27: Regular hop minimum, credit link
+- `worker/index.js`: `HOP_MIN.regular` 20 s -> 60 s (830 m route, bike tops out at 13 m/s), and `hopTop` lists nothing under the minimum. That hides the
+  ten faked 20.00 s rows ("cheat 0".."cheat 8", "qa-probe-600001") without deleting them. `mp_smoke` checks 59.999 s is refused.
+- Credit line links to x.com/matthewyuart ("Made by @matthewyuart"); not tappable in-game on touch (it is next to Jump). The title's place caption sits higher on phones.
+- Gap: times are still whatever the browser sends; a believable fake (over a minute) gets through until the server times runs.

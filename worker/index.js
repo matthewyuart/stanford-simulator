@@ -54,7 +54,7 @@ const DEFAULT_LOOK = 'mh2a1f199a1a1f', LOOK = /^[mf][ht][0-9a-f]{12}$/;
 const OTP_MS = 10 * 60e3, OTP_SENDS = 3, OTP_TRIES = 5, SESSION_S = 30 * 86400;
 const NOTE_TTL = 14 * 86400e3, NOTE_GAP = 30e3, NOTES_PER_USER = 20, NOTES_MAX = 400, NOTE_SPACING = 4, NOTE_BOUND = 2500, REPORTS_TO_HIDE = 3;
 const NOTES_CACHE_S = 20;
-const HOP_MIN = { regular: 20e3, fun: 8e3 }, HOP_MAX = 2 * 3600e3, HOP_KEEP = 500, HOP_TOP = 10, HOP_CACHE_S = 10; // the shortest route is 830 m: under 20 s on foot or web is not a run
+const HOP_MIN = { regular: 60e3, fun: 8e3 }, HOP_MAX = 2 * 3600e3, HOP_KEEP = 500, HOP_TOP = 10, HOP_CACHE_S = 10; // the shortest route is 830 m: a bike flat out (13 m/s) needs over a minute. Times under the minimum are refused, and never listed
 const GLOG = 30, G_MAX = 160; // campus chat: the last 30 lines are handed to whoever joins
 const TAG_ASK_RANGE = 40, TAG_ASK_MS = 25e3, TAG_R = 2.2, TAG_DY = 2.5, TAG_MAX = 8, TAG_COUNT_MS = 5e3, TAG_MS = 180e3, TAG_IMMUNE = 3e3;
 
@@ -683,7 +683,7 @@ export class Campus extends DurableObject {
     return false;
   }
 
-  hopTop(mode) { return this.sql.exec('SELECT name, ms FROM hop WHERE mode = ? ORDER BY ms, at LIMIT ?', mode, HOP_TOP).toArray().map(r => foul(r.name) ? { ...r, name: 'Student' } : r); }
+  hopTop(mode) { return this.sql.exec('SELECT name, ms FROM hop WHERE mode = ? AND ms >= ? ORDER BY ms, at LIMIT ?', mode, HOP_MIN[mode], HOP_TOP).toArray().map(r => foul(r.name) ? { ...r, name: 'Student' } : r); }
   hopAdd(mode, k, name, ms) { // a device keeps its best time; the name follows its latest post
     const now = Date.now(), old = this.row('SELECT ms FROM hop WHERE mode = ? AND k = ?', mode, k);
     if (!old) this.sql.exec('INSERT INTO hop (mode, k, name, ms, at) VALUES (?, ?, ?, ?, ?)', mode, k, name, ms, now);
